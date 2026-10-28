@@ -1,33 +1,38 @@
-// ---- Unified priority-based marker clustering (start > POI > photo) ----
+// ---- Unified priority-based marker clustering (start > photo; POIs never cluster) ----
 //
 // The map used to render three completely independent marker families --
 // trip/day starts, POIs, photos -- each its own layer group. At dense
-// zoom levels or dense photo/POI spots they'd visually collide with no
-// shared spatial de-duplication. This instead does one manual clustering
-// pass per trip using the real-world 30m radius from haversineM (not
-// leaflet.markercluster's pixel-based maxClusterRadius, which can't
-// express a fixed real-world distance across zoom levels), so the map
-// shows one clean marker per real-world location, previewing whichever
-// content is most relevant there.
+// zoom levels or dense photo spots they'd visually collide with no shared
+// spatial de-duplication. This instead does one manual clustering pass per
+// trip, per anchor checking on-screen pixel distance first
+// (CLUSTER_RADIUS_PX) and falling back to the real-world 30m radius from
+// haversineM (CLUSTER_RADIUS_M) only when nothing's in pixel range, so the
+// map shows one clean marker per visually-close spot, previewing whichever
+// content is most relevant there. Because the pixel check depends on the
+// map's live zoom, this whole pass is rebuilt on every zoomend (see
+// refreshActiveTripClusterLayer) instead of computed once -- day-start
+// markers can now merge into a nearby photo, or split back apart, as the
+// user zooms. POIs are deliberately excluded from all of this: every POI
+// always gets its own standalone marker, never merged into a start marker
+// and never absorbing a photo, so a POI's identity/icon is never hidden
+// behind someone else's marker.
 //
-// Photos that land within 30m of a start/POI stay part of that same
-// unified pass -- they're clearly "about" that place. Every other photo
-// (the bulk of a typical trip's roll) used to also self-cluster by the
-// same 30m rule, but that reads as clutter: dense photo spans hide the
-// track under a wall of overlapping thumbnails while sparse ones scatter
-// pins the 30m radius doesn't merge. Those leftovers now get their own
-// pixel-based clustering pass instead (buildPhotoPixelClusters), which
-// recomputes on every zoom/pan (see hookPhotoClusterZoomRefresh) so
-// density on screen -- not real-world distance -- decides how many
-// markers show.
+// Photos that land within range of a start stay part of that same unified
+// pass -- they're clearly "about" that place. Every other photo (the bulk
+// of a typical trip's roll, including any near a POI, since POIs never
+// claim photos) used to also self-cluster by the same 30m rule, but that
+// reads as clutter: dense photo spans hide the track under a wall of
+// overlapping thumbnails while sparse ones scatter pins the 30m radius
+// doesn't merge. Those leftovers now get their own pixel-based clustering
+// pass instead (buildPhotoPixelClusters), which recomputes on every
+// zoom/pan (see hookPhotoClusterZoomRefresh) so density on screen -- not
+// real-world distance -- decides how many markers show.
 //
 // Photos never render below PHOTO_MIN_ZOOM, however they were clustered.
 // Below that zoom the map looks exactly like it did before this feature
 // existed -- plain start signs and POI dots, no thumbnails -- since at
 // that scale a photo pin can't be pinpointed to a real spot anyway and
-// only adds clutter. The 30m start/POI clustering pass itself (pass 1/2
-// below) stays zoom-independent -- a POI within 30m of a start always
-// merges into that start's marker, at every zoom.
+// only adds clutter.
 
 import { state } from "./state.js";
 import { haversineM, trackStartBearing, isRoundTripTrack, trackSidebarDayNumber } from "./geo.js";
@@ -42,7 +47,18 @@ import { openBoundaryMilestone, openPoiByIndex } from "./poi.js";
 import { openPhoto } from "./photos.js";
 import { selectDay } from "./selection.js";
 
-const CLUSTER_RADIUS_M = 40;
+const CLUSTER_RADIUS_M = 30;
+
+// Pixel radius the unified start/POI/photo pass (pass 1/2 below) now
+// checks *first*, before falling back to CLUSTER_RADIUS_M -- so on-screen
+// density takes precedence over real-world distance whenever the two
+// disagree (e.g. two starts far apart in real terms but visually on top of
+// each other at a low zoom still merge). Recomputing this pass's anchor
+// membership needs the map's live zoom, so the whole pass -- not just
+// photo icons -- is now rebuilt on every zoomend (see
+// refreshActiveTripClusterLayer/onPhotoClusterZoomEnd) instead of staying
+// fixed once built like it used to.
+const CLUSTER_RADIUS_PX = 60;
 
 // Leftover-photo pixel clustering (pass 3 replacement) -- see the module
 // comment above for why this is separate from the 30m start/POI pass.
@@ -53,20 +69,22 @@ const PHOTO_CLUSTER_RADIUS_PX = 60;
 const PHOTO_MIN_ZOOM = 12;
 const isPhotoZoom = (zoom) => typeof zoom === "number" && zoom >= PHOTO_MIN_ZOOM;
 
-// Pure function -- returns { clusters, leftoverPhotos }, no Leaflet
-// objects, so the clustering logic itself stays easy to reason about
-// independent of the DOM. Nearest-anchor-wins throughout (pass 1: each POI
-// merges into its nearest start within 30m; pass 2: each photo attaches to
-// its remaining anchor -- a start or a standalone POI -- within 30m),
-// first-come-first-served by iteration order, NOT nearest-wins -- when two
-// anchors (e.g. two starts, or a start+POI) sit within 30m of the same
-// photo/POI, the earlier one in iteration order (day/rank order for
-// starts, then POI order) claims it even if another anchor is technically
-// closer. Photos no anchor claims are returned as `leftoverPhotos`,
-// unclustered -- see buildPhotoPixelClusters for how those get grouped
-// instead. The trip's own end ("ring") marker is never a candidate here --
-// always rendered standalone by buildTripClusterLayer, same as before.
-export function buildTripClusters(trip, photos) {
+// Returns { clusters, leftoverPhotos }, no Marker/DOM objects, so the
+// clustering logic itself stays easy to reason about independent of the
+// map's own object model -- it does, however, need the live `map` to
+// project anchors into screen pixels for its pixel-first check (see
+// nearestAnchor below), so unlike before it is NOT independent of the
+// map's current camera state. First-in-order-wins (each photo attaches to
+// its nearest start), NOT nearest-wins -- when two starts are both in
+// range of the same photo, the earlier one in iteration order (day/rank
+// order) claims it even if another start is technically closer. Photos no
+// start claims are returned as `leftoverPhotos`, unclustered -- see
+// buildPhotoPixelClusters for how those get grouped instead. POIs never
+// participate as anchors or candidates here -- every POI always gets its
+// own standalone marker (see the module comment above). The trip's own end
+// ("ring") marker is never a candidate here either -- always rendered
+// standalone by buildTripClusterLayer, same as before.
+export function buildTripClusters(trip, photos, map) {
   const starts = [];
   trip.tracks.forEach((track, idx) => {
     if (idx === 0) {
@@ -94,7 +112,6 @@ export function buildTripClusters(trip, photos) {
     .filter(e => e.photo.trip_id === trip.id)
     .sort((a, b) => (a.photo.t || "").localeCompare(b.photo.t || ""));
 
-  const claimedPoi = new Set();
   const claimedPhoto = new Set();
   const clusters = [];
 
@@ -114,32 +131,37 @@ export function buildTripClusters(trip, photos) {
   }
 
   // Finds the first of `anchors` (in iteration order) within
-  // CLUSTER_RADIUS_M of (lat, lon), or null if none qualify -- shared by
-  // both passes below so "first in order, not nearest" is enforced the
-  // same way for POIs and photos alike. Order, not distance, breaks ties:
-  // if two anchors are both in range, the earlier one in the `anchors`
-  // array wins even when the later one is technically closer.
+  // CLUSTER_RADIUS_PX on-screen pixels of (lat, lon), falling back to the
+  // first within CLUSTER_RADIUS_M real-world meters if none qualify by
+  // pixels -- shared by both passes below so "first in order, not
+  // nearest" is enforced the same way for POIs and photos alike, in both
+  // the pixel and the meter pass. Order, not distance, breaks ties within
+  // each pass: if two anchors are both in range, the earlier one in the
+  // `anchors` array wins even when the later one is technically closer.
+  // The pixel pass runs to completion over every anchor before the meter
+  // pass is even tried, so pixel proximity always wins over real-world
+  // proximity when the two disagree.
   function nearestAnchor(anchors, lat, lon) {
+    const pt = map.project([lon, lat]);
+    for (const a of anchors) {
+      const apt = map.project([a.lon, a.lat]);
+      if (Math.hypot(pt.x - apt.x, pt.y - apt.y) <= CLUSTER_RADIUS_PX) return a;
+    }
     for (const a of anchors) {
       if (haversineM(a.lat, a.lon, lat, lon) <= CLUSTER_RADIUS_M) return a;
     }
     return null;
   }
 
-  // Pass 1: each POI merges into its nearest start within 30m.
-  pois.forEach(p => {
-    const start = nearestAnchor(starts, p.lat, p.lon);
-    if (start) {
-      claimedPoi.add(p.index);
-      start.poiIndices.push(p.index);
-    }
-  });
+  // POIs never merge into a start or absorb photos -- every POI always
+  // renders as its own standalone marker (see the module's "never cluster
+  // POIs" requirement), so pois itself doubles as the full standalone list
+  // and only `starts` are candidate anchors for pass 2 below.
+  const standalonePois = pois;
 
-  // Pass 2: each photo attaches to its nearest remaining anchor within
-  // 30m -- a start (POIs it just absorbed above included) or a POI no
-  // start claimed.
-  const standalonePois = pois.filter(p => !claimedPoi.has(p.index));
-  const anchors = [...starts, ...standalonePois];
+  // Pass 2: each photo attaches to its nearest remaining anchor -- a start
+  // only, since POIs never absorb photos -- pixel radius first, then 30m.
+  const anchors = starts;
   photoEntries.forEach(pe => {
     const anchor = nearestAnchor(anchors, pe.photo.lat, pe.photo.lon);
     if (anchor) {
@@ -167,7 +189,7 @@ export function buildTripClusters(trip, photos) {
   });
 
   // Whatever photos no anchor claimed don't self-cluster here by the same
-  // 30m rule (see the module comment) -- they're returned as-is and
+  // rule (see the module comment) -- they're returned as-is and
   // handed to buildPhotoPixelClusters instead, which re-clusters them by
   // on-screen pixel distance every time the map zooms/pans.
   const leftoverPhotos = photoEntries.filter(pe => !claimedPhoto.has(pe.sourceIndex));
@@ -322,8 +344,49 @@ function makeMarker(lat, lon, icon, zIndexOffset) {
   return marker;
 }
 
+// Base camps (data/base-camps.gpx, see build_base_camps in build_trips.py)
+// aren't part of any trip -- they're standing reference points (home,
+// staging huts) that should stay on the map across every trip selection,
+// not scoped/hidden by activeTripId the way trip POIs are. Kept as its own
+// flat marker array (state.baseCampMarkers) rather than folded into
+// clustersByTrip/poiMarkers, since there's no trip to key those by and no
+// clustering need -- base camps are few and don't sit shoulder-to-shoulder
+// with a track's start/POI markers the way in-trip POIs do.
+export function buildBaseCampsLayer() {
+  state.baseCampMarkers.forEach(m => m.remove());
+  state.baseCampMarkers = state.baseCamps.map(poi => {
+    const marker = makeMarker(poi.lat, poi.lon, poiMarkerIcon(poi, "var(--accent-2)"), MARKER_TIER_START);
+    const el = marker.getElement();
+    el.classList.add("basecamp-marker");
+    el.addEventListener("mouseenter", () => beginTrackHover(
+      marker.getLngLat(), poiIconHtml(poi) + ` ${poi.name || "(senza nome)"}`, trackTooltipOpts(-10)
+    ));
+    el.addEventListener("mouseleave", () => endTrackHover());
+    el.addEventListener("click", () => state.map.panTo([poi.lon, poi.lat]));
+    return marker;
+  });
+  updateBaseCampsVisibility();
+}
+
+export function updateBaseCampsVisibility() {
+  state.baseCampMarkers.forEach(m => {
+    const onMap = state.baseCampsVisible;
+    const isOn = !!m._onMap;
+    if (onMap && !isOn) { m.addTo(state.map); m._onMap = true; }
+    else if (!onMap && isOn) { m.remove(); m._onMap = false; }
+  });
+}
+
+// Callable more than once for the same trip -- refreshActiveTripClusterLayer
+// re-invokes this on every zoomend (and on trip switch) now that pixel
+// proximity, not just real-world distance, decides anchor membership (see
+// the module comment above), so any markers from a previous build must be
+// torn down first or they'd leak/duplicate on the map.
 export function buildTripClusterLayer(trip, photos) {
-  const { clusters, leftoverPhotos } = buildTripClusters(trip, photos);
+  const oldMarkers = state.clusterGroupsByTrip[trip.id];
+  if (oldMarkers) oldMarkers.forEach(m => m.remove());
+
+  const { clusters, leftoverPhotos } = buildTripClusters(trip, photos, state.map);
   const markers = [];
   const poiMarkersForTrip = [];
   const zoom = state.map.getZoom();
@@ -517,26 +580,13 @@ function rebuildPhotoClusterLayer(tripId) {
   // Matches updateClusterVisibility's own `shouldShow` formula exactly (not
   // just activeTrip+photosVisible) so its `_onMap` bookkeeping stays in
   // sync no matter which of this function's callers triggered the rebuild
-  // -- otherwise a rebuild triggered directly (buildTripClusterLayer,
-  // refreshActivePhotoClusters) could leave `_onMap` stale and cause
-  // updateClusterVisibility to redundantly rebuild again right after, or
-  // wrongly skip a rebuild once conditions later match again.
+  // -- otherwise a rebuild triggered directly (buildTripClusterLayer) could
+  // leave `_onMap` stale and cause updateClusterVisibility to redundantly
+  // rebuild again right after, or wrongly skip a rebuild once conditions
+  // later match again.
   const shouldShow = tripId === state.activeTripId && state.photosVisible && isPhotoZoom(zoom);
   if (shouldShow) markers.forEach(m => m.addTo(state.map));
   markers._onMap = shouldShow;
-}
-
-// Only zoom changes which photos cluster together -- map.latLngToLayerPoint
-// distances between two fixed lat/lngs are translation-invariant, so a
-// plain pan (moveend with no zoom change) never changes the pixel
-// clustering and would just be a wasted rebuild; only "zoomend" triggers
-// this. Recomputing every trip's leftover-photo layer would also be
-// wasted work for trips not even on screen -- only the active trip's
-// leftover photos are ever shown (same trip-scoping rule as
-// updateClusterVisibility), so only it needs refreshing.
-function refreshActivePhotoClusters() {
-  if (!state.activeTripId || !state.leftoverPhotosByTrip[state.activeTripId]) return;
-  rebuildPhotoClusterLayer(state.activeTripId);
 }
 
 // Defensive safety net: forces every currently-registered marker (day-
@@ -567,14 +617,39 @@ function refreshAllMarkerPositions() {
   });
 }
 
+// Rebuilds the active trip's whole start/POI/photo cluster pass from
+// scratch at the map's current zoom (see buildTripClusters' pixel-first
+// anchor check) and re-applies visibility. Only the active trip needs
+// this -- every other trip's markers stay hidden regardless, and get
+// rebuilt themselves the moment they become active (see selectTrip/
+// selectDay in selection.js). Re-applies the "highlighted" class to the
+// currently-open POI's marker, if any, since rebuilding swaps in a brand
+// new marker element that never had that class of its own.
+export function refreshActiveTripClusterLayer() {
+  const tripId = state.activeTripId;
+  if (!tripId) return;
+  const trip = state.tripById[tripId];
+  if (!trip) return;
+  buildTripClusterLayer(trip, state.photosByTrip[tripId] || []);
+  if (state.activePoiTripId === tripId && state.selectedPoiIndex >= 0) {
+    const marker = state.poiMarkers[tripId][state.selectedPoiIndex];
+    const el = marker && marker.getElement();
+    if (el) el.classList.add("highlighted");
+  }
+  updateClusterVisibility();
+}
+
 // Crossing PHOTO_MIN_ZOOM also flips whether any hasPhoto cluster shows its
 // thumbnail at all (see clusterIcon/refreshClusterIcons), not just how the
 // active trip's leftover photos pixel-cluster -- both need redoing on every
-// zoom change.
+// zoom change. refreshClusterIcons still runs for every trip (cheap, icon-
+// only) so an inactive trip's cached markers don't look stale if shown
+// again without an intervening zoom change; refreshActiveTripClusterLayer
+// then fully rebuilds the active trip's own anchor membership, superseding
+// the icon-only refresh for that one trip.
 function onPhotoClusterZoomEnd() {
   refreshClusterIcons(state.map.getZoom());
-  refreshActivePhotoClusters();
-  updateClusterVisibility();
+  refreshActiveTripClusterLayer();
   refreshAllMarkerPositions();
 }
 

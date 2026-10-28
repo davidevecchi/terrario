@@ -11,6 +11,9 @@
 import { state } from "./state.js";
 import { updateClusterVisibility } from "./clusters.js";
 
+// Photo-presentation viewer pan/zoom (shared with the gesture handlers in app.js).
+export const pres = { zoom: 1, tx: 0, ty: 0, baseZoom: 1, level: 0 };
+
 export function activePhotos() {
   return (state.activeTripId && state.photosByTrip[state.activeTripId]) || [];
 }
@@ -37,9 +40,9 @@ export function openPhoto(tripId, index) {
   }
 }
 
-export function resetPresentationZoom() {
-  state.presZoom = 1; state.presTx = 0; state.preTy = 0;
-  state.presBaseZoom = 1; state.presLevel = 0;
+function resetPresentationZoom() {
+  pres.zoom = 1; pres.tx = 0; pres.ty = 0;
+  pres.baseZoom = 1; pres.level = 0;
   document.getElementById("photoPresentationImg").style.transform = "";
 }
 
@@ -48,8 +51,8 @@ export function clampPresTx() {
   const vw = window.innerWidth, vh = window.innerHeight;
   const ir = img.naturalWidth / img.naturalHeight;
   const containedW = ir > vw / vh ? vw : vh * ir;
-  const maxTx = Math.max(0, containedW * state.presZoom / 2 - vw / 2);
-  state.presTx = Math.max(-maxTx, Math.min(maxTx, state.presTx));
+  const maxTx = Math.max(0, containedW * pres.zoom / 2 - vw / 2);
+  pres.tx = Math.max(-maxTx, Math.min(maxTx, pres.tx));
 }
 
 // Apply the current presLevel (0=fit-h, 1=fit-w) to the presentation overlay.
@@ -62,42 +65,42 @@ export function applyPresentationLevel(img) {
 
   el.classList.remove("panorama", "tall-fit");
   el.scrollLeft = 0; el.scrollTop = 0;
-  state.presTx = 0; state.preTy = 0;
+  pres.tx = 0; pres.ty = 0;
   img.style.transform = "";
 
-  if (state.presLevel === 0) {
+  if (pres.level === 0) {
     if (ir > vr) {
       // Wide image at fit-h: panorama scroll (full height, horizontal overflow)
-      state.presZoom = ir / vr;
-      state.presBaseZoom = ir / vr;
+      pres.zoom = ir / vr;
+      pres.baseZoom = ir / vr;
       el.classList.add("panorama");
       el.scrollLeft = (ir * vh - vw) / 2;
     } else {
       // Tall/square at fit-h: contain already fills height
-      state.presZoom = 1;
-      state.presBaseZoom = 1;
+      pres.zoom = 1;
+      pres.baseZoom = 1;
     }
   } else {
     if (ir > vr) {
       // Wide image at fit-w: contain already fills width
-      state.presZoom = 1;
-      state.presBaseZoom = 1;
+      pres.zoom = 1;
+      pres.baseZoom = 1;
     } else {
       // Tall image at fit-w: tall-fit scroll (full width, vertical overflow)
-      state.presZoom = vr / ir;
-      state.presBaseZoom = vr / ir;
+      pres.zoom = vr / ir;
+      pres.baseZoom = vr / ir;
       el.classList.add("tall-fit");
       el.scrollTop = (vw / ir - vh) / 2;
     }
   }
 
   // Cursor: indicates what clicking will do (toggle to the other level)
-  const clickZoomsIn = state.presLevel === 0 ? ir <= vr : ir > vr;
+  const clickZoomsIn = pres.level === 0 ? ir <= vr : ir > vr;
   el.classList.toggle("zoom-in-next", clickZoomsIn);
   el.classList.toggle("zoom-out-next", !clickZoomsIn);
 }
 
-export function setPresentationSrc(src) {
+function setPresentationSrc(src) {
   const img = document.getElementById("photoPresentationImg");
   const el = document.getElementById("photoPresentation");
   el.classList.remove("panorama", "tall-fit");

@@ -2,13 +2,13 @@
 
 import { state } from "./state.js";
 import {
-  trackGradeSeries, trackCategorySeries, tripGradeMinMax, nearestPointOnTrack, exploreScopeTracks,
+  trackGradeSeries, trackCategorySeries, tripGradeMinMax, nearestPointOnTrack, exploreScopeTracks, trackSidebarDayNumber,
 } from "./geo.js";
 import {
   SURFACE_COLORS, SURFACE_FALLBACK, SURFACE_LABELS, HIGHWAY_COLORS, HIGHWAY_FALLBACK,
   HIGHWAY_LABELS, gradeColor, altitudeBucket, dayIconHtml,
 } from "./colors.js";
-import { fmtKmRound, fmtM, fmtDuration, fmtDateRange } from "./format.js";
+import {fmtKmRound, fmtM, fmtDuration, fmtDateStart, fmtDate, toRoman, fmtKmRoundNoUnit, realDayNumber} from "./format.js";
 import { poiIconHtml, poiIcoName, drawIcoPath, icoHtml } from "./poi-icons.js";
 import {
   visibleTracks, showHoverMarker, clearMapHover, segmentColorForMode, LEGEND_HIGHLIGHT_WIDTH, LEGEND_HIGHLIGHT_HALO_WIDTH,
@@ -17,13 +17,12 @@ import {
 import { openPoiByIndex } from "./poi.js";
 import { openPhoto } from "./photos.js";
 import { selectDay } from "./selection.js";
-import { perfMark } from "./perf-debug.js";
 
 const OFFTRACK_THRESHOLD_M = 1500;
 
 // All of a trip's POIs that fall near a given track, positioned by their
 // nearest point on that track -- used to plot POI markers on the altitude chart.
-export function poiChartPointsForTrack(trip, track, offsetKm) {
+function poiChartPointsForTrack(trip, track, offsetKm) {
   const list = [];
   trip.pois.forEach((poi, i) => {
     const { alongDist, offDist, idx } = nearestPointOnTrack(poi.lat, poi.lon, track);
@@ -36,7 +35,7 @@ export function poiChartPointsForTrack(trip, track, offsetKm) {
 // A trip's photos already know which day they belong to (day_id, set at
 // import time from the GPX track it was shot closest to in time) -- so
 // unlike POIs, no nearest-track search is needed, just an exact match.
-export function photoChartPointsForTrack(trip, track, offsetKm) {
+function photoChartPointsForTrack(trip, track, offsetKm) {
   const photos = state.photosByTrip[trip.id] || [];
   const list = [];
   photos.forEach((photo, i) => {
@@ -58,19 +57,24 @@ const dayBoundaryPlugin = {
     ctx.save();
     ctx.strokeStyle = "rgba(169,130,76,0.7)";
     ctx.lineWidth = 1;
-    ctx.font = "10px Jost, sans-serif";
+    ctx.font = "12px Jost, sans-serif";
     ctx.fillStyle = "rgba(140,105,60,0.95)";
     boundaries.forEach(b => {
       const x = scales.x.getPixelForValue(b.x);
       if (x < chartArea.left || x > chartArea.right) return;
+      ctx.save();
+      if (b.dashed) ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.moveTo(x, chartArea.top);
       ctx.lineTo(x, chartArea.bottom);
       ctx.stroke();
-      ctx.save();
-      ctx.translate(x + 3, chartArea.top + 10);
-      ctx.fillText(b.label, 0, 0);
       ctx.restore();
+      if (!b.dashed) {
+        ctx.save();
+        ctx.translate(x + 3, chartArea.top + 12);
+        ctx.fillText(b.label, 0, 0);
+        ctx.restore();
+      }
     });
     ctx.restore();
   },
@@ -562,7 +566,7 @@ function renderChartTooltip(context, chartPoints, poiPoints, photoPoints) {
       if (p.surface) lines.push({ color: SURFACE_COLORS[p.surface] || SURFACE_FALLBACK, text: `Fondo: ${SURFACE_LABELS[p.surface] || p.surface}` });
       if (p.highway) lines.push({ color: HIGHWAY_COLORS[p.highway] || HIGHWAY_FALLBACK, text: `Tipo: ${HIGHWAY_LABELS[p.highway] || p.highway}` });
       if (p.grade != null) lines.push({ color: gradeColor(p.grade), text: `Pendenza: ${p.grade > 0 ? "+" : ""}${Math.round(p.grade)}%` });
-      if (p.ele != null) lines.push({ color: altitudeBucket(p.ele, state.altitudeBuckets)?.color, text: `Altitudine: ${Math.round(p.ele)} m` });
+      if (p.ele != null) lines.push({ color: altitudeBucket(p.ele, state.altitudeBuckets)?.color, text: `Altitudine: ${Math.round(p.ele)} mslm` });
     }
     bodyEl.innerHTML = lines.map(l => `
       <div class="chart-tooltip-line"><span class="swatch" style="background:${l.color}"></span>${l.text}</div>
@@ -610,7 +614,7 @@ function applyChartHover(evt, elements, chart, chartPoints) {
   } else if (photoHits.length) {
     chart.tooltip.setActiveElements(photoHits, { x: evt.native.offsetX, y: evt.native.offsetY });
   }
-  perfMark("chart.draw", () => chart.draw());
+  chart.draw();
 
   const lineHit = elements.find(el => {
     const ds = chart.data.datasets[el.datasetIndex];
@@ -718,17 +722,20 @@ function drawChart(chartPoints, poiPoints, photoPoints, options) {
         legendHighlight: { chartPoints },
         tooltip: {
           enabled: false,
-          external: (context) => perfMark("chart.tooltip.render", () => renderChartTooltip(context, chartPoints, poiPoints, photoPoints)),
+          external: (context) => renderChartTooltip(context, chartPoints, poiPoints, photoPoints),
         },
       }, options.plugins || {}),
       scales: {
         x: {
           type: "linear", min: 0, max: xMax, title: { display: true, text: "km", padding: { top: 0, bottom: 0 }, font: { lineHeight: 1 } },
-          ticks: { maxTicksLimit: 10 },
+          ticks: {
+            maxTicksLimit: 10,
+            callback: (value) => (xMax != null && value === xMax ? Math.round(xMax) : value),
+          },
           afterBuildTicks: (axis) => {
             const ticks = axis.ticks;
             if (xMax != null && (!ticks.length || ticks[ticks.length - 1].value !== xMax)) {
-              ticks.push({ value: xMax, label: xMax.toFixed(1) });
+              ticks.push({ value: xMax });
             }
           },
           grid: { display: true, drawOnChartArea: false, drawTicks: true, tickLength: 6, tickColor: "#8a6530" },
@@ -762,7 +769,7 @@ function drawChart(chartPoints, poiPoints, photoPoints, options) {
           if (!pendingHover) return;
           const { evt, elements } = pendingHover;
           pendingHover = null;
-          perfMark("chart.onHover.flush", () => applyChartHover(evt, elements, chart, chartPoints));
+          applyChartHover(evt, elements, chart, chartPoints);
         });
       },
       onClick: (evt, elements, chart) => {
@@ -800,11 +807,29 @@ function drawChart(chartPoints, poiPoints, photoPoints, options) {
 // stat followed by view-specific stats. The breadcrumb at the top of the
 // sidebar already owns "where am I"/back navigation, so this row no longer
 // duplicates it with its own back button + trip name.
-function renderFooterBackInfo(trip, dateRange, extraHtml) {
-  document.getElementById("elevationDayInfo").innerHTML = `
-    <span class="picker-context-date">${dateRange}</span>
-    ${extraHtml}
+export function footerStat(icon, value, label) {
+  return `
+    <span class="stat-item" data-tooltip="${label}">
+      ${icoHtml(icon)}
+      <span class="stat-value">${value}</span>
+    </span>
   `;
+}
+
+function renderFooterBackInfo(
+    start_t, end_t,
+    distance_m,
+    ele_gain, ele_loss,
+    ele_max, ele_min,
+    grade_max, grade_min
+) {
+  document.getElementById("elevationDayInfo").innerHTML = [
+    footerStat("date_range", `${fmtDateStart(start_t, end_t)}<span class="stat-sep"> – </span>${fmtDate(end_t)} <span class="stat-unit">(${realDayNumber(start_t, end_t)} gg)</span>`, "Periodo"),
+    footerStat("conversion_path", `${fmtKmRoundNoUnit(distance_m)} <span class="stat-unit">km</span>`, "Distanza"),
+    footerStat("trending_up", `+${fmtM(ele_gain, false)}<span class="stat-sep"> / </span>-${fmtM(ele_loss, false)} <span class="stat-unit">m</span>`, "Dislivello"),
+    footerStat("altitude", `${Math.round(ele_min)}<span class="stat-sep"> – </span>${Math.round(ele_max)} <span class="stat-unit">mslm</span>`, "Altitudine"),
+    footerStat("elevation", `+${Math.round(grade_max)}<span class="stat-sep"> / </span>${Math.round(grade_min)} <span class="stat-unit">%</span>`, "Pendenza"),
+  ].join("");
 }
 
 export function renderDayChart(trip, track) {
@@ -815,17 +840,16 @@ export function renderDayChart(trip, track) {
     distKm: p.dist / 1000, ele: p.ele, lat: p.lat, lon: p.lon,
     surface: surfaces[i], highway: highways[i], color: trip._color, dayIndex: 0, grade: grades[i],
   }));
-  const gradeMin = grades.length ? Math.min(...grades) : 0;
-  const gradeMax = grades.length ? Math.max(...grades) : 0;
+  const grade_min = grades.length ? Math.min(...grades) : 0;
+  const grade_max = grades.length ? Math.max(...grades) : 0;
 
-  renderFooterBackInfo(trip, fmtDateRange(trip.summary.start_t, trip.summary.end_t), `
-    <span>${dayIconHtml(track)} <b>${track.name}</b></span>
-    <span>${icoHtml("route")} ${fmtKmRound(track.distance_m)}</span>
-    <span>${icoHtml("trending_up")} +${fmtM(track.ele_gain)} <span class="stat-sep">/</span> ${icoHtml("trending_down")} -${fmtM(track.ele_loss)}</span>
-    <span>${track.ele_min != null ? icoHtml("altitude") + " " + Math.round(track.ele_min) + "–" + Math.round(track.ele_max) + " m" : ""}</span>
-    <span>${icoHtml("elevation")} ${Math.round(gradeMin)}% <span class="stat-sep">/</span> +${Math.round(gradeMax)}%</span>
-    <span>${icoHtml("schedule")} ${fmtDuration(track.duration_s)}</span>
-  `);
+  renderFooterBackInfo(
+      trip.summary.start_t, trip.summary.end_t,
+      track.distance_m,
+      track.ele_gain, track.ele_loss,
+      track.ele_max, track.ele_min,
+      grade_max, grade_min,
+  );
 
   const poiPoints = poiChartPointsForTrack(trip, track, 0);
   const photoPoints = photoChartPointsForTrack(trip, track, 0);
@@ -839,8 +863,11 @@ export function renderWholeTripChart(trip) {
   const poiPoints = [];
   const photoPoints = [];
   const seenPoiIndex = new Set();
+  let prevRealDay = null;
   trip.tracks.forEach((track, idx) => {
-    if (idx > 0) boundaries.push({ x: offsetKm, label: track.name, trackId: track.id });
+    const realDay = realDayNumber(trip.summary.start_t, track.start_t) ?? trackSidebarDayNumber(track);
+    boundaries.push({ x: offsetKm, label: toRoman(realDay), trackId: track.id, dashed: realDay === prevRealDay });
+    prevRealDay = realDay;
     const grades = trackGradeSeries(track);
     const surfaces = trackCategorySeries(track, "surface");
     const highways = trackCategorySeries(track, "highway");
@@ -862,16 +889,17 @@ export function renderWholeTripChart(trip) {
   });
 
   const s = trip.summary;
-  const eleMin = Math.min(...trip.tracks.map(t => t.ele_min));
-  const eleMax = Math.max(...trip.tracks.map(t => t.ele_max));
+  const ele_min = Math.min(...trip.tracks.map(t => t.ele_min));
+  const ele_max = Math.max(...trip.tracks.map(t => t.ele_max));
   const grade = tripGradeMinMax(trip);
-  renderFooterBackInfo(trip, fmtDateRange(s.start_t, s.end_t), `
-    <span>${icoHtml("route")} ${fmtKmRound(s.total_distance_m)}</span>
-    <span>${icoHtml("trending_up")} +${fmtM(s.total_ele_gain)} <span class="stat-sep">/</span> ${icoHtml("trending_down")} -${fmtM(s.total_ele_loss)}</span>
-    <span>${icoHtml("altitude")} ${Math.round(eleMin)}–${Math.round(eleMax)} m</span>
-    <span>${icoHtml("elevation")} ${Math.round(grade.min)}% <span class="stat-sep">/</span> +${Math.round(grade.max)}%</span>
-    <span>${icoHtml("schedule")} ${s.num_days} giorni</span>
-  `);
+
+  renderFooterBackInfo(
+      s.start_t, s.end_t,
+      s.total_distance_m,
+      s.total_ele_gain, s.total_ele_loss,
+      ele_max, ele_min,
+      grade.max, grade.min,
+  );
 
   drawChart(chartPoints, poiPoints, photoPoints, { plugins: { dayBoundaries: { boundaries } } });
 }
@@ -886,22 +914,19 @@ export function onTrackHover(trip, track, latlng) {
   const scanStart = range ? range.start : 0;
   const scanEnd = range ? range.end : pts.length - 1;
   let bestIdx = scanStart, bestDist = Infinity;
-  perfMark("map.hitline.onTrackHover.scan", () => {
-    for (let i = scanStart; i <= scanEnd; i++) {
-      const p = pts[i];
-      const d = (p.lat - latlng.lat) ** 2 + (p.lon - latlng.lng) ** 2;
-      if (d < bestDist) { bestDist = d; bestIdx = i; }
-    }
-  });
+  for (let i = scanStart; i <= scanEnd; i++) {
+    const p = pts[i];
+    const d = (p.lat - latlng.lat) ** 2 + (p.lon - latlng.lng) ** 2;
+    if (d < bestDist) { bestDist = d; bestIdx = i; }
+  }
   if (state.chart) {
     state.chart.setActiveElements([{ datasetIndex: 0, index: bestIdx }]);
     state.chart.tooltip.setActiveElements([{ datasetIndex: 0, index: bestIdx }], { x: 0, y: 0 });
     // draw() (not update()) -- setActiveElements() above already updated the
     // element state update() would otherwise recompute; update() re-runs
     // layout/dataset computation on top of that same draw, which measured
-    // ~1.7x slower for no benefit here (see chart.draw vs
-    // map.hitline.onTrackHover.chartUpdate in the perf instrumentation).
-    perfMark("map.hitline.onTrackHover.chartDraw", () => state.chart.draw());
+    // ~1.7x slower for no benefit here.
+    state.chart.draw();
   }
   const p = pts[bestIdx];
   if (p) showHoverMarker(p.lat, p.lon);

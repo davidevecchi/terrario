@@ -1,29 +1,51 @@
 // ---- Entry point: wiring + bootstrap ----
 
 import { state } from "./state.js";
-import { loadTrips, loadPhotos } from "./data.js";
 import { assignTripColors, buildAltitudeBuckets, buildAltitudeLegendBuckets } from "./colors.js";
 import {
-  initMap, initTrackLayers, buildDayLayers, buildStartDotLayers, startDotId, tripTrackDrawOrder, recenterMap,
-  computeBounds, setTracksVisible,
+  initMap, initTrackLayers, buildDayLayers, buildStartDotLayers, startDotId, tripTrackDrawOrder,
+  computeBounds, setTracksVisible, setTerrainActive,
 } from "./map-layers.js";
-import { buildTripClusterLayer, updateClusterVisibility } from "./clusters.js";
+import { buildTripClusterLayer, updateClusterVisibility, buildBaseCampsLayer } from "./clusters.js";
 import { renderExploreLegend, setExploreLegendMode, TRIP_SORT_DEFAULT_DIR, TRACK_SORT_DEFAULT_DIR, renderPicker, showAllTripsFooter } from "./sidebar.js";
-import { selectAll, selectTrip, switchColorMode } from "./selection.js";
-import { closePoi, navigatePoi, openNoteModal, closeNoteModal } from "./poi.js";
+import { selectAll, selectTrip, switchColorMode, COLOR_MODE_ICONS } from "./selection.js";
+import { closePoi, navigatePoi, isPoiNavOpen, openNoteModal, closeNoteModal } from "./poi.js";
 import {
   activePhotos, openPhoto, closePhoto, openPresentation, closePresentation, setPhotosVisible,
-  clampPresTx, applyPresentationLevel,
+  clampPresTx, applyPresentationLevel, pres,
 } from "./photos.js";
 import { themeChartDefaults } from "./chart.js";
-import { icoHtml } from "./poi-icons.js";
+import { icoHtml, setChevronIcon } from "./poi-icons.js";
+
+async function loadTrips() {
+  const res = await fetch("data/.generated/trips.json");
+  return await res.json();
+}
+
+async function loadPhotos() {
+  try {
+    const res = await fetch("data/.generated/photos.json");
+    if (!res.ok) {
+      console.warn(`loadPhotos: fetch failed with status ${res.status}`);
+      return [];
+    }
+    const photos = (await res.json()).photos || [];
+    photos.sort((a, b) => (a.t || "").localeCompare(b.t || ""));
+    return photos;
+  } catch (e) {
+    console.warn("loadPhotos: failed to load or parse photos.json", e);
+    return [];
+  }
+}
 
 function wireUi() {
   const toggleSidebarOpen = () => document.getElementById("app").classList.toggle("sidebar-open");
+  document.getElementById("sidebarToggle").innerHTML = icoHtml("menu");
   document.getElementById("sidebarToggle").addEventListener("click", toggleSidebarOpen);
   // Floating mobile-only twin of the button above -- see index.html's
   // #mobileMenuBtn comment for why the sidebar's own hamburger can't reopen
   // it once it's off-canvas.
+  document.getElementById("mobileMenuBtn").innerHTML = icoHtml("menu");
   document.getElementById("mobileMenuBtn").addEventListener("click", toggleSidebarOpen);
 
   // The app title doubles as the breadcrumb's root crumb.
@@ -31,15 +53,36 @@ function wireUi() {
   tripTitleEl.insertAdjacentHTML("afterbegin", icoHtml("landscape_2_edit"));
   tripTitleEl.addEventListener("click", () => selectAll());
 
-  document.getElementById("recenterBtn").addEventListener("click", () => recenterMap());
-
-  document.querySelectorAll("#colorModeToggle button").forEach(btn => {
+  const colorModePicker = document.getElementById("colorModeToggle");
+  const colorModeBtn = document.getElementById("colorModeBtn");
+  const colorModeDropdown = document.getElementById("colorModeDropdown");
+  colorModeBtn.insertAdjacentHTML("afterbegin", icoHtml(COLOR_MODE_ICONS[state.colorMode]));
+  colorModeDropdown.querySelectorAll(".dropdown-item[data-mode]").forEach(btn => {
+    btn.insertAdjacentHTML("afterbegin", icoHtml(COLOR_MODE_ICONS[btn.dataset.mode]));
+  });
+  // The picker's own dropdown escapes #elevationPanel's overflow:hidden
+  // (clipping the chart canvas) by being position:fixed -- which means it
+  // has to be placed in viewport coordinates by hand, flush against the
+  // button's own top edge (the CSS gap to the visible card is baked into
+  // .color-mode-dropdown's padding-bottom, so it stays inside this
+  // hoverable box instead of a dead zone that would drop :hover).
+  function positionColorModeDropdown() {
+    const btnRect = colorModeBtn.getBoundingClientRect();
+    colorModeDropdown.style.bottom = `${window.innerHeight - btnRect.top}px`;
+    colorModeDropdown.style.right = `${window.innerWidth - btnRect.right}px`;
+  }
+  colorModePicker.addEventListener("mouseenter", positionColorModeDropdown);
+  window.addEventListener("resize", () => {
+    if (colorModePicker.matches(":hover")) positionColorModeDropdown();
+  });
+  colorModeDropdown.querySelectorAll("button").forEach(btn => {
     btn.addEventListener("click", () => switchColorMode(btn.dataset.mode));
   });
 
+  setChevronIcon(document.getElementById("pickerChevron"), false);
   document.getElementById("pickerToggle").addEventListener("click", () => {
     const collapsed = document.getElementById("pickerPanel").classList.toggle("collapsed");
-    document.getElementById("pickerChevron").textContent = collapsed ? "▸" : "▾";
+    setChevronIcon(document.getElementById("pickerChevron"), collapsed);
   });
 
   document.querySelectorAll("#tripSort button").forEach(btn => {
@@ -56,6 +99,7 @@ function wireUi() {
     });
   });
 
+  setChevronIcon(document.getElementById("elevationCollapse"), false);
   document.getElementById("elevationCollapse").addEventListener("click", () => {
     document.getElementById("app").classList.toggle("elevation-collapsed");
     // Map padding re-centering is handled continuously by the
@@ -64,9 +108,10 @@ function wireUi() {
     setTimeout(() => { if (state.chart) state.chart.resize(); }, 220);
   });
 
+  setChevronIcon(document.getElementById("exploreModeChevron"), true);
   document.getElementById("exploreModeToggle").addEventListener("click", () => {
     const collapsed = document.getElementById("exploreModePanel").classList.toggle("collapsed");
-    document.getElementById("exploreModeChevron").textContent = collapsed ? "▸" : "▾";
+    setChevronIcon(document.getElementById("exploreModeChevron"), collapsed);
   });
 
   // Esplora-dati's own tabs only swap which legend is displayed here for
@@ -78,20 +123,24 @@ function wireUi() {
     });
   });
 
+  setChevronIcon(document.getElementById("poiListChevron"), true);
   document.getElementById("poiListToggle").addEventListener("click", () => {
     const collapsed = document.getElementById("poiListPanel").classList.toggle("collapsed");
-    document.getElementById("poiListChevron").textContent = collapsed ? "▸" : "▾";
+    setChevronIcon(document.getElementById("poiListChevron"), collapsed);
   });
 
+  document.getElementById("poiClose").innerHTML = icoHtml("close");
   document.getElementById("poiClose").addEventListener("click", closePoi);
+  setChevronIcon(document.getElementById("poiCollapse"), false);
   document.getElementById("poiCollapse").addEventListener("click", () => {
     const detail = document.getElementById("poiDetail");
     const collapsed = detail.classList.toggle("collapsed");
-    document.getElementById("poiCollapse").textContent = collapsed ? "▸" : "▾";
+    setChevronIcon(document.getElementById("poiCollapse"), collapsed);
   });
   document.getElementById("poiPrev").addEventListener("click", () => navigatePoi(-1));
   document.getElementById("poiNext").addEventListener("click", () => navigatePoi(1));
 
+  document.getElementById("noteModalClose").innerHTML = icoHtml("close");
   document.getElementById("noteModalClose").addEventListener("click", closeNoteModal);
   document.getElementById("noteModal").addEventListener("click", (e) => {
     if (e.target.id === "noteModal") closeNoteModal();
@@ -109,7 +158,7 @@ function wireUi() {
       btn.setAttribute("aria-pressed", String(active));
     });
   }
-  wireHeadbarToggle("toggleTracks", "conversion_path", "Tracce", () => {
+  wireHeadbarToggle("toggleTracks", "timeline", "Tracce", () => {
     state.tracksVisible = !state.tracksVisible;
     setTracksVisible(state.tracksVisible);
     return state.tracksVisible;
@@ -133,10 +182,25 @@ function wireUi() {
     state.map.setProjection({ type: state.globeActive ? "globe" : "mercator" });
     return state.globeActive;
   });
+  wireHeadbarToggle("toggleTerrain", "3d_2", "Rilievo 3D", () => {
+    setTerrainActive(state.map, !state.terrainActive);
+    return state.terrainActive;
+  });
+  // Keeps this button's active class in sync with state.terrainActive
+  // whenever setTerrainActive() fires "terraintoggle" (js/map-layers.js).
+  state.map.on("terraintoggle", ({active}) => {
+    const btn = document.getElementById("toggleTerrain");
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
   document.getElementById("photoLightbox").addEventListener("click", closePhoto);
+  document.getElementById("photoLightboxClose").innerHTML = icoHtml("close");
   document.getElementById("photoLightboxClose").addEventListener("click", (e) => { e.stopPropagation(); closePhoto(); });
   document.getElementById("photoLightboxBody").addEventListener("click", (e) => e.stopPropagation());
   document.getElementById("photoLightboxImg").addEventListener("click", openPresentation);
+  document.getElementById("photoLightboxPrev").innerHTML = icoHtml("arrow_back_ios");
+  document.getElementById("photoLightboxNext").innerHTML = icoHtml("arrow_forward_ios");
+  document.getElementById("photoLightboxPanoBadge").innerHTML = icoHtml("360");
   document.getElementById("photoLightboxPrev").addEventListener("click", (e) => {
     e.stopPropagation();
     if (state.selectedPhotoIndex < 0) return;
@@ -150,6 +214,9 @@ function wireUi() {
     const newIndex = Math.min(photos.length - 1, state.selectedPhotoIndex + 1);
     openPhoto(state.activeTripId, newIndex);
   });
+  document.getElementById("photoPresentationClose").innerHTML = icoHtml("close");
+  document.getElementById("photoPresentationPrev").innerHTML = icoHtml("arrow_back_ios");
+  document.getElementById("photoPresentationNext").innerHTML = icoHtml("arrow_forward_ios");
   document.getElementById("photoPresentationClose").addEventListener("click", (e) => {
     e.stopPropagation();
     closePresentation();
@@ -211,11 +278,11 @@ function wireUi() {
         el.scrollLeft -= dx;
       } else if (el.classList.contains("tall-fit")) {
         el.scrollTop -= dy;
-      } else if (state.presZoom > state.presBaseZoom) {
-        state.presTx += dx;
-        state.preTy += dy;
+      } else if (pres.zoom > pres.baseZoom) {
+        pres.tx += dx;
+        pres.ty += dy;
         clampPresTx();
-        img.style.transform = `translate(${state.presTx}px,${state.preTy}px) scale(${state.presZoom})`;
+        img.style.transform = `translate(${pres.tx}px,${pres.ty}px) scale(${pres.zoom})`;
       }
     });
 
@@ -245,8 +312,8 @@ function wireUi() {
           if (state.selectedPhotoIndex < photos.length - 1) openPhoto(state.activeTripId, state.selectedPhotoIndex + 1);
           return;
         }
-        state.presLevel = 1 - state.presLevel;
-        state.presZoom = 1; state.presTx = 0; state.preTy = 0;
+        pres.level = 1 - pres.level;
+        pres.zoom = 1; pres.tx = 0; pres.ty = 0;
         img.style.transform = "";
         applyPresentationLevel(img);
       }
@@ -269,10 +336,10 @@ function wireUi() {
         el.scrollLeft += delta;
       } else if (el.classList.contains("tall-fit")) {
         el.scrollTop += delta;
-      } else if (state.presZoom > 1) {
-        state.presTx -= delta;
+      } else if (pres.zoom > 1) {
+        pres.tx -= delta;
         clampPresTx();
-        img.style.transform = `translate(${state.presTx}px,${state.preTy}px) scale(${state.presZoom})`;
+        img.style.transform = `translate(${pres.tx}px,${pres.ty}px) scale(${pres.zoom})`;
       }
       return;
     }
@@ -280,29 +347,29 @@ function wireUi() {
     // Seamlessly exit scroll-layout modes into transform-based zoom.
     if (el.classList.contains("panorama")) {
       const containH = window.innerWidth * img.naturalHeight / img.naturalWidth;
-      state.presBaseZoom = window.innerHeight / containH;
-      state.presZoom = state.presBaseZoom;
-      state.presTx = 0; state.preTy = 0;
+      pres.baseZoom = window.innerHeight / containH;
+      pres.zoom = pres.baseZoom;
+      pres.tx = 0; pres.ty = 0;
       el.classList.remove("panorama");
       el.scrollLeft = 0;
-      img.style.transform = `scale(${state.presZoom})`;
+      img.style.transform = `scale(${pres.zoom})`;
     } else if (el.classList.contains("tall-fit")) {
       const containW = window.innerHeight * img.naturalWidth / img.naturalHeight;
-      state.presBaseZoom = window.innerWidth / containW;
-      state.presZoom = state.presBaseZoom;
-      state.presTx = 0; state.preTy = 0;
+      pres.baseZoom = window.innerWidth / containW;
+      pres.zoom = pres.baseZoom;
+      pres.tx = 0; pres.ty = 0;
       el.classList.remove("tall-fit");
       el.scrollTop = 0;
-      img.style.transform = `scale(${state.presZoom})`;
+      img.style.transform = `scale(${pres.zoom})`;
     }
 
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    const rawZoom = state.presZoom * factor;
+    const rawZoom = pres.zoom * factor;
 
     // Zoomed all the way out: snap to whichever level shows the full width (contain = scale 1).
     if (rawZoom <= 1) {
       const ir = img.naturalWidth / img.naturalHeight;
-      state.presLevel = ir > window.innerWidth / window.innerHeight ? 1 : 0;
+      pres.level = ir > window.innerWidth / window.innerHeight ? 1 : 0;
       applyPresentationLevel(img);
       return;
     }
@@ -311,15 +378,15 @@ function wireUi() {
     const rect = img.getBoundingClientRect();
     const imgCx = rect.left + rect.width / 2;
     const imgCy = rect.top + rect.height / 2;
-    const dx = (e.clientX - imgCx) / state.presZoom;
-    const dy = (e.clientY - imgCy) / state.presZoom;
-    const layoutCx = imgCx - state.presTx;
-    const layoutCy = imgCy - state.preTy;
+    const dx = (e.clientX - imgCx) / pres.zoom;
+    const dy = (e.clientY - imgCy) / pres.zoom;
+    const layoutCx = imgCx - pres.tx;
+    const layoutCy = imgCy - pres.ty;
 
-    state.presZoom = newZoom;
-    state.presTx = e.clientX - dx * newZoom - layoutCx;
-    state.preTy = e.clientY - dy * newZoom - layoutCy;
-    img.style.transform = `translate(${state.presTx}px,${state.preTy}px) scale(${state.presZoom})`;
+    pres.zoom = newZoom;
+    pres.tx = e.clientX - dx * newZoom - layoutCx;
+    pres.ty = e.clientY - dy * newZoom - layoutCy;
+    img.style.transform = `translate(${pres.tx}px,${pres.ty}px) scale(${pres.zoom})`;
   }, { passive: false });
 
   document.addEventListener("keydown", (e) => {
@@ -350,7 +417,7 @@ function wireUi() {
       else if (e.key === "Escape") closePhoto();
       return;
     }
-    if (state.navIndex < 0) return;
+    if (!isPoiNavOpen()) return;
     if (e.key === "ArrowLeft") navigatePoi(-1);
     else if (e.key === "ArrowRight") navigatePoi(1);
     else if (e.key === "Escape") closePoi();
@@ -358,11 +425,10 @@ function wireUi() {
 }
 
 async function main() {
-  console.time("[perf] loadTrips");
   themeChartDefaults();
-  const { trips, ele_stats } = await loadTrips();
-  console.timeEnd("[perf] loadTrips");
+  const { trips, base_camps, ele_stats } = await loadTrips();
   state.trips = trips;
+  state.baseCamps = base_camps || [];
   assignTripColors(trips);
   state.eleRange = ele_stats;
   state.altitudeBuckets = buildAltitudeBuckets(state.eleRange.min, state.eleRange.max, state.eleRange.p995);
@@ -377,7 +443,6 @@ async function main() {
     });
   });
 
-  console.time("[perf] initMap");
   // Computed straight from the raw trip data (state.dayLayers doesn't
   // exist yet -- that's only built below) so the map can open already
   // framed on every trip's real extent, with no gliding fit-bounds
@@ -385,16 +450,13 @@ async function main() {
   const allPoints = [].concat(...trips.map(trip => [].concat(...trip.tracks.map(t => t.points))));
   const bounds = allPoints.length ? computeBounds(allPoints) : null;
   const map = initMap(bounds);
-  console.timeEnd("[perf] initMap");
 
   // Photos are loaded before any markers are built (traded off against a
   // small delay to first paint of the start/POI markers) so
   // buildTripClusterLayer can fold each trip's photos into its unified
   // start/POI/photo clustering pass in one go, rather than needing a
   // second marker-rebuild pass once photos land later.
-  console.time("[perf] loadPhotos");
   const photos = await loadPhotos();
-  console.timeEnd("[perf] loadPhotos");
   const photosByTrip = {};
   photos.forEach(photo => {
     if (!photo.trip_id) return;
@@ -403,13 +465,13 @@ async function main() {
   Object.values(photosByTrip).forEach(list => list.sort((a, b) => (a.t || "").localeCompare(b.t || "")));
   state.photosByTrip = photosByTrip;
 
-  console.time("[perf] buildDayLayers+clusters");
   trips.forEach(trip => {
     tripTrackDrawOrder(trip).forEach(track => {
       state.dayLayers[track.id] = buildDayLayers(trip, track);
     });
     buildTripClusterLayer(trip, photosByTrip[trip.id] || []);
   });
+  buildBaseCampsLayer();
   // Start dots are registered in a second pass, after every trip's tracks
   // -- no longer a real draw-order concern (see tracks-overlay-trip/
   // tracks-overlay-selected in map-layers.js), just preserved for parity
@@ -419,15 +481,17 @@ async function main() {
       state.dayLayers[startDotId(track.id)] = buildStartDotLayers(trip, track);
     });
   });
-  console.timeEnd("[perf] buildDayLayers+clusters");
   // Builds and adds every MapLibre source/layer backing track rendering
   // now that state.dayLayers is fully populated -- see initTrackLayers.
   // Awaited since MapLibre can't add sources/layers until the map's style
   // has finished loading, which selectAll()/applyColorMode() right below
   // assume has already happened (they read/write those sources directly).
-  console.time("[perf] initTrackLayers");
   await initTrackLayers();
-  console.timeEnd("[perf] initTrackLayers");
+  // Re-applies the current terrain on/off state now that the track/halo
+  // layers actually exist -- covers the (unlikely but possible) case where
+  // the user toggled terrain before this finished, which setTerrainActive's
+  // own per-layer map.getLayer() guard would have silently skipped.
+  setTerrainActive(state.map, state.terrainActive);
 
   renderExploreLegend();
   wireUi();
@@ -440,14 +504,12 @@ async function main() {
     togglePhotosBtn.setAttribute("aria-pressed", "true");
   }
 
-  console.time("[perf] selectAll");
   if (trips.length) {
     selectAll();
   } else {
     map.jumpTo({ center: [11, 46], zoom: 10 });
   }
-  console.timeEnd("[perf] selectAll");
 }
 
-console.time("[perf] main total");
-main().then(() => console.timeEnd("[perf] main total"));
+
+main();

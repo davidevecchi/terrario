@@ -36,42 +36,6 @@
     <name>🚲 Giorno I</name>
     <type>touring_bicycle</type>
     <trkseg>
-      <trkpt lat="46.069629" lon="11.135804">
-        <ele>260</ele>
-        <time>2025-04-26T10:15:00.000Z</time>
-      </trkpt>
-      <trkpt lat="46.06959" lon="11.136487">
-        <ele>256.118586</ele>
-        <time>2025-04-26T10:15:03.717Z</time>
-      </trkpt>
-      <trkpt lat="46.069587" lon="11.136542">
-        <ele>256.118586</ele>
-        <time>2025-04-26T10:15:04.757Z</time>
-      </trkpt>
-      <trkpt lat="46.069184" lon="11.136453">
-        <ele>256.118586</ele>
-        <time>2025-04-26T10:15:12.284Z</time>
-      </trkpt>
-      <trkpt lat="46.069175" lon="11.136451">
-        <ele>256.118586</ele>
-        <time>2025-04-26T10:15:12.434Z</time>
-      </trkpt>
-      <trkpt lat="46.069115" lon="11.136438">
-        <ele>256.118586</ele>
-        <time>2025-04-26T10:15:13.543Z</time>
-      </trkpt>
-      <trkpt lat="46.069009" lon="11.136417">
-        <ele>256.118586</ele>
-        <time>2025-04-26T10:15:15.432Z</time>
-      </trkpt>
-      <trkpt lat="46.068812" lon="11.136376">
-        <ele>255.641015</ele>
-        <time>2025-04-26T10:15:18.945Z</time>
-      </trkpt>
-      <trkpt lat="46.068663" lon="11.136345">
-        <ele>254.488124</ele>
-        <time>2025-04-26T10:15:21.503Z</time>
-      </trkpt>
       <trkpt lat="46.067971" lon="11.136216">
         <ele>249.144544</ele>
         <time>2025-04-26T10:15:33.013Z</time>
@@ -14209,46 +14173,6 @@
       <trkpt lat="46.067971" lon="11.136216">
         <ele>245.627601</ele>
         <time>2025-04-27T14:57:36.546Z</time>
-      </trkpt>
-      <trkpt lat="46.068663" lon="11.136345">
-        <ele>245.627601</ele>
-        <time>2025-04-27T14:58:37.925Z</time>
-      </trkpt>
-      <trkpt lat="46.068812" lon="11.136376">
-        <ele>245.627601</ele>
-        <time>2025-04-27T14:58:49.494Z</time>
-      </trkpt>
-      <trkpt lat="46.069009" lon="11.136417">
-        <ele>245.627601</ele>
-        <time>2025-04-27T14:59:03.716Z</time>
-      </trkpt>
-      <trkpt lat="46.069115" lon="11.136438">
-        <ele>245.627601</ele>
-        <time>2025-04-27T14:59:11.155Z</time>
-      </trkpt>
-      <trkpt lat="46.069175" lon="11.136451">
-        <ele>245.627601</ele>
-        <time>2025-04-27T14:59:15.208Z</time>
-      </trkpt>
-      <trkpt lat="46.069184" lon="11.136453">
-        <ele>245.627601</ele>
-        <time>2025-04-27T14:59:15.760Z</time>
-      </trkpt>
-      <trkpt lat="46.069587" lon="11.136542">
-        <ele>245.627601</ele>
-        <time>2025-04-27T14:59:41.459Z</time>
-      </trkpt>
-      <trkpt lat="46.06959" lon="11.136487">
-        <ele>245.627601</ele>
-        <time>2025-04-27T14:59:44.086Z</time>
-      </trkpt>
-      <trkpt lat="46.069601" lon="11.136286">
-        <ele>245.627601</ele>
-        <time>2025-04-27T14:59:53.674Z</time>
-      </trkpt>
-      <trkpt lat="46.069629" lon="11.135804">
-        <ele>260</ele>
-        <time>2025-04-27T14:59:53.674Z</time>
       </trkpt>
     </trkseg>
   </trk>

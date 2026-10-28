@@ -28,7 +28,7 @@ export function haversineM(lat1, lon1, lat2, lon2) {
 // Initial bearing (degrees, 0 = north, clockwise) from p1 to p2 -- used to
 // orient the trip-start triangle so its tip points at the first day's
 // destination.
-export function bearingDeg(lat1, lon1, lat2, lon2) {
+function bearingDeg(lat1, lon1, lat2, lon2) {
   const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
   const dl = (lon2 - lon1) * Math.PI / 180;
   const y = Math.sin(dl) * Math.cos(p2);
@@ -75,7 +75,7 @@ export function poisForTrack(trip, track) {
 // trip.tracks order -- lets any along-track distance be turned into a
 // trip-wide one so the distance shown on a signpost is meaningful even
 // across day boundaries.
-export function tripDayOffsets(trip) {
+function tripDayOffsets(trip) {
   const dayOffset = [];
   let running = 0;
   trip.tracks.forEach(track => { dayOffset.push(running); running += track.distance_m; });
@@ -115,8 +115,8 @@ export function milestoneShortLabel(trip, m) {
 // stepped through one at a time by the arrows -- this only decides which
 // upcoming/previous stop is worth announcing, like a real trail sign telling
 // you "next hut, 3km" without teleporting you there.
-export const SIGN_SYMS = new Set(["Summit", "Lodge", "Shelter", "Lodging"]);
-export function isSignworthy(trip, m) {
+const SIGN_SYMS = new Set(["Summit", "Lodge", "Shelter", "Lodging"]);
+function isSignworthy(trip, m) {
   return m.kind === "boundary" || SIGN_SYMS.has(trip.pois[m.poiIndex].sym);
 }
 export function findNextSign(trip, milestones, idx, dir) {
@@ -176,7 +176,7 @@ export function trackSidebarDayNumber(track) {
 // Projects `latlng` onto the segment a-b (plain lat/lon space -- fine at
 // the scale of a single track segment) so the hover tooltip can stick to
 // the track itself instead of the raw cursor position.
-export function closestPointOnSegment(latlng, aLat, aLon, bLat, bLon) {
+function closestPointOnSegment(latlng, aLat, aLon, bLat, bLon) {
   const dLat = bLat - aLat, dLon = bLon - aLon;
   const lenSq = dLat * dLat + dLon * dLon;
   let t = lenSq === 0 ? 0 : ((latlng.lat - aLat) * dLat + (latlng.lng - aLon) * dLon) / lenSq;

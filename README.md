@@ -31,7 +31,7 @@ sterrario/
 
 - **Quickest way to try it locally:** open a terminal in this folder and run:
   ```
-  python3 scripts/serve.py 8000
+  python3 -m http.server 8000
   ```
   then open http://localhost:8000 in a browser. This rebuilds `data/.generated/trips.json`
   from whatever's in `data/*.gpx` once, at startup, then serves the site — so
@@ -48,7 +48,7 @@ sterrario/
 ## If the GPX files change (or you add a new trip)
 
 Every `.gpx` file placed in `data/` becomes its own trip in the sidebar tree,
-automatically. If you're running the site with `python3 scripts/serve.py`,
+automatically. If you're running the site with `python3 -m http.server`,
 just restart it — it regenerates `data/.generated/trips.json` on startup. To regenerate
 it without restarting the server (e.g. while it's already running elsewhere),
 run:

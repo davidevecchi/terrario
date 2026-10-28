@@ -139,7 +139,7 @@
   z-index: 30;
 }
 .crumb-dropdown-wrap:hover .crumb-dropdown { display: block; }
-.crumb-dropdown-item {
+.dropdown-item {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -149,18 +149,21 @@
   border: none;
   padding: 6px 8px;
   border-radius: 4px;
-  font: inherit;
+  font-family: var(--font-display);
   font-size: 13px;
   color: var(--text);
   cursor: pointer;
   white-space: nowrap;
 }
-.crumb-dropdown-item:hover { background: var(--bg-alt); }
-.crumb-dropdown-item.active { color: var(--accent); font-weight: 600; }
+.dropdown-item:hover { background: var(--bg-alt); }
+.dropdown-item.active { color: var(--accent); font-weight: 600; }
 /* Track dropdown rows (js/sidebar.js's trackDropdownHtml) carry an
    activity icon before the name -- sized down from .day-icon's 40px
    default (css/map-markers.css) to fit a dropdown row. */
-.crumb-dropdown-item .day-icon { width: 20px; height: 20px; flex-shrink: 0; }
+.dropdown-item .day-icon { width: 20px; height: 20px; flex-shrink: 0; }
+/* Color-mode dropdown rows (index.html/js/app.js) carry a plain glyph
+   before the label instead of a day-icon. */
+.dropdown-item .msym { font-size: 18px; --msym-opsz: 20; flex-shrink: 0; }
 /* Trip dropdown rows (js/sidebar.js's tripDropdownHtml) carry a fixed
    newest-first numeral before the name. */
 .crumb-dropdown-index { color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -262,4 +265,3 @@
 }
 .timeline-row:hover .tl-chev, .timeline-row.active .tl-chev { opacity: 1; }
 .tl-leaf { flex-shrink: 0; font-size: 8px; color: var(--text-muted); opacity: 0.6; align-self: center; }
-

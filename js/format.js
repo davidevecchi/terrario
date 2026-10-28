@@ -1,3 +1,5 @@
+export function fmtKmRoundNoUnit(m) { return Math.round(m / 1000).toLocaleString("en-US"); }
+
 export function fmtKmRound(m) { return Math.round(m / 1000).toLocaleString("en-US") + " km"; }
 export function fmtM(m, unit = true) { return Math.round(m).toLocaleString("en-US") + (unit ? " m" : ""); }
 export function fmtSignDistKm(km) { return Math.round(Math.abs(km)) + " km"; }
@@ -16,14 +18,18 @@ export function fmtDate(iso, withYear = true) {
   const base = d.toLocaleDateString("it-IT", { day: "numeric", month: "short" });
   return withYear ? `${base} '${String(d.getFullYear()).slice(-2)}` : base;
 }
-export function fmtDateRange(startIso, endIso) {
+export function fmtDateStart(startIso, endIso) {
   if (!startIso || !endIso) return "";
   const start = new Date(startIso), end = new Date(endIso);
   const sameYear = start.getFullYear() === end.getFullYear();
   const sameMonth = sameYear && start.getMonth() === end.getMonth();
-  const startStr = sameMonth ? start.toLocaleDateString("it-IT", { day: "numeric" }) : fmtDate(startIso, !sameYear);
-  return `${startStr} – ${fmtDate(endIso)}`;
+  return sameMonth ? start.toLocaleDateString("it-IT", { day: "numeric" }) : fmtDate(startIso, !sameYear);
 }
+export function fmtDateRange(startIso, endIso) {
+  if (!startIso || !endIso) return "";
+  return `${fmtDateStart(startIso, endIso)} – ${fmtDate(startIso, endIso)}`;
+}
+
 // Calendar-day count between the trip's own start date and some later
 // date, 1-based (the start date itself is day 1) -- unlike
 // trackSidebarDayNumber (parsed from the track name, or the plain 1-based
@@ -33,8 +39,8 @@ export function realDayNumber(tripStartIso, dateIso) {
   if (!tripStartIso || !dateIso) return null;
   const start = new Date(tripStartIso), date = new Date(dateIso);
   const msPerDay = 24 * 60 * 60 * 1000;
-  const startUtc = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
-  const dateUtc = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const startUtc = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
+  const dateUtc = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
   return Math.round((dateUtc - startUtc) / msPerDay) + 1;
 }
 

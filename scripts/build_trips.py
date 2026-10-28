@@ -910,6 +910,22 @@ def parse_wpt(wpt):
     return {"lat": lat, "lon": lon, "ele": ele, "name": name, "cmt": cmt, "desc": desc, "sym": sym}
 
 
+def is_base_camps_file(gpx_path):
+    """A GPX with no <trk> at all isn't a trip -- it's a standing set of
+    reference waypoints (e.g. base-camps.gpx: home, huts used as staging
+    points across many trips). These have no days, dates, or distance, so
+    shoehorning them into the trips list gave an empty-looking trip card;
+    they get pulled out into their own top-level bucket instead."""
+    tree = ET.parse(gpx_path)
+    return not tree.getroot().findall("gpx:trk", NS)
+
+
+def build_base_camps(gpx_path):
+    tree = ET.parse(gpx_path)
+    root = tree.getroot()
+    return [parse_wpt(wpt) for wpt in root.findall("gpx:wpt", NS)]
+
+
 def build_trip_raw(gpx_path, trip_id):
     """First pass: everything about a trip except surface/highway -- see
     finish_trip for the second pass, once the global tile index is ready."""
@@ -1019,13 +1035,21 @@ def main():
     if len(sys.argv) > 1:
         gpx_paths = [Path(p).resolve() for p in sys.argv[1:]]
     else:
-        gpx_paths = sorted((project_dir / "data").glob("*.gpx"))
+        gpx_paths = sorted(p for p in (project_dir / "data").glob("*.gpx") if not p.name.startswith("."))
         if not gpx_paths:
             print(f"No .gpx files found in {project_dir / 'data'}.")
             sys.exit(1)
 
     print(f"Reading files in {project_dir / 'data'}")
-    trips_raw = [build_trip_raw(p, f"trip-{i + 1}") for i, p in enumerate(gpx_paths)]
+    base_camp_paths = [p for p in gpx_paths if is_base_camps_file(p)]
+    trip_paths = [p for p in gpx_paths if p not in base_camp_paths]
+
+    base_camps = [poi for p in base_camp_paths for poi in build_base_camps(p)]
+    if base_camp_paths:
+        print(f"  base camps: {', '.join(p.name for p in base_camp_paths)} "
+              f"({len(base_camps)} waypoint(s))")
+
+    trips_raw = [build_trip_raw(p, f"trip-{i + 1}") for i, p in enumerate(trip_paths)]
 
     extract_cache_dir = project_dir / "data" / ".osm_extracts"
     catalog = load_region_catalog(extract_cache_dir)
@@ -1058,11 +1082,13 @@ def main():
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = out_path.with_suffix(".json.tmp")
     with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump({"trips": trips, "ele_stats": ele_stats}, f, ensure_ascii=False, separators=(",", ":"))
+        json.dump({"trips": trips, "base_camps": base_camps, "ele_stats": ele_stats}, f, ensure_ascii=False, separators=(",", ":"))
     tmp_path.replace(out_path)  # atomic: out_path is never left truncated/partial
 
     print(f"\nWrote {out_path}")
     print(f"  {len(trips)} trip(s): " + ", ".join(t["name"] for t in trips))
+    if base_camps:
+        print(f"  {len(base_camps)} base camp(s)")
 
 
 if __name__ == "__main__":

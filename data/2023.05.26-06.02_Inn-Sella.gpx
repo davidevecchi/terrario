@@ -35440,42 +35440,6 @@
         <ele>248</ele>
         <time>2023-06-02T20:52:20.509Z</time>
       </trkpt>
-      <trkpt lat="46.068663" lon="11.136345">
-        <ele>254.7</ele>
-        <time>2023-06-02T20:53:15.134Z</time>
-      </trkpt>
-      <trkpt lat="46.0687" lon="11.136415">
-        <ele>255.2</ele>
-        <time>2023-06-02T20:53:19.851Z</time>
-      </trkpt>
-      <trkpt lat="46.068752" lon="11.136472">
-        <ele>255.8</ele>
-        <time>2023-06-02T20:53:24.799Z</time>
-      </trkpt>
-      <trkpt lat="46.06902" lon="11.136532">
-        <ele>257.9</ele>
-        <time>2023-06-02T20:53:45.177Z</time>
-      </trkpt>
-      <trkpt lat="46.069115" lon="11.136438">
-        <ele>258.7</ele>
-        <time>2023-06-02T20:53:53.845Z</time>
-      </trkpt>
-      <trkpt lat="46.069175" lon="11.136451">
-        <ele>259.1</ele>
-        <time>2023-06-02T20:53:58.382Z</time>
-      </trkpt>
-      <trkpt lat="46.069184" lon="11.136453">
-        <ele>259.2</ele>
-        <time>2023-06-02T20:53:59.063Z</time>
-      </trkpt>
-      <trkpt lat="46.069587" lon="11.136542">
-        <ele>260.46</ele>
-        <time>2023-06-02T20:55:25.807Z</time>
-      </trkpt>
-      <trkpt lat="46.069629" lon="11.135804">
-        <ele>260</ele>
-        <time>2023-06-02T20:55:25.807Z</time>
-      </trkpt>
     </trkseg>
   </trk>
 </gpx>

@@ -5,14 +5,19 @@ import { TRIP_SORT_DEFAULT_DIR, TRACK_SORT_DEFAULT_DIR, renderPicker, renderBrea
 import { renderPoiListFor, closePoi } from "./poi.js";
 import { renderWholeTripChart, renderDayChart } from "./chart.js";
 import { fitBoundsForTracks, visibleTracks, updateSelectionHighlight, applyColorMode } from "./map-layers.js";
-import { updateClusterVisibility } from "./clusters.js";
+import { updateClusterVisibility, refreshActiveTripClusterLayer } from "./clusters.js";
+import { setChevronIcon, icoHtml } from "./poi-icons.js";
+
+// Shared with app.js, which uses it to set the color-mode trigger button's
+// initial icon and each dropdown row's own icon.
+export const COLOR_MODE_ICONS = { trip: "timeline", surface: "grain", highway: "road", altimetry: "altitude", gradient: "elevation" };
 
 // Shared with app.js's own manual chevron-click toggle (js/app.js's
-// #pickerToggle listener) -- same class/chevron-glyph convention, just
+// #pickerToggle listener) -- same collapse/expand icon convention, just
 // triggered automatically by navigation instead of a click.
 function setPickerCollapsed(collapsed) {
   document.getElementById("pickerPanel").classList.toggle("collapsed", collapsed);
-  document.getElementById("pickerChevron").textContent = collapsed ? "▸" : "▾";
+  setChevronIcon(document.getElementById("pickerChevron"), collapsed);
 }
 
 export function selectAll() {
@@ -64,7 +69,7 @@ export function selectTrip(tripId, { recenter = true } = {}) {
   showTripLevelFooter();
   renderWholeTripChart(trip);
   updateSelectionHighlight();
-  updateClusterVisibility();
+  refreshActiveTripClusterLayer();
   applyColorMode();
   renderExploreLegend();
 }
@@ -82,7 +87,7 @@ export function selectDay(tripId, dayId, { recenter = true } = {}) {
   showTripLevelFooter();
   renderDayChart(trip, track);
   updateSelectionHighlight();
-  updateClusterVisibility();
+  refreshActiveTripClusterLayer();
   applyColorMode();
   renderExploreLegend();
 }
@@ -90,9 +95,11 @@ export function selectDay(tripId, dayId, { recenter = true } = {}) {
 export function switchColorMode(mode) {
   if (mode === state.colorMode) return;
   state.colorMode = mode;
-  document.querySelectorAll("#colorModeToggle button").forEach(b => {
-    b.classList.toggle("active", b.dataset.mode === mode);
-  });
+  const items = document.querySelectorAll("#colorModeDropdown button");
+  items.forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+  document.getElementById("colorModeLabel").textContent =
+    [...items].find(b => b.dataset.mode === mode).querySelector(".dropdown-item-label").textContent;
+  document.getElementById("colorModeBtn").querySelector(".msym").outerHTML = icoHtml(COLOR_MODE_ICONS[mode]);
 
   // Only the charted selection (see applyColorMode) ever shows this
   // coloring -- every other trip stays in its own identity color.

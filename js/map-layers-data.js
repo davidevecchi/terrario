@@ -11,6 +11,52 @@
 // in three separate dicts (LAYER_ICON/LAYER_DESCRIPTIONS/BASEMAPS|OVERLAYS)
 // that all had to be kept in sync by hand, one entry per real-world layer.
 
+// MapTiler API key (project "Sterrario") -- only used for the terrain-RGB
+// DEM source below (map.setTerrain() in map-layers.js's initMap), not for
+// any of the free/keyless basemaps above/below. Restricted to this app's
+// origin(s) in the MapTiler dashboard, so it's fine to ship client-side.
+// It's shared by every visitor and rate-limited on MapTiler's end, though --
+// a visitor can override it with their own free-tier key (see the "Chiave
+// MapTiler" row in map-layers.js's buildLayerSwitcher) if the shared one
+// ever gets throttled.
+const MAPTILER_API_KEY_STORAGE_KEY = "sterrario.maptilerApiKey";
+
+function getMaptilerApiKey() {
+    return localStorage.getItem(MAPTILER_API_KEY_STORAGE_KEY)?.trim();
+}
+
+export function getCustomMaptilerApiKey() {
+    return localStorage.getItem(MAPTILER_API_KEY_STORAGE_KEY) || "";
+}
+
+export function setCustomMaptilerApiKey(key) {
+    const trimmed = key.trim();
+    if (trimmed) localStorage.setItem(MAPTILER_API_KEY_STORAGE_KEY, trimmed);
+    else localStorage.removeItem(MAPTILER_API_KEY_STORAGE_KEY);
+}
+
+// Global elevation DEM, encoded as MapTiler's Mapbox-Terrain-RGB-compatible
+// raster tiles -- the one source map.setTerrain() (see initMap) needs to
+// extrude real 3D relief under the whole map, independent of whichever flat
+// basemap/overlay is currently active. A function (not a static object)
+// since the key it's built from can change at runtime -- see
+// getMaptilerApiKey/setCustomMaptilerApiKey above.
+export const TERRAIN_DEM_SOURCE_ID = "maptiler-terrain-dem";
+export function terrainDemSource() {
+    return {
+        type: "raster-dem",
+        tiles: [`https://api.maptiler.com/tiles/terrain-rgb-v2/{z}/{x}/{y}.webp?key=${getMaptilerApiKey()}`],
+        tileSize: 256,
+        // MapTiler's own terrain-rgb-v2 docs list tiles up to z14 (was
+        // capped at 12 here) -- MapTiler's separately-marketed 5m-DEM
+        // product for Europe isn't a drop-in raster-dem endpoint swap, so
+        // this is the actual available resolution bump for this tileset.
+        maxzoom: 14,
+        encoding: "mapbox",
+        attribution: "&copy; <a href=\"https://www.maptiler.com/copyright/\" target=\"_blank\">MapTiler</a> &copy; OpenStreetMap contributors",
+    };
+}
+
 // Every selectable basemap, all free/keyless tile services -- shown to the
 // user via the custom layer switcher's basemap panel (see
 // buildLayerSwitcher, called from initMap), alphabetically (panel rows
@@ -27,39 +73,39 @@ export const BASEMAPS = {
     //     // "CartoDB Voyager": vectorStyleBasemap("https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json"),
     //     factory: null,
     // },
-    "CartoDB Positron": {
-        icon: "map",
-        description: "Stile vettoriale chiaro e minimale, fa risaltare le tracce",
-        factory: tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/light_nolabels/{z}/{x}/{y}{r}.png", {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-        }),
-    },
-    "CartoDB Voyager": {
-        icon: "map",
-        description: "Chiaro e tenue, con strade, edifici ed etichette",
-        factory: tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png", {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-        }),
-    },
+    // "CartoDB Positron": {
+    //     icon: "map",
+    //     description: "Stile vettoriale chiaro e minimale, fa risaltare le tracce",
+    //     factory: tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/light_nolabels/{z}/{x}/{y}{r}.png", {
+    //         maxZoom: 19,
+    //         attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+    //     }),
+    // },
+    // "CartoDB Voyager": {
+    //     icon: "map",
+    //     description: "Chiaro e tenue, con strade, edifici ed etichette",
+    //     factory: tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png", {
+    //         maxZoom: 19,
+    //         attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+    //     }),
+    // },
     "CyclOSM": {
-        icon: "pedal_bike",
+        icon: "forest",
         description: "Pensato per il ciclismo, evidenzia piste e percorsi ciclabili",
         factory: tileLayer("https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", {
             maxZoom: 19,
             attribution: "&copy; OpenStreetMap contributors &mdash; Map style: &copy; CyclOSM",
         }),
     },
-    "EOX Sentinel-2 Cloudless": {
-        icon: "satellite_alt",
-        description: "Composito satellitare Sentinel-2 privo di nuvole",
-        factory: tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2023_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg", {
-            maxZoom: 19,
-            attribution: "Sentinel-2 cloudless by <a href=\"https://s2maps.eu\" target=\"_blank\">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data)",
-        }),
-    },
-    "EOX Hillshade": {
+    // "EOX Sentinel-2 Cloudless": {
+    //     icon: "satellite_alt",
+    //     description: "Composito satellitare Sentinel-2 privo di nuvole",
+    //     factory: tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2023_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg", {
+    //         maxZoom: 19,
+    //         attribution: "Sentinel-2 cloudless by <a href=\"https://s2maps.eu\" target=\"_blank\">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data)",
+    //     }),
+    // },
+    "EOX Terrain": {
         icon: "altitude",
         description: "Ombreggiatura rilievo scura su scala globale",
         factory: tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/terrain_3857/default/g/{z}/{y}/{x}.jpg", {
@@ -67,7 +113,7 @@ export const BASEMAPS = {
             attribution: "&copy; EOX",
         }),
     },
-    "EOX Terrain": {
+    "EOX Hillshade": {
         icon: "altitude",
         description: "Rilievo ombreggiato chiaro e uniforme su scala globale",
         factory: tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/terrain-light_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg", {
@@ -121,15 +167,15 @@ export const BASEMAPS = {
     //   maxZoom: 19,
     //   attribution: "Tiles &copy; Esri &mdash; Source: Esri",
     // })},
-    "Esri USA Topo Maps": {
-        icon: "explore",
-        region: "us",
-        description: "Stile topografico NPS/USGS con curve di livello, solo Stati Uniti",
-        factory: tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/{z}/{y}/{x}", {
-            maxZoom: 15,
-            attribution: "Tiles &copy; Esri &mdash; Source: USGS",
-        }),
-    },
+    // "Esri USA Topo Maps": {
+    //     icon: "explore",
+    //     region: "us",
+    //     description: "Stile topografico NPS/USGS con curve di livello, solo Stati Uniti",
+    //     factory: tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/{z}/{y}/{x}", {
+    //         maxZoom: 15,
+    //         attribution: "Tiles &copy; Esri &mdash; Source: USGS",
+    //     }),
+    // },
     // "Esri World Hillshade": {icon: "fiber_new", description: "Ombreggiatura rilievo, leggera e uniforme su scala globale", factory: tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}", {
     //     maxZoom: 19,
     //     attribution: "Tiles &copy; Esri",
@@ -142,7 +188,7 @@ export const BASEMAPS = {
     //     maxZoom: 13,
     //     attribution: "Tiles &copy; Esri &mdash; Source: USGS",
     // })},
-    "Esri World Street": {
+    "Esri Streets": {
         icon: "pin_road",
         description: "Stradale generico, simile a una mappa cartacea classica",
         factory: tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
@@ -150,16 +196,16 @@ export const BASEMAPS = {
             attribution: "Tiles &copy; Esri &mdash; Source: Esri, HERE, Garmin",
         }),
     },
-    "Esri World Topo": {
-        icon: "explore",
-        description: "Topografico con curve di livello e rilievo ombreggiato",
-        factory: tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", {
-            maxZoom: 19,
-            attribution: "Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ",
-        }),
-    },
+    // "Esri World Topo": {
+    //     icon: "explore",
+    //     description: "Topografico con curve di livello e rilievo ombreggiato",
+    //     factory: tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", {
+    //         maxZoom: 19,
+    //         attribution: "Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ",
+    //     }),
+    // },
     "Freemap Outdoor": {
-        icon: "hiking",
+        icon: "forest",
         region: "eu",
         description: "Sentieri escursionistici, ciclabili e per lo sci alpinismo con curve di livello",
         factory: tileLayer("https://outdoor.tiles.freemap.sk/{z}/{x}/{y}", {
@@ -167,7 +213,7 @@ export const BASEMAPS = {
             attribution: "&copy; OpenStreetMap contributors &mdash; Map style: &copy; freemap.sk",
         }, {viaProxy: true}),
     },
-    "Humanitarian OSM": {
+    "Humanitarian": {
         icon: "map",
         description: "OpenStreetMap curato dalla comunità umanitaria (HOT)",
         factory: tileLayer("https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", {
@@ -184,15 +230,15 @@ export const BASEMAPS = {
             attribution: "&copy; IGN",
         }),
     },
-    "IGN France Ortho": {
-        region: "fr",
-        icon: "satellite_alt",
-        description: "Ortofoto aerea ufficiale francese, solo Francia",
-        factory: tileLayer("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg", {
-            maxZoom: 19,
-            attribution: "&copy; IGN",
-        }),
-    },
+    // "IGN France Ortho": {
+    //     region: "fr",
+    //     icon: "satellite_alt",
+    //     description: "Ortofoto aerea ufficiale francese, solo Francia",
+    //     factory: tileLayer("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg", {
+    //         maxZoom: 19,
+    //         attribution: "&copy; IGN",
+    //     }),
+    // },
     // Belgium's IGN/NGI equivalent (cartoweb.wmts.ngi.be) only publishes an
     // 11-level, non-standard tile matrix -- its TileMatrix identifiers don't
     // correspond 1:1 to normal {z} zoom levels, so it can't be dropped in as
@@ -206,15 +252,15 @@ export const BASEMAPS = {
             attribution: "&copy; Instituto Geográfico Nacional de España",
         }),
     },
-    "IGN Spain Ortho": {
-        icon: "satellite_alt",
-        region: "es",
-        description: "Ortofoto aerea ufficiale spagnola (PNOA), solo Spagna",
-        factory: tileLayer("https://www.ign.es/wmts/pnoa-ma?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=OI.OrthoimageCoverage&STYLE=default&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg", {
-            maxZoom: 19,
-            attribution: "&copy; Instituto Geográfico Nacional de España",
-        }),
-    },
+    // "IGN Spain Ortho": {
+    //     icon: "satellite_alt",
+    //     region: "es",
+    //     description: "Ortofoto aerea ufficiale spagnola (PNOA), solo Spagna",
+    //     factory: tileLayer("https://www.ign.es/wmts/pnoa-ma?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=OI.OrthoimageCoverage&STYLE=default&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg", {
+    //         maxZoom: 19,
+    //         attribution: "&copy; Instituto Geográfico Nacional de España",
+    //     }),
+    // },
     "Kartverket": {
         icon: "explore",
         region: "no",
@@ -224,7 +270,7 @@ export const BASEMAPS = {
             attribution: "&copy; Kartverket",
         }),
     },
-    "Maps-For-Free Relief": {
+    "MapsForFree Relief": {
         icon: "altitude",
         description: "Rilievo a basso dettaglio, utile solo per la vista d'insieme (zoom limitato)",
         factory: tileLayer("https://maps-for-free.com/layer/relief/z{z}/row{y}/{z}_{x}-{y}.jpg", {
@@ -232,7 +278,7 @@ export const BASEMAPS = {
             attribution: "&copy; <a href=\"https://maps-for-free.com\" target=\"_blank\">maps-for-free.com</a>",
         }, {viaProxy: true}),
     },
-    "NASA GIBS MODIS": {
+    "NASA MODIS": {
         icon: "satellite_alt",
         description: "Composito satellitare giornaliero MODIS, basso dettaglio (250m/px)",
         // GIBS layers are date-stamped; there's no "latest"/"default" alias,
@@ -244,6 +290,46 @@ export const BASEMAPS = {
             attribution: "Imagery courtesy of NASA GIBS / MODIS",
         }),
     },
+    "MapTiler Aquarelle": {
+        // "landscape" isn't one of TILES_CATEGORIES' icons -- keeps this
+        // in the "Altro" catch-all instead of "Standard" (icon: "map"),
+        // since it's an artistic style, not a plain reference basemap.
+        icon: "history_edu",
+        needsApiKey: true,
+        description: "Stile vettoriale ad acquerello, aspetto artistico e disegnato a mano",
+        // See "MapTiler Outdoor" below for why this is a fresh factory call
+        // per invocation instead of one built at module-eval time.
+        factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/aquarelle-v4/style.json?key=${getMaptilerApiKey()}`)(id),
+    },
+    "MapTiler Outdoor": {
+        icon: "forest",
+        needsApiKey: true,
+        description: "Stile pensato per l'escursionismo: sentieri, rifugi, sorgenti e curve di livello in evidenza",
+        // A fresh vectorStyleBasemap(...) call per invocation (rather than
+        // one cached at module-eval time) so it always picks up the
+        // *current* getMaptilerApiKey() -- a visitor can override the
+        // shared key at runtime via the "Chiave MapTiler" settings row
+        // (see setCustomMaptilerApiKey, wired in map-layers.js's
+        // buildLayerSwitcher), same as terrainDemSource() below.
+        factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/outdoor-v2/style.json?key=${getMaptilerApiKey()}`)(id),
+    },
+    // "MapTiler Planet v4": {
+    //     icon: "map",
+    //     description: "Presentazione neutra del nuovo dataset vettoriale globale Planet v4 di MapTiler",
+    //     factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/base-v4/style.json?key=${getMaptilerApiKey()}`)(id),
+    // },
+    "MapTiler Satellite": {
+        icon: "satellite_alt",
+        needsApiKey: true,
+        description: "Immagini satellitari MapTiler, senza etichette (stile Satellite Plain)",
+        factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/satellite/style.json?key=${getMaptilerApiKey()}`)(id),
+    },
+    "MapTiler Topo": {
+        icon: "explore",
+        needsApiKey: true,
+        description: "Topografico MapTiler con curve di livello e ombreggiatura del rilievo",
+        factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/topo-v2/style.json?key=${getMaptilerApiKey()}`)(id),
+    },
     // "NLS Finland": {
     //     icon: "explore",
     //     description: "Mappa topografica ufficiale finlandese, solo Finlandia",
@@ -252,7 +338,7 @@ export const BASEMAPS = {
     //         attribution: "&copy; Maanmittauslaitos",
     //     }),
     // },
-    "OpenFreeMap Bright": {
+    "OpenFreeMap": {
         icon: "map",
         description: "Stile vettoriale chiaro e colorato, gratuito e senza chiave API",
         factory: vectorStyleBasemap("https://tiles.openfreemap.org/styles/bright"),
@@ -281,6 +367,11 @@ export const BASEMAPS = {
         // factory: vectorStyleBasemap("https://tiles.openfreemap.org/styles/positron"),
         factory: null,
     },
+    // "OpenMapTiles": {
+    //     icon: "map",
+    //     description: "Stile OpenStreetMap standard di MapTiler, basato sullo schema vettoriale OpenMapTiles",
+    //     factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/openstreetmap/style.json?key=${getMaptilerApiKey()}`)(id),
+    // },
     "OPNVKarte": {
         icon: "directions_bus",
         description: "Pensato per il trasporto pubblico (linee e fermate)",
@@ -290,7 +381,7 @@ export const BASEMAPS = {
         }, {viaProxy: true}),
     },
     "OpenHikingMap": {
-        icon: "hiking",
+        icon: "forest",
         description: "Pensato per l'escursionismo, evidenzia sentieri e rifugi",
         factory: tileLayer("https://tile.openmaps.fr/openhikingmap/{z}/{x}/{y}.png", {
             maxZoom: 18,
@@ -343,26 +434,26 @@ export const BASEMAPS = {
             attribution: "&copy; swisstopo",
         }),
     },
-    "Swisstopo SwissImage": {
-        icon: "satellite_alt",
-        region: "ch",
-        description: "Ortofoto aerea ufficiale svizzera, solo Svizzera",
-        factory: tileLayer("https://wmts20.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", {
-            maxZoom: 19,
-            attribution: "&copy; swisstopo",
-        }),
-    },
-    "USGS Topo": {
-        icon: "explore",
-        region: "us",
-        description: "Mappa topografica ufficiale statunitense (USGS), solo Stati Uniti",
-        factory: tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
-            maxZoom: 16,
-            attribution: "Tiles courtesy of the U.S. Geological Survey",
-        }),
-    },
-    "UtagawaMTB": {
-        icon: "pedal_bike",
+    // "Swisstopo SwissImage": {
+    //     icon: "satellite_alt",
+    //     region: "ch",
+    //     description: "Ortofoto aerea ufficiale svizzera, solo Svizzera",
+    //     factory: tileLayer("https://wmts20.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", {
+    //         maxZoom: 19,
+    //         attribution: "&copy; swisstopo",
+    //     }),
+    // },
+    // "USGS Topo": {
+    //     icon: "explore",
+    //     region: "us",
+    //     description: "Mappa topografica ufficiale statunitense (USGS), solo Stati Uniti",
+    //     factory: tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
+    //         maxZoom: 16,
+    //         attribution: "Tiles courtesy of the U.S. Geological Survey",
+    //     }),
+    // },
+    "UtagawaVTT": {
+        icon: "forest",
         description: "Pensato per la mountain bike, evidenzia sentieri e single-track",
         factory: tileLayer("https://maps.utagawavtt.com/styles/utagawavtt/{z}/{x}/{y}.png", {
             // Forum posts guessed 17-18, but direct tile checks over the Alps show
@@ -372,11 +463,11 @@ export const BASEMAPS = {
             attribution: "&copy; OpenStreetMap contributors &copy; OpenMapTiles &mdash; Map style: UtagawaVTT / www.UtagawaVTT.com",
         }),
     },
-    "VersaTiles Colorful": {
-        icon: "map",
-        description: "Stile vettoriale colorato, licenza CC0",
-        factory: vectorStyleBasemap("https://tiles.versatiles.org/assets/styles/colorful/style.json"),
-    },
+    // "VersaTiles Colorful": {
+    //     icon: "map",
+    //     description: "Stile vettoriale colorato, licenza CC0",
+    //     factory: vectorStyleBasemap("https://tiles.versatiles.org/assets/styles/colorful/style.json"),
+    // },
     "VersaTiles Eclipse": {
         icon: "map",
         description: "Stile vettoriale scuro, licenza CC0",
@@ -389,7 +480,7 @@ export const BASEMAPS = {
         // factory: vectorStyleBasemap("https://tiles.versatiles.org/assets/styles/graybeard/style.json"),
         factory: null,
     },
-    "VersaTiles Neutrino": {
+    "VersaTiles": {
         icon: "map",
         description: "Stile vettoriale chiaro e minimale, licenza CC0",
         factory: vectorStyleBasemap("https://tiles.versatiles.org/assets/styles/neutrino/style.json"),
@@ -420,17 +511,17 @@ export const BASEMAPS = {
 // unlike BASEMAPS these are checkboxes (any combination on at once), so
 // they're kept in a separate map/control list rather than mixed into the
 // mutually-exclusive base layer radios above. Alphabetical, same as BASEMAPS.
-export const OVERLAYS = {
-    "CartoDB Labels": {
-        icon: "edit_location_alt",
-        description: "Solo le etichette di testo dello stile Voyager, trasparente",
-        // "CartoDB Dark Matter (Labels Only)": "Solo le etichette di testo dello stile Dark Matter, trasparente",
-        // "CartoDB Positron (Labels Only)": "Solo le etichette di testo dello stile Positron, trasparente",
-        factory: tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-        }),
-    },
+const OVERLAYS = {
+    // "CartoDB Labels": {
+    //     icon: "edit_location_alt",
+    //     description: "Solo le etichette di testo dello stile Voyager, trasparente",
+    //     // "CartoDB Dark Matter (Labels Only)": "Solo le etichette di testo dello stile Dark Matter, trasparente",
+    //     // "CartoDB Positron (Labels Only)": "Solo le etichette di testo dello stile Positron, trasparente",
+    //     factory: tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}.png", {
+    //         maxZoom: 19,
+    //         attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+    //     }),
+    // },
     // "EOX Coastline": {
     //     icon: "water",
     //     description: "Linee costiere, trasparente da sovrapporre a immagini satellitari",
@@ -463,7 +554,7 @@ export const OVERLAYS = {
             attribution: "Tiles &copy; Esri &mdash; Source: Esri",
         }),
     },
-    // "Maps-For-Free Admin": {
+    // "MapsForFree Admin": {
     //     icon: "fiber_new",
     //     description: "Confini amministrativi VMap0, risoluzione bassa (max zoom 11)",
     //     factory: tileLayer("https://maps-for-free.com/layer/admin/z{z}/row{y}/{z}_{x}-{y}.gif", {
@@ -471,15 +562,15 @@ export const OVERLAYS = {
     //         attribution: "&copy; maps-for-free.com",
     //     }, {viaProxy: true}),
     // },
-    "Maps-For-Free Streets": {
-        icon: "pin_road",
-        description: "Strade VMap0, risoluzione bassa (max zoom 11)",
-        factory: tileLayer("https://maps-for-free.com/layer/streets/z{z}/row{y}/{z}_{x}-{y}.gif", {
-            maxZoom: 11,
-            attribution: "&copy; maps-for-free.com",
-        }, {viaProxy: true}),
-    },
-    "Maps-For-Free Water": {
+    // "MapsForFree Streets": {
+    //     icon: "pin_road",
+    //     description: "Strade VMap0, risoluzione bassa (max zoom 11)",
+    //     factory: tileLayer("https://maps-for-free.com/layer/streets/z{z}/row{y}/{z}_{x}-{y}.gif", {
+    //         maxZoom: 11,
+    //         attribution: "&copy; maps-for-free.com",
+    //     }, {viaProxy: true}),
+    // },
+    "MapsForFree Water": {
         icon: "water",
         description: "Idrografia VMap0, risoluzione bassa (max zoom 11)",
         factory: tileLayer("https://maps-for-free.com/layer/water/z{z}/row{y}/{z}_{x}-{y}.gif", {
@@ -487,6 +578,26 @@ export const OVERLAYS = {
             attribution: "&copy; maps-for-free.com",
         }, {viaProxy: true}),
     },
+    "MapTiler Contours": {
+        icon: "altitude",
+        needsApiKey: true,
+        description: "Curve di livello, trasparente da sovrapporre a qualsiasi base",
+        factory: (id) => maptilerContoursOverlay()(id),
+    },
+    "MapTiler Hillshade": {
+        icon: "altitude",
+        needsApiKey: true,
+        description: "Ombreggiatura rilievo, trasparente da sovrapporre a qualsiasi base",
+        factory: (id) => tileLayer(`https://api.maptiler.com/tiles/hillshade/{z}/{x}/{y}.webp?key=${getMaptilerApiKey()}`, {
+            maxZoom: 12,
+            attribution: "&copy; <a href=\"https://www.maptiler.com/copyright/\" target=\"_blank\">MapTiler</a>",
+        })(id),
+    },
+    // "MapTiler Landform": {
+    //     icon: "altitude",
+    //     description: "Cime, creste, pareti rocciose e selle, trasparente da sovrapporre a qualsiasi base",
+    //     factory: (id) => maptilerLandformOverlay()(id),
+    // },
     "OpenRailwayMap": {
         icon: "directions_bus",
         description: "Linee e stazioni ferroviarie",
@@ -543,14 +654,14 @@ export const OVERLAYS = {
             attribution: "&copy; OpenStreetMap contributors &mdash; Map style: &copy; OpenSnowMap (CC-BY-SA)",
         }),
     },
-    "OSM GPS Traces": {
-        icon: "my_location",
-        description: "Densità delle tracce GPS registrate dalla comunità OpenStreetMap",
-        factory: tileLayer("https://gps.tile.openstreetmap.org/lines/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap contributors",
-        }),
-    },
+    // "OSM GPS Traces": {
+    //     icon: "my_location",
+    //     description: "Densità delle tracce GPS registrate dalla comunità OpenStreetMap",
+    //     factory: tileLayer("https://gps.tile.openstreetmap.org/lines/{z}/{x}/{y}.png", {
+    //         maxZoom: 19,
+    //         attribution: "&copy; OpenStreetMap contributors",
+    //     }),
+    // },
     // "UtagawaVTT Biodiv": {
     //     icon: "fiber_new",
     //     description: "Stile outdoor Biodiv Sports con sentieri ricreazionali",
@@ -607,14 +718,14 @@ export const OVERLAYS = {
     //       attribution: "&copy; OpenStreetMap contributors &mdash; Icons/rendering &copy; Waymarked Trails",
     //     }),
     // },
-    "Waymarked Slopes": {
-        icon: "downhill_skiing",
-        description: "Piste sciistiche e sport invernali segnalati",
-        factory: tileLayer("https://tile.waymarkedtrails.org/slopes/{z}/{x}/{y}.png", {
-            maxZoom: 18,
-            attribution: "&copy; OpenStreetMap contributors &mdash; Icons/rendering &copy; Waymarked Trails",
-        }),
-    },
+    // "Waymarked Slopes": {
+    //     icon: "downhill_skiing",
+    //     description: "Piste sciistiche e sport invernali segnalati",
+    //     factory: tileLayer("https://tile.waymarkedtrails.org/slopes/{z}/{x}/{y}.png", {
+    //         maxZoom: 18,
+    //         attribution: "&copy; OpenStreetMap contributors &mdash; Icons/rendering &copy; Waymarked Trails",
+    //     }),
+    // },
 };
 
 // Leaflet's `{s}` subdomain-sharding placeholder has no MapLibre
@@ -627,7 +738,7 @@ function subdomainTiles(url, subdomains = "abc") {
     return url.includes("{s}") ? [...subdomains].map(s => url.replace("{s}", s)) : [url];
 }
 
-// A handful of raster tile hosts (Freemap Outdoor, Maps-For-Free, OPNVKarte)
+// A handful of raster tile hosts (Freemap Outdoor, MapsForFree, OPNVKarte)
 // never sent an Access-Control-Allow-Origin header -- invisible under
 // Leaflet, which paints raster tiles as plain <img> tags with no CORS
 // involved, but fatal under MapLibre: every raster tile is read into a
@@ -734,6 +845,50 @@ function vectorStyleBasemap(styleUrl) {
     };
 }
 
+// MapTiler Contours: a vector tileset (contour lines every 10m/5m of
+// elevation, in both meters and feet -- see docs.maptiler.com/schema/contours)
+// styled here as a single plain line layer, no index-line/label styling, to
+// keep this a thin transparent overlay rather than its own cartography.
+function maptilerContoursOverlay() {
+    return (id) => ({
+        sources: {
+            [id]: {
+                type: "vector",
+                tiles: [`https://api.maptiler.com/tiles/contours-v2/{z}/{x}/{y}.pbf?key=${getMaptilerApiKey()}`],
+                minzoom: 9,
+                maxzoom: 14,
+                attribution: "&copy; <a href=\"https://www.maptiler.com/copyright/\" target=\"_blank\">MapTiler</a>",
+            },
+        },
+        layers: [{
+            id, type: "line", source: id, "source-layer": "contour",
+            paint: {"line-color": "#8b5a2b", "line-width": 0.6, "line-opacity": 0.7},
+        }],
+    });
+}
+
+// MapTiler Landform: a vector tileset of named topographic features -- see
+// docs.maptiler.com/schema/landform -- points for peaks/saddles, lines for
+// ridgelines/cliffs. No text labels (would need the active basemap's own
+// glyphs, which this overlay has no way to depend on).
+function maptilerLandformOverlay() {
+    return (id) => ({
+        sources: {
+            [id]: {
+                type: "vector",
+                tiles: [`https://api.maptiler.com/tiles/landform/{z}/{x}/{y}.pbf?key=${getMaptilerApiKey()}`],
+                attribution: "&copy; <a href=\"https://www.maptiler.com/copyright/\" target=\"_blank\">MapTiler</a>",
+            },
+        },
+        layers: [
+            {id: `${id}-ridge`, type: "line", source: id, "source-layer": "ridge", paint: {"line-color": "#7a5230", "line-width": 1}},
+            {id: `${id}-cliff`, type: "line", source: id, "source-layer": "cliff", paint: {"line-color": "#7a5230", "line-width": 1, "line-dasharray": [1, 1]}},
+            {id: `${id}-peak`, type: "circle", source: id, "source-layer": "peak", paint: {"circle-radius": 3, "circle-color": "#7a5230"}},
+            {id: `${id}-saddle`, type: "circle", source: id, "source-layer": "saddle", paint: {"circle-radius": 2, "circle-color": "#a67c52"}},
+        ],
+    });
+}
+
 // The two group-toggle buttons' own icons (distinct from the per-row
 // pictograms below): a folded map for basemaps, a stack of layers for
 // overlays.
@@ -757,9 +912,8 @@ export const TILES_CATEGORIES = {
     Topo: {icon: "explore", defaultBasemap: "OpenTopoMap"},
     Satellite: {icon: "satellite_alt", defaultBasemap: "Esri Satellite"},
     Rilievo: {icon: "altitude", defaultBasemap: "EOX Hillshade"},
-    Ciclismo: {icon: "pedal_bike", defaultBasemap: "CyclOSM"},
-    Escursioni: {icon: "hiking", defaultBasemap: "OpenHikingMap"},
-    Altro: {icon: "category", defaultBasemap: "Esri NatGeo"},
+    Outdoor: {icon: "forest", defaultBasemap: "UtagawaVTT"},
+    Altro: {icon: "interests", defaultBasemap: "Esri NatGeo"},
 };
 
 function withCategory(catalog) {

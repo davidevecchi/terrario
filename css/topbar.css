@@ -53,13 +53,11 @@
   cursor: pointer;
   opacity: 0.4;
   filter: grayscale(1);
-  transform: translate(0, 0);
   box-shadow: none;
-  transition: opacity .15s, filter .15s, background .15s, border-color .15s, transform .12s, box-shadow .12s;
+  transition: opacity .15s, filter .15s, background .15s, border-color .15s, box-shadow .12s;
 }
 .topbar-toggle:hover {
   opacity: 0.75;
-  transform: translate(-1px, -1px);
   box-shadow: 1px 1px 0 var(--shadow-color);
 }
 .topbar-toggle.active {
@@ -67,15 +65,12 @@
   filter: none;
   background: var(--bg);
   border-color: var(--accent);
-  transform: translate(-1px, -1px);
   box-shadow: 2px 2px 0 var(--shadow-color);
 }
 .topbar-toggle.active:hover {
-  transform: translate(-1.5px, -1.5px);
   box-shadow: 2.5px 2.5px 0 var(--shadow-color);
 }
 .topbar-toggle:active {
-  transform: translate(0, 0) !important;
   box-shadow: none !important;
 }
 .topbar-toggle.hidden { display: none; }

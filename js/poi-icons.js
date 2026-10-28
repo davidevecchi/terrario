@@ -10,6 +10,7 @@ export const ICO_CODEPOINT = {
   accomodation: "\ue549", // hotel
   camping: "\uf8a2",
   cottage: "\ue587",
+  home: "\uef9f", // home_and_garden
   cabin: "\ue589",
   landscape: "\ue564",
   landscape_2: "\uf4c4",
@@ -38,6 +39,7 @@ export const ICO_CODEPOINT = {
   photo_camera: "\ue412",
   location_on: "\uf1db", // default, no #ico tag
   flag: "\uf0c6",
+  spa: "\ueb4c",
   sticky_note_2: "\uf1fc",
   // Trip-start/end milestone card (see showMilestone's "boundary" branch).
   trip_start: "\ue86b", // change_history
@@ -58,9 +60,12 @@ export const ICO_CODEPOINT = {
   globe: "\ue64c",
   explore: "\ue87a",
   altitude: "\uf873",
+  "3d_2": "\u{fff0f}",
   pin_road: "\u{fff2d}",
   edit_location_alt: "\ue1c5",
   my_location: "\ue55c",
+  add: "\ue145",
+  remove: "\ue15b",
   fiber_new: "\ue05e",
   history_edu: "\uea3e",
 
@@ -70,6 +75,25 @@ export const ICO_CODEPOINT = {
   trending_down: "\ue8e3",
   chevron_right: "\ue5cc",
   category: "\ue574",
+
+  // Static chrome glyphs (index.html buttons/toggles) -- kept here too so
+  // no Material Symbol is ever hand-typed as a literal Unicode character.
+  menu: "\ue5d2",
+  close: "\ue5cd",
+  expand_more: "\ue5cf",
+  arrow_back_ios: "\ue5e0",
+  arrow_forward_ios: "\ue5e1",
+  gps_fixed: "\ue55c",
+  "360": "\ue577",
+  date_range: "\ue916",
+  timer: "\ue425",
+  road: "\uf472",
+  grain: "\ue3ea",
+  mode_of_travel: "\ue7ce",
+  timeline: "\ue922",
+  interests: "\ue7c8",
+  forest: "\uea99",
+  // _: "\u",
 };
 // Icon name from the POI's own `#ico=` tag, or the generic default if absent.
 export function poiIcoName(poi) {
@@ -88,6 +112,10 @@ export function poiIconHtml(poi) {
 }
 export function boundaryIconHtml(end) {
   return icoHtml(end === "start" ? "trip_start" : "trip_end");
+}
+// Sets a collapse/expand chevron button's icon to match its current state.
+export function setChevronIcon(el, collapsed) {
+  el.innerHTML = icoHtml(collapsed ? "chevron_right" : "expand_more");
 }
 // Draws a named icon (from ICO_CODEPOINT) directly on a Canvas 2D context,
 // filling with whatever ctx.fillStyle is already set. `size` is the glyph's

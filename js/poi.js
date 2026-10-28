@@ -9,6 +9,13 @@ import {
 import { fmtSignDistKm } from "./format.js";
 import { tripMarkerTooltipHtml, showPinnedTooltip, hidePinnedTooltip } from "./map-layers.js";
 
+// Milestone-nav context: which trip/list/position is shown.
+let navTripId = null;
+let navMilestones = [];
+let navIndex = -1;
+let navBoundaryMarker = null; // transient maplibregl.Marker for a boundary/absorbed-POI milestone, see makeBoundaryMarker
+export const isPoiNavOpen = () => navIndex >= 0;
+
 export function openBoundaryMilestone(tripId, end) {
   const milestones = computeTripMilestones(state.tripById[tripId]);
   const idx = end === "start" ? 0 : milestones.length - 1;
@@ -22,7 +29,7 @@ export function renderPoiListFor(tripId) {
   const ul = document.getElementById("poiList");
   ul.innerHTML = "";
   document.getElementById("poiCount").textContent = trip.pois.length;
-  if (state.navIndex >= 0) closePoi();
+  if (navIndex >= 0) closePoi();
   trip.pois.forEach((poi, i) => {
     const li = document.createElement("li");
     li.className = "poi-item";
@@ -43,10 +50,10 @@ export function openPoiByIndex(tripId, index, pan) {
 }
 
 export function navigatePoi(delta) {
-  if (!state.navTripId || state.navIndex < 0) return;
-  const newIdx = state.navIndex + delta;
-  if (newIdx < 0 || newIdx >= state.navMilestones.length) return;
-  showMilestone(state.navTripId, state.navMilestones, newIdx, true);
+  if (!navTripId || navIndex < 0) return;
+  const newIdx = navIndex + delta;
+  if (newIdx < 0 || newIdx >= navMilestones.length) return;
+  showMilestone(navTripId, navMilestones, newIdx, true);
 }
 
 export function showMilestone(tripId, milestones, idx, pan) {
@@ -59,14 +66,14 @@ export function showMilestone(tripId, milestones, idx, pan) {
     const prevEl = prevMarker && prevMarker.getElement();
     if (prevEl) prevEl.classList.remove("highlighted");
   }
-  if (state.navBoundaryMarker) { state.navBoundaryMarker.remove(); state.navBoundaryMarker = null; }
+  if (navBoundaryMarker) { navBoundaryMarker.remove(); navBoundaryMarker = null; }
   state.selectedPoiIndex = -1;
   state.activePoiTripId = null;
   removePoiSignTooltip();
 
-  state.navTripId = tripId;
-  state.navMilestones = milestones;
-  state.navIndex = idx;
+  navTripId = tripId;
+  navMilestones = milestones;
+  navIndex = idx;
 
   let lat, lon, titleHtml, extraHtml;
   if (m.kind === "poi") {
@@ -85,7 +92,7 @@ export function showMilestone(tripId, milestones, idx, pan) {
       if (markerEl) markerEl.classList.add("highlighted");
       anchorLatLng = marker.getLngLat();
     } else {
-      state.navBoundaryMarker = makeBoundaryMarker(poi.lat, poi.lon);
+      navBoundaryMarker = makeBoundaryMarker(poi.lat, poi.lon);
       anchorLatLng = { lat: poi.lat, lng: poi.lon };
     }
     lat = poi.lat; lon = poi.lon;
@@ -93,7 +100,7 @@ export function showMilestone(tripId, milestones, idx, pan) {
     const note = stripHashTags(poi.cmt || poi.desc || "");
     extraHtml = `
       ${note ? `<button class="poi-note-btn" id="poiNoteBtn">${icoHtml("sticky_note_2")} Leggi la nota</button>` : ""}
-      ${poi.ele != null ? `<div class="poi-ele">Altitudine: ${Math.round(poi.ele)} m</div>` : ""}
+      ${poi.ele != null ? `<div class="poi-ele">Altitudine: ${Math.round(poi.ele)} mslm</div>` : ""}
     `;
     if (pan) state.map.panTo([lon, lat]);
     document.getElementById("poiDetailBody").innerHTML = `<div class="poi-title">${titleHtml}</div>${extraHtml}`;
@@ -106,9 +113,9 @@ export function showMilestone(tripId, milestones, idx, pan) {
     titleHtml = `${boundaryIconHtml(m.end)} ${m.end === "start" ? "Partenza" : "Arrivo"}`;
     extraHtml = `
       <div class="poi-cmt">${trip.name}</div>
-      ${m.ele != null ? `<div class="poi-ele">Altitudine: ${Math.round(m.ele)} m</div>` : ""}
+      ${m.ele != null ? `<div class="poi-ele">Altitudine: ${Math.round(m.ele)} mslm</div>` : ""}
     `;
-    state.navBoundaryMarker = makeBoundaryMarker(lat, lon);
+    navBoundaryMarker = makeBoundaryMarker(lat, lon);
     if (pan) state.map.panTo([lon, lat]);
     document.getElementById("poiDetailBody").innerHTML = `<div class="poi-title">${titleHtml}</div>${extraHtml}`;
   }
@@ -192,13 +199,13 @@ export function closePoi() {
     const prevEl = prevMarker && prevMarker.getElement();
     if (prevEl) prevEl.classList.remove("highlighted");
   }
-  if (state.navBoundaryMarker) { state.navBoundaryMarker.remove(); state.navBoundaryMarker = null; }
+  if (navBoundaryMarker) { navBoundaryMarker.remove(); navBoundaryMarker = null; }
   removePoiSignTooltip();
   state.selectedPoiIndex = -1;
   state.activePoiTripId = null;
-  state.navTripId = null;
-  state.navMilestones = [];
-  state.navIndex = -1;
+  navTripId = null;
+  navMilestones = [];
+  navIndex = -1;
   document.getElementById("poiNavRow").classList.add("hidden");
   if (state.chart) state.chart.update();
 }

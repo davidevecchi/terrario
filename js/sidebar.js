@@ -6,14 +6,15 @@ import {
   SURFACE_COLORS, SURFACE_FALLBACK, SURFACE_LABELS, HIGHWAY_COLORS, HIGHWAY_FALLBACK,
   HIGHWAY_LABELS, GRADE_BUCKETS, gradeColor, altitudeBucket, buildAltitudeLegendBuckets, ACTIVITY_LABELS, ACTIVITY_COLORS, dayIconHtml, activityTallyHtml,
 } from "./colors.js";
-import { fmtKmRound, fmtM, fmtDuration, fmtDate, fmtDateRange, toRoman, realDayNumber } from "./format.js";
-import { categoryPercents, visibleTracks, showTrackHoverHighlight, clearTrackHoverHighlight } from "./map-layers.js";
-import { setLegendSelect, clearLegendSelect } from "./chart.js";
+import { fmtKmRound, fmtKmRoundNoUnit, fmtM, fmtDuration, fmtDate, fmtDateRange, toRoman, realDayNumber } from "./format.js";
+import { icoHtml } from "./poi-icons.js";
+import { categoryPercents, visibleTracks, showTrackHoverHighlight, clearTrackHoverHighlight, fitBoundsForTracks } from "./map-layers.js";
+import { setLegendSelect, clearLegendSelect, footerStat } from "./chart.js";
 import { selectAll, selectTrip, selectDay } from "./selection.js";
 
 // Three selection levels, always derivable from activeTripId/activeDayId
 // rather than tracked separately, so they can never drift out of sync.
-export function currentLevel() {
+function currentLevel() {
   if (state.activeDayId) return "track";
   if (state.activeTripId) return "trip";
   return "all";
@@ -66,10 +67,10 @@ function tripDropdownHtml(activeTripId) {
   // picker, so it keeps one fixed, predictable order.
   const trips = [...state.trips].sort(TRIP_SORTERS.date).reverse();
   const items = trips.map((t, i) =>
-    `<button type="button" class="crumb-dropdown-item${t.id === activeTripId ? " active" : ""}" data-trip-id="${t.id}"><span class="crumb-dropdown-index">${trips.length - i}.</span> ${t.name}</button>`
+    `<button type="button" class="dropdown-item${t.id === activeTripId ? " active" : ""}" data-trip-id="${t.id}"><span class="crumb-dropdown-index">${trips.length - i}.</span> ${t.name}</button>`
   ).join("");
   return `<div class="crumb-dropdown">
-    <button type="button" class="crumb-dropdown-item crumb-dropdown-all" data-level="all">Tutti i viaggi</button>
+    <button type="button" class="dropdown-item crumb-dropdown-all" data-level="all">Tutti i viaggi</button>
     ${items}
   </div>`;
 }
@@ -78,7 +79,7 @@ function tripDropdownHtml(activeTripId) {
 // "Giorno <roman>" naming used for individual day chips/titles elsewhere --
 // a single-day trip has no range to show, so it falls back to "Giorno I".
 function allDaysLabel(trip) {
-  return trip.summary.num_days <= 1 ? "Giorno I" : `Giorni I-${toRoman(trip.summary.num_days)}`;
+  return trip.summary.num_days <= 1 ? "Giorno I" : `Giorni I–${toRoman(trip.summary.num_days)}`;
 }
 
 // "Giorno <roman>" label for a single track, using the same real-calendar-day
@@ -95,7 +96,7 @@ function trackDayLabel(trip, track) {
 // activity icon, same as the sidebar's own day rows.
 function trackDropdownHtml(trip, activeTrackId) {
   const items = trip.tracks.map((t, i) =>
-    `<button type="button" class="crumb-dropdown-item${t.id === activeTrackId ? " active" : ""}" data-trip-id="${trip.id}" data-day-id="${t.id}"><span class="crumb-dropdown-index crumb-dropdown-index-day">${i + 1}.</span>${dayIconHtml(t)}<span>${trackDayLabel(trip, t)}</span></button>`
+    `<button type="button" class="dropdown-item${t.id === activeTrackId ? " active" : ""}" data-trip-id="${trip.id}" data-day-id="${t.id}"><span class="crumb-dropdown-index crumb-dropdown-index-day">${i + 1}.</span>${dayIconHtml(t)}<span>${trackDayLabel(trip, t)}</span></button>`
   ).join("");
   return `<div class="crumb-dropdown">
     ${items}
@@ -136,7 +137,7 @@ export function renderBreadcrumb() {
     // back up to the trip level.
     const dayLabel = track ? `${dayIconHtml(track)}<span>${trackDayLabel(trip, track)}</span>` : allDaysLabel(trip);
     html += `<span class="crumb-dropdown-wrap">
-      <button type="button" class="crumb crumb-chip${track ? " crumb-current" : " crumb-chip-disabled"}" ${track ? `data-nav="trip" data-trip-id="${trip.id}"` : ""} title="${track ? trackDayLabel(trip, track) : allDaysLabel(trip)}" style="--crumb-color:${trip._color}">${dayLabel}</button>
+      <button type="button" class="crumb crumb-chip${track ? " crumb-current" : " crumb-chip-disabled"}" ${track ? `data-nav="day" data-trip-id="${trip.id}" data-day-id="${track.id}"` : ""} title="${track ? trackDayLabel(trip, track) : allDaysLabel(trip)}" style="--crumb-color:${trip._color}">${dayLabel}</button>
       ${trackDropdownHtml(trip, track ? track.id : null)}
     </span>`;
   }
@@ -146,9 +147,16 @@ export function renderBreadcrumb() {
     btn.addEventListener("click", () => {
       if (btn.dataset.nav === "all") selectAll();
       else if (btn.dataset.nav === "trip") selectTrip(btn.dataset.tripId);
+      else if (btn.dataset.nav === "day") {
+        // Already on this day -- clicking its own breadcrumb chip just
+        // recenters the map on it instead of navigating back up to the trip.
+        const trip = state.tripById[btn.dataset.tripId];
+        const track = trip && trip.tracks.find(t => t.id === btn.dataset.dayId);
+        if (track) fitBoundsForTracks([track]);
+      }
     });
   });
-  nav.querySelectorAll(".crumb-dropdown-item").forEach(btn => {
+  nav.querySelectorAll(".dropdown-item").forEach(btn => {
     btn.addEventListener("click", () => {
       if (btn.dataset.level === "all") selectAll();
       else if (btn.dataset.level === "all-days") selectTrip(btn.dataset.tripId);
@@ -161,7 +169,7 @@ export function renderBreadcrumb() {
   // glows the corresponding track on the map the same way the map's own
   // hover does (showTrackHoverHighlight) -- gives a way to spot a day's
   // route without having to go hunt for it on the map first.
-  nav.querySelectorAll('.crumb-dropdown-item[data-day-id]').forEach(btn => {
+  nav.querySelectorAll('.dropdown-item[data-day-id]').forEach(btn => {
     btn.addEventListener("mouseenter", () => showTrackHoverHighlight(btn.dataset.dayId));
     btn.addEventListener("mouseleave", () => clearTrackHoverHighlight());
   });
@@ -284,14 +292,13 @@ export function renderAllTripsFooterInfo() {
   const totalGain = trips.reduce((sum, t) => sum + t.summary.total_ele_gain, 0);
   const totalDays = trips.reduce((sum, t) => sum + t.summary.num_days, 0);
   const totalPois = trips.reduce((sum, t) => sum + t.summary.num_pois, 0);
-  document.getElementById("elevationDayInfo").innerHTML = `
-    <span><b>Tutti i viaggi</b></span>
-    <span>${trips.length} viaggi</span>
-    <span>${fmtKmRound(totalDistance)}</span>
-    <span>+${fmtM(totalGain, false)}</span>
-    <span>${totalDays} gg</span>
-    <span>${totalPois} POI</span>
-  `;
+  document.getElementById("elevationDayInfo").innerHTML = [
+    footerStat("mode_of_travel", `${trips.length} <span class="stat-unit">viaggi</span>`, "Viaggi totali"),
+    footerStat("conversion_path", `${fmtKmRoundNoUnit(totalDistance)} <span class="stat-unit">km</span>`, "Distanza totale"),
+    footerStat("trending_up", `+${fmtM(totalGain, false)} <span class="stat-unit">m</span>`, "Dislivello totale"),
+    footerStat("schedule", `${totalDays} <span class="stat-unit">gg</span>`, "Giorni totali"),
+    // footerStat("location_on", `${totalPois} <span class="stat-unit">POI</span>`, "Punti d'interesse"),
+  ].join("");
 }
 
 // Builds the <div class="legend-item"> rows for a categorical legend:

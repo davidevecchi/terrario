@@ -3,6 +3,15 @@
 // so the one shared reference stays valid across every importer).
 export const state = {
   trips: [],
+  baseCamps: [],         // flat POI array from data/base-camps.gpx (or similar trackless
+                          // GPX files) -- not a trip, so it lives outside `trips`/`tripById`
+                          // and isn't scoped by activeTripId; see build_base_camps in
+                          // build_trips.py
+  baseCampsVisible: true, // headbar toggle, same pattern as poisVisible/startsVisible
+  baseCampMarkers: [],   // maplibregl.Marker[] built once from state.baseCamps by
+                          // buildBaseCampsLayer (clusters.js), each with its own `_onMap`
+                          // flag toggled by updateBaseCampsVisibility -- same pattern as
+                          // clusterGroupsByTrip, just unscoped by trip
   tripById: {},         // tripId -> trip
   trackById: {},        // trackId -> {trip, track}
   colorMode: "trip",
@@ -33,6 +42,7 @@ export const state = {
   startsVisible: true,   // headbar toggle -- on top of the trip-scoping in updateClusterVisibility
   tracksVisible: true,   // headbar toggle -- see setTracksVisible in map-layers.js
   globeActive: true,     // headbar toggle -- MapLibre projection, "mercator" (flat) vs "globe" (default)
+  terrainActive: false,  // headbar toggle -- MapLibre 3D terrain (map.setTerrain()), off by default
   leftoverPhotosByTrip: {},    // tripId -> photo entries the 30m start/POI pass didn't claim
                                 // (see buildTripClusters) -- re-clustered by on-screen pixel
                                 // distance on every zoom/pan, see buildPhotoPixelClusters.
@@ -50,23 +60,8 @@ export const state = {
                             // setupTrackEventHandlers in map-layers.js)
   activePoiTripId: null,
   selectedPoiIndex: -1,
-  navTripId: null,       // milestone-nav context: which trip/list/position is shown
-  navMilestones: [],
-  navIndex: -1,
-  navBoundaryMarker: null, // transient maplibregl.Marker for a boundary/absorbed-POI milestone, see makeBoundaryMarker in poi.js
-  poiSignTooltipEl: null,  // pinned (non-hover) tooltip div over the selected POI, see showPinnedTooltip in map-layers.js / showMilestone in poi.js
-  poiSignTooltipAnchor: null, // {lat,lng} the pinned tooltip is anchored to, re-projected on every map move
-  poiSignTooltipOpts: null,   // {offset, className} from the last showPinnedTooltip() call, reused by the "move" reprojection
   chart: null,
   chartPoints: [],       // unified array backing whatever is currently charted
-  hoverTooltipEl: null,   // single shared absolutely-positioned DOM div reused for every
-                           // track/marker hover tooltip (see showHoverTooltip in map-layers.js)
-  hoverTooltipAnchor: null, // {lat,lng} the tooltip is currently pinned to, re-projected on every map move
-  hoverTooltipOpts: null, // {direction, offset, className, sticky} from the last showHoverTooltip() call, reused by moveHoverTooltip/the "move" reprojection so the offset doesn't reset on every mousemove
-  hoverTooltipCloseTimer: null,
-  hoverTooltipRemoveTimer: null,
-  hoverTooltipFading: false,
-  hoverTooltipOnLayer: false,   // true while the cursor is actually over the track/marker that opened it
   map: null,
 
   eleRange: { min: 0, max: 0 },   // global elevation min/max across every trip -- computed
@@ -80,5 +75,4 @@ export const state = {
   photosVisible: true,
   selectedPhotoIndex: -1,
   presentationOpen: false,
-  presZoom: 1, presTx: 0, preTy: 0, presBaseZoom: 1, presLevel: 0,
 };

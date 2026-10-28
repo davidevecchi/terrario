@@ -41,7 +41,7 @@
   -moz-osx-font-smoothing: grayscale;
   font-variation-settings:
     "FILL" 0,
-    "wght" 300,
+    "wght" var(--msym-wght, 300),
     "GRAD" 50,
     "opsz" var(--msym-opsz, 24);
 }

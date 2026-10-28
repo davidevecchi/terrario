@@ -17,8 +17,30 @@ import {icoHtml, poiIconHtml} from "./poi-icons.js";
 import {fmtDate, realDayNumber, toRoman} from "./format.js";
 import {selectDay, selectTrip} from "./selection.js";
 import {clearChartHover, onTrackHover} from "./chart.js";
-import {perfMark} from "./perf-debug.js";
-import {ACTIVE_BASEMAPS, ACTIVE_OVERLAYS, SWITCHER_BUTTON_ICONS, TILES_CATEGORIES} from "./map-layers-data.js";
+import {
+  ACTIVE_BASEMAPS,
+  ACTIVE_OVERLAYS,
+  getCustomMaptilerApiKey,
+  setCustomMaptilerApiKey,
+  SWITCHER_BUTTON_ICONS,
+  terrainDemSource,
+  TERRAIN_DEM_SOURCE_ID,
+  TILES_CATEGORIES
+} from "./map-layers-data.js";
+
+// Hover tooltip: one shared absolutely-positioned DOM div reused for every
+// track/marker hover, re-projected on every map move (see showHoverTooltip).
+let hoverTooltipEl = null;
+let hoverTooltipAnchor = null;  // {lat,lng} the tooltip is pinned to
+let hoverTooltipOpts = null;    // {direction, offset, className, sticky} of the last show call
+let hoverTooltipCloseTimer = null;
+let hoverTooltipRemoveTimer = null;
+let hoverTooltipFading = false;
+let hoverTooltipOnLayer = false; // cursor is actually over the track/marker that opened it
+// Pinned (non-hover) tooltip over the selected POI, see showPinnedTooltip.
+let poiSignTooltipEl = null;
+let poiSignTooltipAnchor = null;
+let poiSignTooltipOpts = null;
 
 // Stroke width for the legend-hover highlight only -- the base map/chart
 // lines stay their normal thickness; just the hovered category's segments
@@ -81,10 +103,46 @@ function slug(name) {
 // after tracks are loaded can't bury them. Before that (nothing else on the
 // map yet), undefined just means "add at the top", which is equivalent
 // since basemaps are the only layers that exist.
-export let mapLayerFloor = null;
+let mapLayerFloor = null;
 
-export function setMapLayerFloor(layerId) {
+function setMapLayerFloor(layerId) {
     mapLayerFloor = layerId;
+}
+
+// Single source of truth for the 3D-terrain toggle -- the headbar button
+// (js/app.js) calls this instead of poking state.terrainActive/
+// map.setTerrain() directly, and listens for the "terraintoggle" map event
+// it fires to stay in sync.
+export function setTerrainActive(map, active) {
+    state.terrainActive = active;
+    map.setTerrain(active ? {source: TERRAIN_DEM_SOURCE_ID, exaggeration: 1} : null);
+    // 84 with real relief to tilt is worth it; capped lower (70) on the flat
+    // map, where a steep tilt just looks like an empty, foreshortened wall.
+    // setMaxPitch clamps any pitch already past the new ceiling on its own.
+    map.setMaxPitch(active ? 82 : 75);
+    // See TRACK_LINE_WIDTHS -- compensates for terrain's draped-line
+    // thinning. Guarded per layer since this can run before initTrackLayers
+    // (the initial call in initMap's mapReady.then, terrain off by default).
+    for (const [layerId, width] of Object.entries(TRACK_LINE_WIDTHS)) {
+        if (map.getLayer(layerId)) map.setPaintProperty(layerId, "line-width", active ? width * TERRAIN_LINE_WIDTH_FACTOR : width);
+    }
+    map.fire("terraintoggle", {active});
+}
+
+// Re-fetches the terrain-DEM source from scratch, against whichever
+// MapTiler key is current (see map-layers-data.js's setCustomMaptilerApiKey)
+// -- called right after a visitor saves their own key in the layer
+// switcher's settings row, so it takes effect immediately instead of only on
+// the next reload. setTerrain() has to be cleared before the source it
+// points at can be removed (MapLibre throws otherwise), and re-applied
+// after the replacement source is back in, so terrain visibly stays on
+// throughout for anyone who had it active.
+function reloadTerrainSource(map) {
+    const wasActive = state.terrainActive;
+    if (wasActive) map.setTerrain(null);
+    if (map.getSource(TERRAIN_DEM_SOURCE_ID)) map.removeSource(TERRAIN_DEM_SOURCE_ID);
+    map.addSource(TERRAIN_DEM_SOURCE_ID, terrainDemSource());
+    if (wasActive) map.setTerrain({source: TERRAIN_DEM_SOURCE_ID, exaggeration: 1});
 }
 
 // A permanent, invisible sentinel layer marking the boundary between the
@@ -199,7 +257,7 @@ function cameraForBoundsCorrected(map, bounds, padding) {
 // globe/map stays centered in the space actually visible above it. Call
 // after that card's own CSS height transition finishes, not before (its
 // bounding rect mid-transition would give a stale/intermediate padding).
-export function applyMapPadding() {
+function applyMapPadding() {
     if (state.map) state.map.setPadding(mapPadding());
 }
 // `bounds`, when given (the real all-trips bbox, computed in app.js
@@ -214,6 +272,7 @@ export function initMap(bounds) {
     const map = new maplibregl.Map({
         container: "map",
         style: {version: 8, sources: {}, layers: []},
+        maxPitch: 70,
         // Persistent transform padding (not just this construction's own
         // one-off fitBoundsOptions below) -- see mapPadding()/
         // applyMapPadding() for why: it's what keeps "center" meaning
@@ -243,7 +302,11 @@ export function initMap(bounds) {
     mapReady.then(() => {
         map.setProjection({type: "globe"});
         // MapLibre's atmosphere glow is a directional, sun-lit rim
-        // (physically-based scattering), not a uniform halo.
+        // (physically-based scattering), not a uniform halo. Its lighting
+        // direction comes from the style's `light.position` (radial,
+        // azimuthal, polar), not the sky paint properties themselves --
+        // azimuthal angle only, keeping the default radial/polar.
+        map.setLight({position: [1.15, 262, 30]});
         map.setSky({
             "sky-color": "#03070f",
             "sky-horizon-blend": 1,
@@ -253,14 +316,85 @@ export function initMap(bounds) {
             "fog-ground-blend": 1,
             "atmosphere-blend": 0.35,
         });
+        // Added once, up front, regardless of whether terrain starts on --
+        // an unused raster-dem source fetches no tiles of its own (only
+        // map.setTerrain()/a hillshade layer referencing it does), so this
+        // costs nothing while terrain is off (see toggleTerrain in app.js).
+        if (!map.getSource(TERRAIN_DEM_SOURCE_ID)) map.addSource(TERRAIN_DEM_SOURCE_ID, terrainDemSource());
+        setTerrainActive(map, state.terrainActive);
     });
     // Top-right, stacked above the app's own recenter/layer-switcher stamp
     // buttons (css/map-markers.css's .map-recenter-btn/.layer-switcher,
     // pushed down to clear this native stack's height) -- top-left is kept
     // free for the floating breadcrumb pill (see #breadcrumb's
     // .map-breadcrumb styling).
-    map.addControl(new maplibregl.NavigationControl());
+    // Compass is split into its own NavigationControl (showZoom: false)
+    // instead of sharing the zoom buttons' group -- still the real built-in
+    // compass button underneath (drag-to-rotate + click-to-reset-north both
+    // keep working), just reskinned as a bigger squircle badge, with no
+    // dial ring/fill of its own -- just a small north-pointing tick plus a
+    // bold cardinal-direction label (N/NE/E/.../NW). MapLibre rotates
+    // .maplibregl-ctrl-icon itself every frame, so only the tick goes
+    // inside it; the label is injected as a separate, non-rotating sibling
+    // so it stays upright and readable the way a compass housing's face
+    // does while only its needle turns -- its text is kept in sync with
+    // the bearing below instead of being driven by the per-frame rotation.
+    // See .map-compass-ctrl in css/map-markers.css.
+    // Stacked compass, then zoom, then geolocate -- compass on top since
+    // it's the one you reach for to get oriented before zooming/locating.
+    map.addControl(new maplibregl.NavigationControl({showZoom: false, visualizePitch: false}));
+    const compassButton = map.getContainer().querySelector(".maplibregl-ctrl-compass");
+    const compassGroup = compassButton?.closest(".maplibregl-ctrl-group");
+    const compassIcon = compassButton?.querySelector(".maplibregl-ctrl-icon");
+    if (compassGroup) compassGroup.classList.add("map-compass-ctrl");
+    if (compassButton && compassIcon) {
+        const compassLabel = document.createElement("div");
+        compassLabel.className = "map-compass-label";
+        compassLabel.textContent = "N";
+        compassButton.appendChild(compassLabel);
+        compassIcon.innerHTML = `<div class="map-compass-needle"></div>`;
+        const CARDINALS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+        const updateCompassLabel = () => {
+            const bearing = ((map.getBearing() % 360) + 360) % 360;
+            compassLabel.textContent = CARDINALS[Math.round(bearing / 45) % 8];
+        };
+        map.on("rotate", updateCompassLabel);
+        updateCompassLabel();
+        // Two-stage reset: `visualizePitch: false` above means the built-in
+        // click handler only resets bearing (map.resetNorth()), not pitch --
+        // one click un-rotates north without touching pitch, but once
+        // bearing is already at north, the same click flattens the tilt too,
+        // same two-stage feel as the vendor's own resetNorthPitch, just not
+        // firing the pitch reset on the very first click. Bearing is read on
+        // pointerdown (before the built-in click handler's resetNorth() ever
+        // runs) rather than on click itself, since both listeners fire on
+        // the same element/phase in registration order -- by the time ours
+        // ran, the built-in one would already have kicked off its own
+        // bearing-reset animation.
+        let bearingBeforeReset = map.getBearing();
+        compassButton.addEventListener("pointerdown", () => {
+            bearingBeforeReset = map.getBearing();
+        });
+        compassButton.addEventListener("click", () => {
+            if (Math.abs(bearingBeforeReset) < 0.01 && map.getPitch() !== 0) {
+                map.easeTo({pitch: 0, duration: 300});
+            }
+        });
+    }
+    map.addControl(new maplibregl.NavigationControl({showCompass: false}));
     map.addControl(new maplibregl.GeolocateControl({positionOptions: {enableHighAccuracy: true}, trackUserLocation: true}));
+    // Swap the zoom/geolocate buttons' default vendor glyphs (plain SVG
+    // background-images, just recolored via the .maplibregl-ctrl-icon
+    // sepia filter above) for the app's own Material Symbols set, same as
+    // the compass needle above -- only the icon's innerHTML/CSS changes,
+    // so the real built-in buttons (and their click handlers) underneath
+    // are untouched.
+    const zoomInIcon = map.getContainer().querySelector(".maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon");
+    const zoomOutIcon = map.getContainer().querySelector(".maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon");
+    const geolocateIcon = map.getContainer().querySelector(".maplibregl-ctrl-geolocate .maplibregl-ctrl-icon");
+    if (zoomInIcon) zoomInIcon.innerHTML = icoHtml("add");
+    if (zoomOutIcon) zoomOutIcon.innerHTML = icoHtml("remove");
+    if (geolocateIcon) geolocateIcon.innerHTML = icoHtml("my_location");
     map.addControl(new maplibregl.ScaleControl({maxWidth: 120, unit: "metric"}), "bottom-right");
     map.addControl(new maplibregl.AttributionControl({compact: true}));
     // The compact attribution control (a <details> element) shows its text
@@ -392,6 +526,13 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
             flagImg.alt = entry.region;
             row.appendChild(flagImg);
         }
+        if (entry.needsApiKey) {
+            const keyIcon = document.createElement("span");
+            keyIcon.className = "layer-switcher-row-keyicon";
+            keyIcon.title = "Richiede una chiave API";
+            keyIcon.innerHTML = icoHtml("spa");
+            row.appendChild(keyIcon);
+        }
         row.addEventListener("click", (e) => {
             e.stopPropagation();
             Promise.resolve(onPick(name)).catch(err => console.error(`layer switch failed (${name})`, err));
@@ -446,6 +587,34 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
     const ovList = document.createElement("div");
     ovList.className = "ls-overlay-grid";
     panel.append(ovHeading, ovList);
+
+    // --- Impostazioni (MapTiler key override) ---
+    // The terrain-RGB DEM (see map-layers-data.js's terrainDemSource) ships
+    // with one shared, rate-limited MapTiler key -- letting a visitor paste
+    // in their own free-tier key here means their own 3D-terrain usage
+    // draws from their own quota instead of the shared one.
+    const settingsHeading = document.createElement("div");
+    settingsHeading.className = "layer-switcher-title";
+    settingsHeading.textContent = "Impostazioni";
+    const settingsRow = document.createElement("div");
+    settingsRow.className = "ls-settings-row";
+    const keyLabel = document.createElement("label");
+    keyLabel.className = "ls-settings-label";
+    keyLabel.htmlFor = "ls-maptiler-key";
+    keyLabel.textContent = "Chiave API MapTiler (rilievo 3D)";
+    const keyInput = document.createElement("input");
+    keyInput.type = "text";
+    keyInput.id = "ls-maptiler-key";
+    keyInput.className = "ls-settings-input";
+    keyInput.placeholder = "Usa la chiave predefinita condivisa";
+    keyInput.value = getCustomMaptilerApiKey();
+    keyInput.addEventListener("click", (e) => e.stopPropagation());
+    keyInput.addEventListener("change", () => {
+        setCustomMaptilerApiKey(keyInput.value);
+        reloadTerrainSource(map);
+    });
+    settingsRow.append(keyLabel, keyInput);
+    panel.append(settingsHeading, settingsRow);
 
     // Each basemap/overlay factory is called lazily, only once actually
     // picked (unlike the old eager `BASEMAPS[name]()` for all ~30 entries up
@@ -593,6 +762,31 @@ function toMapLibreDashArray(pxDash) {
 // with no ACTIVITY_DASH entry, e.g. a start-dot's null activity) falls
 // through to the plain solid layer instead.
 const DASHED_ACTIVITIES = Object.entries(ACTIVITY_DASH).filter(([, dash]) => dash).map(([activity]) => activity);
+
+// Every track/halo layer's normal (2D) line-width, scaled up while 3D
+// terrain is on (see setTerrainActive) -- MapLibre drapes GeoJSON line
+// layers onto the terrain mesh through an offscreen, lower-resolution
+// render pass rather than drawing them straight to the screen, which makes
+// their line-width read thinner/softer than the flat case; scaling up
+// compensates for that rather than fixing the underlying resolution limit.
+// Same layer set as TRACKS_ALL_LAYER_IDS below, minus the invisible
+// hit-test layer and the hover-point circle, neither of which has a real
+// "weight" to scale.
+const TERRAIN_LINE_WIDTH_FACTOR = 1.5;
+const TRACK_LINE_WIDTHS = {
+    "tracks-halo": SELECTION_HIGHLIGHT_WEIGHT,
+    "tracks-casing": TRACK_CASING_WEIGHT,
+    "tracks-line-solid": TRACK_WEIGHT,
+    ...Object.fromEntries(DASHED_ACTIVITIES.map(a => [`tracks-line-dash-${a}`, TRACK_WEIGHT])),
+    "tracks-overlay-trip-casing": TRACK_CASING_WEIGHT,
+    "tracks-overlay-trip-solid": TRACK_WEIGHT,
+    ...Object.fromEntries(DASHED_ACTIVITIES.map(a => [`tracks-overlay-trip-dash-${a}`, TRACK_WEIGHT])),
+    "tracks-overlay-selected-casing": TRACK_CASING_WEIGHT,
+    "tracks-overlay-selected-solid": SELECTED_TRACK_WEIGHT,
+    ...Object.fromEntries(DASHED_ACTIVITIES.map(a => [`tracks-overlay-selected-dash-${a}`, SELECTED_TRACK_WEIGHT])),
+    "tracks-legend-select-halo": LEGEND_HIGHLIGHT_HALO_WIDTH,
+    "tracks-legend-select-color": LEGEND_HIGHLIGHT_WIDTH,
+};
 
 function emptyFeatureCollection() {
     return {type: "FeatureCollection", features: []};
@@ -787,11 +981,11 @@ function buildTrackLayers(map) {
     // point during any pan/zoom/rotate that happens while it's shown (e.g.
     // scroll-zooming with the cursor still resting on a track).
     map.on("move", () => {
-        if (state.hoverTooltipEl && state.hoverTooltipAnchor && !state.hoverTooltipFading) {
-            positionHoverTooltip(state.hoverTooltipAnchor, state.hoverTooltipOpts || {});
+        if (hoverTooltipEl && hoverTooltipAnchor && !hoverTooltipFading) {
+            positionHoverTooltip(hoverTooltipAnchor, hoverTooltipOpts || {});
         }
-        if (state.poiSignTooltipEl && state.poiSignTooltipAnchor) {
-            positionTooltipEl(state.poiSignTooltipEl, state.poiSignTooltipAnchor, state.poiSignTooltipOpts || {});
+        if (poiSignTooltipEl && poiSignTooltipAnchor) {
+            positionTooltipEl(poiSignTooltipEl, poiSignTooltipAnchor, poiSignTooltipOpts || {});
         }
     });
 }
@@ -890,7 +1084,7 @@ function haloFeature(trackId) {
 
 // Lazily builds (and caches) the given mode's feature array for one track
 // -- the direct replacement for the old per-mode Leaflet layer group.
-export function groupForMode(trackId, mode) {
+function groupForMode(trackId, mode) {
     const layers = state.dayLayers[trackId];
     if (!layers.featuresByMode[mode]) {
         layers.featuresByMode[mode] = mode === "trip" ? buildTripModeFeatures(trackId) : buildRunModeFeatures(trackId, mode);
@@ -902,7 +1096,7 @@ export function groupForMode(trackId, mode) {
 // Defaults to "trip" -- the mode every track starts in at load -- since a
 // track only ever gets switched to the surface/highway/gradient coloring
 // while it's part of the current charted selection (see applyColorMode).
-export function currentModeForTrack(trackId) {
+function currentModeForTrack(trackId) {
     const layers = state.dayLayers[trackId];
     return (layers && layers._currentMode) || "trip";
 }
@@ -977,27 +1171,11 @@ export function fitBoundsForTracks(tracks) {
     state.map.flyTo(camera);
 }
 
-// Backs the map's own recenter button -- refits to whatever's currently
-// selected (day, trip, or everything at the "all trips" level), the same
-// framing selectDay/selectTrip/selectAll would apply themselves, just
-// triggered on demand instead of automatically.
-export function recenterMap() {
-    if (state.activeDayId) {
-        const trip = state.tripById[state.activeTripId];
-        const track = trip.tracks.find(t => t.id === state.activeDayId);
-        fitBoundsForTracks([track]);
-    } else if (state.activeTripId) {
-        fitBoundsForTracks(state.tripById[state.activeTripId].tracks);
-    } else {
-        fitBoundsForTracks(visibleTracks());
-    }
-}
-
 // The track(s) backing the color-mode scoping (see applyColorMode) and,
 // unless "Tracce" is active, the persistent halo (see
 // persistentHaloTrackIds) -- just the one selected day, or every day of the
 // selected trip if no single day is picked.
-export function chartedTrackIds() {
+function chartedTrackIds() {
     if (state.activeDayId) return [state.activeDayId];
     if (state.activeTripId) {
         const trip = state.tripById[state.activeTripId];
@@ -1021,7 +1199,7 @@ function persistentHaloTrackIds() {
 
 // The track(s) that stay full-opacity (everything else dims): the whole
 // active trip, whether or not a specific day within it is picked.
-export function dimmedTrackIds() {
+function dimmedTrackIds() {
     if (!state.activeTripId) return [];
     const trip = state.tripById[state.activeTripId];
     return trip ? [].concat(...trip.tracks.map(t => [t.id, startDotId(t.id)])) : [];
@@ -1078,7 +1256,7 @@ function currentHaloIds() {
 // specific day within the trip only narrows the halo/color-mode (see
 // chartedTrackIds), not the dimming: the rest of that trip's tracks stay
 // at full opacity too.
-export function updateTrackDimming() {
+function updateTrackDimming() {
     const dimmedIds = dimmedTrackIds();
     const dimActive = dimmedIds.length > 0;
     const opacityExpr = dimActive
@@ -1254,30 +1432,22 @@ export function poiMarkerIcon(poi, color) {
 // rounded square with one sharp corner pointing the same way), or "ring"
 // (trip end -- a double-stroke orienteering-style control circle, no
 // number/direction). Hovering a triangle/square further turns it into a
-// compass -- "N" mark plus a needle -- pointing the same direction as its
-// own permanent shape, see .trip-marker-needle/-compass-n in CSS.
-// The hover compass's needle is a classic double-ended "lancetta", after
-// res/original/compass_needle.svg: a bowtie of two triangles sharing a
-// full-width waist at the pivot -- solid front/north half, and a back/
-// south half that's the same solid triangle with a smaller white triangle
-// inset on top, so it reads as an outlined/hollow tail instead of a solid
-// one. `bearing` sets the fixed heading
-// via a plain rotate; the wobble on hover (.trip-marker-needle-wobble in
-// CSS, a damped-oscillation keyframe animation) is a separate nested
-// rotation so it adds on top of that heading instead of overriding it.
-// `roundTrip` swaps the fixed heading for a slow, indefinite spin (see
-// .trip-marker-needle-spin in CSS) -- there's no destination bearing to
-// point at, so the needle keeps turning instead of pointing anywhere.
+// compass -- rim ticks plus a rotating triangle pointer, the same look as
+// the map's own top-right compass control -- pointing the same direction
+// as its own permanent shape, see .trip-marker-needle/-compass-dial in
+// CSS. `bearing` sets the fixed heading via a plain rotate; the wobble on
+// hover (.trip-marker-needle-wobble in CSS, a damped-oscillation keyframe
+// animation) is a separate nested rotation so it adds on top of that
+// heading instead of overriding it. `roundTrip` swaps the fixed heading
+// for a slow, indefinite spin (see .trip-marker-needle-spin in CSS) --
+// there's no destination bearing to point at, so the pointer keeps turning
+// instead of pointing anywhere.
 function compassNeedleHtml(bearing, roundTrip) {
     const rotateClass = roundTrip ? " trip-marker-needle-spin" : "";
     const rotateStyle = roundTrip ? "" : ` style="transform: rotate(${bearing}deg);"`;
     return `<div class="trip-marker-needle-rotate${rotateClass}"${rotateStyle}>
     <div class="trip-marker-needle-wobble">
-      <svg class="trip-marker-needle-svg" viewBox="-3 -11 6 22">
-        <path class="trip-marker-needle-north" d="M -3,0 L 3,0 L 0,-11 Z"></path>
-        <path class="trip-marker-needle-south" d="M 3,0 L -3,0 L 0,11 Z"></path>
-        <path class="trip-marker-needle-south-inset" d="M 2,0 L -2,0 L 0,7.3 Z"></path>
-      </svg>
+      <div class="trip-marker-needle-triangle"></div>
     </div>
     </div>`;
 }
@@ -1303,9 +1473,10 @@ export function tripMarkerIcon(shape, color, {dayNumber, bearing, roundTrip, poi
       <div class="trip-marker-triangle-shape trip-marker-triangle-inner"></div>
       ${tip}
       </div>
+      <div class="trip-marker-compass">
       <div class="trip-marker-compass-dial"></div>
-      <div class="trip-marker-compass-n">N</div>
-      ${compassNeedleHtml(bearing, roundTrip)}`;
+      ${compassNeedleHtml(bearing, roundTrip)}
+      </div>`;
     } else {
         // Sharp corner sits at 225deg (down-left) before any rotation, so
         // +135deg brings it to due north -- the extra +bearing then swings it
@@ -1319,9 +1490,10 @@ export function tripMarkerIcon(shape, color, {dayNumber, bearing, roundTrip, poi
       <div class="trip-marker-square-shape trip-marker-square-outer"${squareOuterStyle}></div>
       <div class="trip-marker-square-shape trip-marker-square-inner"${squareInnerStyle}></div>
       </div>
+      <div class="trip-marker-compass">
       <div class="trip-marker-compass-dial"></div>
-      <div class="trip-marker-compass-n">N</div>
       ${compassNeedleHtml(bearing, roundTrip)}
+      </div>
       <div class="trip-marker-label">${dayNumber}</div>`;
     }
     // A start/day marker that also absorbed a POI (see clusterIcon in
@@ -1410,13 +1582,13 @@ export function tripMarkerTooltipHtml(trip, dayNumber, dateIso, activity, poiLis
 export function beginTrackHover(latlng, tooltipHtml, tooltipOpts, {trackId, tripId} = {}) {
     if (trackId) showTrackHoverHighlight(trackId);
     else if (tripId) showTripHoverHighlight(tripId);
-    state.hoverTooltipOnLayer = true;
+    hoverTooltipOnLayer = true;
     showHoverTooltip(latlng, tooltipHtml, tooltipOpts);
 }
 
 export function endTrackHover() {
     clearTrackHoverHighlight();
-    state.hoverTooltipOnLayer = false;
+    hoverTooltipOnLayer = false;
     hideHoverTooltip();
 }
 
@@ -1434,8 +1606,8 @@ function setupTrackEventHandlers(map) {
         if (!pendingLngLat) return;
         const lngLat = pendingLngLat, ctx = pendingCtx;
         pendingLngLat = null;
-        perfMark("map.hitline.tooltip", () => moveHoverTooltip(closestPointOnPolyline(lngLat, ctx.track.points)));
-        perfMark("map.hitline.onTrackHover", () => onTrackHover(ctx.trip, ctx.track, lngLat));
+        moveHoverTooltip(closestPointOnPolyline(lngLat, ctx.track.points));
+        onTrackHover(ctx.trip, ctx.track, lngLat);
     };
     map.on("mouseenter", "tracks-hit", () => {
         map.getCanvas().style.cursor = "pointer";
@@ -1537,24 +1709,24 @@ const HOVER_TOOLTIP_CLOSE_DELAY_MS = 100;
 const HOVER_TOOLTIP_FADE_MS = 100;
 
 function clearHoverTooltipTimers() {
-    if (state.hoverTooltipCloseTimer) {
-        clearTimeout(state.hoverTooltipCloseTimer);
-        state.hoverTooltipCloseTimer = null;
+    if (hoverTooltipCloseTimer) {
+        clearTimeout(hoverTooltipCloseTimer);
+        hoverTooltipCloseTimer = null;
     }
-    if (state.hoverTooltipRemoveTimer) {
-        clearTimeout(state.hoverTooltipRemoveTimer);
-        state.hoverTooltipRemoveTimer = null;
+    if (hoverTooltipRemoveTimer) {
+        clearTimeout(hoverTooltipRemoveTimer);
+        hoverTooltipRemoveTimer = null;
     }
 }
 
 function ensureHoverTooltipEl() {
-    if (!state.hoverTooltipEl) {
+    if (!hoverTooltipEl) {
         const el = document.createElement("div");
         el.className = "map-hover-tooltip";
         document.getElementById("mapWrap").appendChild(el);
-        state.hoverTooltipEl = el;
+        hoverTooltipEl = el;
     }
-    return state.hoverTooltipEl;
+    return hoverTooltipEl;
 }
 
 // Shared by the transient hover tooltip above and the pinned POI-signpost
@@ -1574,22 +1746,23 @@ function positionTooltipEl(el, latlng, opts) {
 }
 
 function positionHoverTooltip(latlng, opts) {
-    if (state.hoverTooltipEl) positionTooltipEl(state.hoverTooltipEl, latlng, opts);
+    if (hoverTooltipEl) positionTooltipEl(hoverTooltipEl, latlng, opts);
 }
 
 export function showHoverTooltip(latlng, html, opts) {
+    return; // temporarily disabled
     // Cancel any pending close/fade from a moment ago -- e.g. crossing straight
     // from one track segment into the next shouldn't restart the tooltip.
     clearHoverTooltipTimers();
-    state.hoverTooltipAnchor = latlng;
-    state.hoverTooltipOpts = opts;
+    hoverTooltipAnchor = latlng;
+    hoverTooltipOpts = opts;
     const el = ensureHoverTooltipEl();
     el.className = `map-hover-tooltip ${opts.className || ""}`;
     el.innerHTML = html;
     el.style.display = "block";
     el.style.opacity = "1";
     positionHoverTooltip(latlng, opts);
-    state.hoverTooltipFading = false;
+    hoverTooltipFading = false;
 }
 
 export function moveHoverTooltip(latlng) {
@@ -1599,20 +1772,20 @@ export function moveHoverTooltip(latlng) {
     // otherwise every mousemove would snap the box back to a zero offset,
     // only ever showing the real -10px-above-cursor placement on the very
     // first mouseover.
-    if (state.hoverTooltipEl && !state.hoverTooltipFading) {
-        state.hoverTooltipAnchor = latlng;
-        positionHoverTooltip(latlng, state.hoverTooltipOpts || {});
+    if (hoverTooltipEl && !hoverTooltipFading) {
+        hoverTooltipAnchor = latlng;
+        positionHoverTooltip(latlng, hoverTooltipOpts || {});
     }
 }
 
-export function hideHoverTooltip() {
-    if (!state.hoverTooltipEl) return;
+function hideHoverTooltip() {
+    if (!hoverTooltipEl) return;
     clearHoverTooltipTimers();
-    state.hoverTooltipCloseTimer = setTimeout(() => {
-        state.hoverTooltipFading = true;
-        state.hoverTooltipEl.style.opacity = "0";
-        state.hoverTooltipRemoveTimer = setTimeout(() => {
-            state.hoverTooltipEl.style.display = "none";
+    hoverTooltipCloseTimer = setTimeout(() => {
+        hoverTooltipFading = true;
+        hoverTooltipEl.style.opacity = "0";
+        hoverTooltipRemoveTimer = setTimeout(() => {
+            hoverTooltipEl.style.display = "none";
         }, HOVER_TOOLTIP_FADE_MS);
     }, HOVER_TOOLTIP_CLOSE_DELAY_MS);
 }
@@ -1625,18 +1798,18 @@ export function hideHoverTooltip() {
 // an explicit hidePinnedTooltip() call (showMilestone/closePoi), matching
 // the old Leaflet tooltip's `permanent: true`.
 function ensurePinnedTooltipEl() {
-    if (!state.poiSignTooltipEl) {
+    if (!poiSignTooltipEl) {
         const el = document.createElement("div");
         el.className = "map-hover-tooltip";
         document.getElementById("mapWrap").appendChild(el);
-        state.poiSignTooltipEl = el;
+        poiSignTooltipEl = el;
     }
-    return state.poiSignTooltipEl;
+    return poiSignTooltipEl;
 }
 
 export function showPinnedTooltip(latlng, html, opts) {
-    state.poiSignTooltipAnchor = latlng;
-    state.poiSignTooltipOpts = opts;
+    poiSignTooltipAnchor = latlng;
+    poiSignTooltipOpts = opts;
     const el = ensurePinnedTooltipEl();
     el.className = `map-hover-tooltip ${opts.className || ""}`;
     el.innerHTML = html;
@@ -1646,9 +1819,9 @@ export function showPinnedTooltip(latlng, html, opts) {
 }
 
 export function hidePinnedTooltip() {
-    if (!state.poiSignTooltipEl) return;
-    state.poiSignTooltipEl.style.display = "none";
-    state.poiSignTooltipAnchor = null;
+    if (!poiSignTooltipEl) return;
+    poiSignTooltipEl.style.display = "none";
+    poiSignTooltipAnchor = null;
 }
 
 export function showHoverMarker(lat, lon) {
