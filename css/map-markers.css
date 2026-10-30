@@ -161,20 +161,19 @@
   border-radius: 50%;
   position: relative;
 }
-/* Static dial-ring tick marks around the rim, fixed to the housing (unlike
-   the needle inside .maplibregl-ctrl-icon, this doesn't rotate) -- an
-   inline SVG of 12 straight radial line segments (not wedges, so they stay
-   a constant width from base to tip instead of a conic-gradient's angular
-   flare) used as a mask, filled with var(--border-strong) so it still
+/* Dial-ring tick marks around the rim, on .maplibregl-ctrl-icon (the
+   element MapLibre rotates) so they turn with the needle -- an
+   inline SVG of 3 radial ticks at E/S/W (north is the needle) plus 8
+   dots in between, used as a mask, filled with var(--border-strong) so it still
    tracks the theme. Sits behind the icon/label (z-index 0). */
-.map-compass-ctrl button::before {
+.map-compass-ctrl .maplibregl-ctrl-icon::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: 50%;
   background: var(--border-strong);
-  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'><g stroke='%23000' stroke-linecap='butt'><g stroke-width='2'><line x1='22' y1='2' x2='22' y2='7' transform='rotate(0 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(90 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(180 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(270 22 22)'/></g><g stroke-width='1'><line x1='22' y1='2' x2='22' y2='7' transform='rotate(30 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(60 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(120 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(150 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(210 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(240 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(300 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(330 22 22)'/></g></g></svg>");
-  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'><g stroke='%23000' stroke-linecap='butt'><g stroke-width='2'><line x1='22' y1='2' x2='22' y2='7' transform='rotate(0 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(90 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(180 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(270 22 22)'/></g><g stroke-width='1'><line x1='22' y1='2' x2='22' y2='7' transform='rotate(30 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(60 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(120 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(150 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(210 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(240 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(300 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(330 22 22)'/></g></g></svg>");
+  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'><g stroke='%23000' stroke-width='2' stroke-linecap='butt'><line x1='22' y1='2' x2='22' y2='7' transform='rotate(90 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(180 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(270 22 22)'/></g><g fill='%23000'><circle cx='22' cy='4.5' r='1.2' transform='rotate(30 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(60 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(120 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(150 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(210 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(240 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(300 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(330 22 22)'/></g></svg>");
+  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'><g stroke='%23000' stroke-width='2' stroke-linecap='butt'><line x1='22' y1='2' x2='22' y2='7' transform='rotate(90 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(180 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(270 22 22)'/></g><g fill='%23000'><circle cx='22' cy='4.5' r='1.2' transform='rotate(30 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(60 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(120 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(150 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(210 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(240 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(300 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(330 22 22)'/></g></svg>");
   z-index: 0;
   pointer-events: none;
 }
@@ -224,7 +223,7 @@
   margin-left: -5px;
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
-  border-bottom: 8px solid var(--accent);
+  border-bottom: 8px solid var(--sign-red);
 }
 .maplibregl-ctrl-scale {
   background: var(--bg-panel);
@@ -439,14 +438,33 @@
 /* Mappe (basemap radio) list -- single column, same look as before. */
 .layer-switcher-list { display: flex; flex-direction: column; }
 
-/* Overlays: 2-col grid (mockup's "Overlays" two columns), each row a
-   checkbox-style entry same as the basemap rows. */
+/* Overlays: wrapping toggle chips (any number can be on at once, unlike
+   the single-pick basemap list above) -- same .layer-switcher-row markup
+   as the basemap rows (buildRow), just restyled as pills here. */
 .ls-overlay-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.ls-overlay-grid .layer-switcher-row-label { white-space: normal; }
+.ls-overlay-grid .layer-switcher-row {
+  gap: 6px;
+  padding: 4px 12px 4px 6px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ls-overlay-grid .layer-switcher-row:hover { border-color: var(--border-strong); color: var(--text); }
+.ls-overlay-grid .layer-switcher-row.selected { border-color: var(--accent); }
+.ls-overlay-grid .layer-switcher-row-icon { width: 16px; height: 16px; }
+.ls-overlay-grid .layer-switcher-row-icon .msym { font-size: 16px; --msym-wght: 400; }
+.ls-overlay-grid .layer-switcher-row-label { line-height: 1; position: relative; top: -1px; } /* font sits low in its line box */
+.ls-overlay-grid .layer-switcher-row.selected .layer-switcher-row-label { top: -0.5px; }
+.ls-overlay-grid .layer-switcher-row-icon,
+.ls-overlay-grid .layer-switcher-row-keyicon { align-items: center; justify-content: center; }
+.ls-overlay-grid .layer-switcher-row-flag,
+.ls-overlay-grid .layer-switcher-row-keyicon { margin-left: 0; }
 
 /* Visualizzazione: the relocated topbar toggles, now with labels
    ("better UI with labels" in res/original/ui.svg) -- an even grid of
@@ -503,6 +521,11 @@
   box-shadow: none;
 }
 .layer-switcher-panel .topbar-toggle .msym { font-size: 24px; --msym-opsz: 24; margin-bottom: 2px; }
+/* Lotus "needs an API key" badge in the button's top-right corner (Rilievo 3D),
+   kept at the layer rows' size and color over the toggle's own .msym rules. */
+.layer-switcher-panel .topbar-toggle { position: relative; }
+.layer-switcher-panel .topbar-toggle .layer-switcher-row-keyicon { position: absolute; top: 3px; right: 3px; }
+.layer-switcher-panel .topbar-toggle .layer-switcher-row-keyicon .msym { font-size: 14px; margin: 0; color: var(--accent-2); }
 .topbar-toggle-label { font-size: 9px; font-weight: 600; white-space: nowrap; text-align: center; }
 .layer-switcher-group.open .layer-switcher-panel {
   display: block;
@@ -531,19 +554,90 @@
   white-space: nowrap;
 }
 
-/* Impostazioni: a visitor's own MapTiler key override, styled as a plain
-   labeled text field rather than a row/card (unlike everything else in the
-   panel, this isn't a pick-one-of-many list). */
+/* Mappe: collapsed per-category basemap list, summary = active basemap. */
+.ls-base-more > summary {
+  padding: 6px 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.ls-base-more > summary:hover { background: var(--bg-alt); color: var(--text); }
+.ls-base-current { flex: 1; font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ls-base-count { font-size: 11px; }
+.ls-base-more[open] > summary { margin-bottom: 2px; }
+
+/* Expanded basemap list as a 3-column card grid: thumbnail (see
+   js/map-layers.js's basemapThumb) over the name, with the flag and API-key
+   markers as badges in the thumbnail's top corners. */
+.ls-base-more .layer-switcher-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.ls-base-more .layer-switcher-row {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.ls-base-more .layer-switcher-row:hover { border-color: var(--border-strong); }
+.ls-base-more .layer-switcher-row.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ls-base-more .layer-switcher-row-icon { display: none; }
+.ls-base-more .layer-switcher-row-label {
+  font-size: 11px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ls-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 3 / 2;
+  border-radius: 3px;
+  background: var(--bg-alt) center / cover no-repeat;
+  color: var(--text-muted);
+}
+.ls-thumb .msym { font-size: 24px; }
+.ls-base-more .layer-switcher-row-flag,
+.ls-base-more .layer-switcher-row-keyicon {
+  position: absolute;
+  top: 8px;
+  margin: 0;
+}
+.ls-base-more .layer-switcher-row-flag { right: 8px; box-shadow: 0 0 0 1px var(--shadow-color); }
+.ls-base-more .layer-switcher-row-keyicon {
+  left: 8px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--bg-panel);
+}
+
+/* Impostazioni: a visitor's own MapTiler key override, in a collapsed
+   <details> -- styled as a plain labeled field rather than a row/card
+   (unlike everything else in the panel, this isn't a pick-one-of-many
+   list). */
+.ls-collapsible > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+.ls-collapsible > summary::-webkit-details-marker { display: none; }
+.ls-collapsible > summary::after { content: "▸"; }
+.ls-collapsible[open] > summary::after { content: "▾"; }
+.ls-settings > summary::after { margin-left: auto; }
 .ls-settings-row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 .ls-settings-label {
   font-size: 11px;
   color: var(--text-muted);
 }
+.ls-settings-field { display: flex; gap: 4px; }
 .ls-settings-input {
+  flex: 1;
+  min-width: 0;
   font: inherit;
   font-size: 13px;
   padding: 6px 8px;
@@ -556,6 +650,30 @@
   outline: none;
   border-color: var(--accent);
 }
+.ls-settings-hint { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+.ls-settings-hint .layer-switcher-row-keyicon { display: inline-flex; vertical-align: middle; }
+.ls-settings-hint a { color: var(--accent); }
+.ls-settings-actions { display: flex; align-items: center; gap: 6px; }
+.ls-settings-status { flex: 1; font-size: 11px; color: var(--text-muted); }
+.ls-settings-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+}
+.ls-settings-btn:hover:not(:disabled) { border-color: var(--border-strong); }
+.ls-settings-btn:disabled { opacity: 0.5; cursor: default; }
+.ls-settings-save:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ls-settings-reveal { padding: 0 6px; }
+.ls-settings-reveal .msym { font-size: 18px; }
 .layer-switcher-row:hover {
   background: var(--bg-alt);
 }
@@ -576,7 +694,7 @@
 .layer-switcher-row.selected .layer-switcher-row-icon .msym {
   font-variation-settings:
     "FILL" 1,
-    "wght" 300,
+    "wght" var(--msym-wght, 300),
     "GRAD" 200,
     "opsz" 20;
 }
@@ -595,7 +713,7 @@
   color: var(--accent-2);
 }
 .layer-switcher-row-keyicon .msym {
-  font-size: 16px;
+  font-size: 14px;
   --msym-opsz: 20;
   font-variation-settings:
     "FILL" 1,
@@ -604,456 +722,23 @@
     "opsz" 20;
 }
 
-/* A POI marker always contains BOTH the resting dot and the full signpost pin
-   in the DOM at once; only one is ever shown, chosen with a plain CSS class
-   toggled on the (never-replaced) icon element -- "highlighted" when opened.
-   This avoids rebuilding the marker's element in place, which could desync
-   hover listeners from it, leaving a pin stuck open. `.poi-marker` is the
-   className buildMarkerIcon (js/map-layers.js) puts on that icon element. */
-/* `position: absolute` (not `relative`) -- this is the exact element MapLibre
-   also tags `.maplibregl-marker` on, whose own CSS (loaded before this file)
-   sets `position: absolute`. Equal specificity means load order decides the
-   winner, so `relative` here would silently override it and drop the marker
-   out of MapLibre's transform-positioned overlay into normal document flow
-   -- every POI marker stacking in a vertical column instead of sitting on
-   its real lngLat, worse the more markers are on screen (i.e. zoomed out). */
-.poi-marker { position: absolute; width: 42px; height: 48px; }
-
-.poi-marker-dot {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  /* iconAnchor (see poiMarkerIcon) sits at the box's bottom-center, i.e. the
-     POI's real coordinate -- the dot must be centered ON that point, not
-     just have its own bottom edge touch it, so shift down by half its own
-     height on top of the horizontal centering. */
-  transform: translate(-50%, 50%);
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--poi-color, var(--sign-red));
-  box-shadow: 2px 2px 0 var(--shadow-color);
-}
-.poi-marker.highlighted .poi-marker-dot { display: none; }
-/* The icon glyph is shown directly on the resting dot (zoomed-out view) so
-   what a POI is reads at a glance, without needing to hover it open into
-   the full signpost pin below. Solid-color fill + white glyph (a filled
-   badge) rather than day-start markers' pale-fill/colored-stroke ("hollow
-   ring") look -- fill vs. outline is a second differentiator on top of
-   shape (circle vs. triangle/square/ring), so the two marker families
-   stay visually distinct even at zoom levels too far out to read shape. */
-.poi-dot-glyph {
-  font-size: 11px;
-  line-height: 1;
-  color: var(--sign-white);
-}
-.poi-dot-glyph .msym { font-size: 16px; --msym-opsz: 20; }
-
-/* Styled after Alpine "segnavia" trail signposts: a white board with red trim,
-   tapered to a point like a marker flag planted at the POI's location.
-   Built as two stacked clipped shapes (not a CSS `border`, which renders badly
-   together with `clip-path` on a pointed shape) -- a red outer flag and a
-   white inner flag inset from it, giving a clean trim. The glyph is pinned to
-   the flat top area so it never overlaps the pointed tail. */
-.poi-divicon {
-  display: none;
-  position: absolute;
-  inset: 0;
-  filter: drop-shadow(2px 2px 0 var(--shadow-color));
-}
-.poi-marker.highlighted .poi-divicon { display: block; }
-.poi-divicon-outer {
-  position: absolute;
-  inset: 0;
-  background: var(--poi-color, var(--sign-red));
-  clip-path: polygon(0% 0%, 100% 0%, 100% 66%, 50% 100%, 0% 66%);
-}
-.poi-divicon-inner {
-  position: absolute;
-  top: 3px; left: 3px; right: 3px; bottom: 6px;
-  background: var(--sign-white);
-  clip-path: polygon(0% 0%, 100% 0%, 100% 58%, 50% 100%, 0% 58%);
-}
-.poi-glyph {
-  position: absolute;
-  top: 4px;
-  left: 0;
-  right: 0;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  line-height: 1;
-  color: var(--sign-ink);
-}
-.poi-glyph .msym { font-size: 24px; --msym-opsz: 40; }
-.poi-marker.highlighted .poi-divicon-outer { background: var(--sign-ink); }
-.poi-marker.highlighted .poi-divicon-inner { background: var(--poi-color, var(--sign-red)); }
-.poi-marker.highlighted .poi-glyph { color: var(--sign-white); }
-
-/* Badge marking that a day-start marker's cluster slot also absorbed a POI
-   (see tripMarkerIcon's `poi` option and combinedClusterIcon in
-   clusters.js) -- same solid-fill look as the plain POI dot (.poi-marker-dot)
-   so it reads as "a POI is here too" using the same visual language, just
-   scaled down and centered over the shape instead of standing alone. Hidden
-   until hover (same reveal-on-hover treatment as the compass dial) so it
-   doesn't clutter the resting marker. Shown on whichever element is
-   actually Leaflet's hoverable icon box: `.trip-marker-hit` for the plain
-   start marker, `.cluster-marker` for the photo-cluster variant (see
-   combinedClusterIcon). */
-/* Sits inside the same element that grows on hover (.trip-marker-triangle/
-   .trip-marker-square, via --trip-marker-scale -- see below), so without a
-   counter-scale it would visibly grow from small to full size right along
-   with the shape instead of just fading in already at full size. The
-   counter-scale cancels that inherited growth exactly (net 1x throughout),
-   leaving opacity as the only thing that animates. */
-.trip-marker-poi-badge {
-  position: absolute;
-  top: 50%; left: 50%;
-  transform: translate(-50%, -50%) scale(calc(1 / var(--trip-marker-scale, 1)));
-  width: 24px; height: 24px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--marker-color);
-  color: var(--sign-white);
-  font-size: 11px;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-  pointer-events: none;
-  z-index: 3;
-}
-.trip-marker-poi-badge .msym { font-size: 16px; --msym-opsz: 20; }
-.trip-marker-hit:hover .trip-marker-poi-badge,
-.cluster-marker:hover .trip-marker-poi-badge {
-  opacity: 1;
-}
-
-/* Trip/day start & end markers, always visible for every trip (not a
-   hover-reveal dot like ordinary POIs, since they're landmarks worth seeing
-   at a glance); hovering either shape opens a tooltip with the day/date/
-   activity, using the sidebar's own day numbering rather than the marker's
-   plain cardinal count, see .trip-marker-tooltip below). Shape carries the
-   meaning: a triangle with the track's cardinal number for every day's
-   start (incl. the trip's own first day), its apex permanently pointing at
-   that day's destination -- i.e. where the next day's leg picks up -- and a
-   double-stroke "orienteering control" ring for the trip's end. Both get a
-   light fill + colored stroke in the trip's color; no activity icon is
-   drawn on the map itself. */
-.trip-marker { position: relative; width: 100%; height: 100%; filter: drop-shadow(1px 1px 0 var(--shadow-color)); }
-/* Grows slightly on hover -- scaling the whole marker from its own center
-   keeps it visually centered on its actual map position instead of
-   drifting. The scale overflows past this element's own box, and Leaflet
-   doesn't clip its marker icons, so without pointer-events:none here that
-   overflow would itself be hit-testable -- close enough to a neighboring
-   day's marker and the cosmetic grow silently steals its hover, opening two
-   tooltips at once ("hovered fast" is just what makes the pointer cross
-   that overflow sliver instead of landing past it). Hover is triggered on
-   .trip-marker-hit instead (Leaflet's own icon element, sized to the
-   marker's real, unscaled hit box) precisely so this element's growth
-   can never change what counts as "hovering this marker". */
-/* Registered as a typed custom property (rather than left as a plain,
-   untyped one) specifically so it can be transitioned smoothly -- an
-   unregistered custom property has no defined interpolation and a
-   transition on it just flips discretely partway through instead of
-   easing, which would defeat the whole point of using it as the animated
-   source of truth below. */
-@property --trip-marker-scale {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 1;
-}
-/* The grow scale is driven by --trip-marker-scale (registered above via
-   @property) instead of a plain `transform: scale(1.35)` on :hover -- a
-   registered numeric custom property is itself smoothly animatable, so
-   .trip-marker-compass's counter-scale (scale(calc(1 / var(...)))) can read
-   the *same* live value every frame and stay an exact reciprocal throughout
-   the transition. Two separately-eased transitions animating to reciprocal
-   end values (e.g. this element's own old `transform: scale(1.35)` versus
-   a hardcoded `scale(1/1.35)` on the compass) only cancel out to a net 1x
-   at the two endpoints -- mid-transition each eased curve sits at a
-   different fraction of its own range, so their product drifts off 1
-   (about +2% at the halfway point), which read as the compass dial
-   visibly swelling/shrinking a touch on hover instead of just fading in in
-   place. */
-.trip-marker-triangle, .trip-marker-square {
-  --trip-marker-scale: 1;
-  transform: scale(var(--trip-marker-scale));
-  transition: --trip-marker-scale 0.15s ease;
-  transform-origin: center;
-  pointer-events: none;
-}
-.trip-marker-hit:hover .trip-marker-triangle,
-.trip-marker-hit:hover .trip-marker-square { --trip-marker-scale: 1.35; }
-/* Leaflet sets each marker icon's stacking order via an inline z-index
-   (roughly by latitude, plus each trip's markerZIndexOffset() band --
-   see main.js, up to ~1e8 per trip), so a hovered marker's compass can
-   end up drawn under a later trip's marker. !important is needed to win
-   against that inline style, and the value must clear the highest
-   possible zIndexOffset band (trip count * 1e8), not just Leaflet's
-   latitude-based default, to guarantee the hovered one always comes out
-   on top regardless of which trip it belongs to. */
-.trip-marker-hit:hover { z-index: 999999999 !important; }
-
-/* The trip's own first day gets an equilateral triangle (rather than the
-   plain day-start square below) so it reads as a distinct, one-off
-   landmark; its apex is rotated as a unit by the day's bearing (0 = north,
-   clockwise, matching bearingDeg()). It carries no day number (the trip
-   start is always day 1) -- instead a small colored dot sits right at the
-   apex to mark the direction point. Hidden on hover, same as the square's
-   number below, so the compass dial reads on its own. */
-.trip-marker-triangle-rotate {
-  position: absolute; inset: 0;
-  transition: opacity 0.15s ease;
-}
-.trip-marker-hit:hover .trip-marker-triangle-rotate { opacity: 0; }
-.trip-marker-triangle-shape { position: absolute; inset: 0; }
-.trip-marker-triangle-outer {
-  clip-path: polygon(50% 13%, 93% 87%, 7% 87%);
-  background: var(--marker-color);
-}
-.trip-marker-triangle-inner {
-  clip-path: polygon(50% 24%, 83% 82%, 17% 82%);
-  background: color-mix(in srgb, var(--marker-color) 20%, var(--sign-white));
-}
-.trip-marker-triangle-tip {
-  position: absolute;
-  top: 50%; left: 50%;
-  width: 6px; height: 6px;
-  margin: -3px 0 0 -3px;
-  border-radius: 50%;
-  background: var(--marker-color);
-}
-
-/* Every other day's start: a rounded square with one sharp corner, that
-   corner rotated to point at the day's destination the same way the
-   triangle's apex does (see tripMarkerIcon()'s "+135deg" comment for why
-   the rotation offset differs from the triangle's plain bearing). Hidden on
-   hover -- along with its number label -- so the compass dial that takes
-   its place reads on its own instead of layering over the shape. */
-.trip-marker-square-rotate {
-  position: absolute; inset: 3px;
-  transition: opacity 0.15s ease;
-}
-.trip-marker-hit:hover .trip-marker-square-rotate { opacity: 0; }
-.trip-marker-square-shape { position: absolute; inset: 0; }
-.trip-marker-square-outer {
-  border-radius: 50% 50% 50% 0;
-  background: var(--marker-color);
-}
-.trip-marker-square-inner {
-  inset: 3px;
-  border-radius: 50% 50% 50% 2px;
-  background: color-mix(in srgb, var(--marker-color) 20%, var(--sign-white));
-}
-
-.trip-marker-label {
-  position: absolute; inset: 3px;
-  display: flex; align-items: center; justify-content: center;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 14px;
-  color: var(--marker-color);
-  pointer-events: none;
-  z-index: 2;
-  opacity: 1;
-  transition: opacity 0.15s ease;
-}
-/* The number gives way to the compass on hover instead of overlapping it. */
-.trip-marker-hit:hover .trip-marker-label { opacity: 0; }
-
-/* On hover, a day-start marker turns into a compass pointing at that day's
-   destination -- a dial circle with rim ticks plus a rotating triangle
-   pointer, the same look as the map's own top-right compass control (see
-   .map-compass-ctrl in this file) -- staying out of the way (opacity 0) the
-   rest of the time so the map defaults to the plain numbered shape.
-   .trip-marker-triangle/-square (the outer marker div's own class, see
-   tripMarkerIcon's shapeClass) grows the *entire* marker box 1.35x on
-   hover -- and since CSS transforms cascade to all descendants, the dial
-   and needle would inherit that growth too, reading as the dial visibly
-   swelling/shifting right as it fades in instead of just fading in place.
-   This wrapper cancels that inherited scale so the compass stays a fixed
-   size while the plain shape underneath still grows as designed; the
-   needle's own wobble/spin (a separate nested transform two levels deeper)
-   is untouched by this. The counter-scale reads --trip-marker-scale (the
-   same live custom-property value .trip-marker-triangle/-square animates,
-   see its own comment above) through calc(1 / ...) rather than
-   transitioning to a hardcoded scale(1/1.35) of its own -- calc()
-   re-evaluates every frame the custom property changes, so this is always
-   the exact reciprocal of the shape's current scale, not just at the
-   hover transition's start/end. No transition of its own is needed here:
-   the animation comes entirely from --trip-marker-scale interpolating up
-   in the ancestor. */
-.trip-marker-compass {
-  position: absolute;
-  inset: 0;
-  transform: scale(calc(1.5 / var(--trip-marker-scale, 1)));
-}
-.trip-marker-compass-dial, .trip-marker-needle-rotate {
-  position: absolute;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-  pointer-events: none;
-}
-.trip-marker-compass-dial {
-  inset: 2px;
-  border-radius: 50%;
-  background: var(--sign-white);
-  border: 2px solid var(--marker-color);
-  z-index: 0;
-}
-/* Static rim ticks, fixed to the dial (unlike the pointer inside
-   .trip-marker-needle-rotate, this doesn't rotate) -- same inline-SVG mask
-   technique as .map-compass-ctrl button::before, just re-plotted for this
-   dial's smaller 32x32 box (inset: 2px on the 36px marker) instead of the
-   control's 44x44 one. inset: -2px (not 0) because this pseudo-element's
-   containing block is the dial's *padding* box -- the 32x32 border-box
-   minus its own 2px border, i.e. 28x28 -- so inset:0 would render the
-   32x32 tick mask into a 28x28 box, clipping it off-center on the
-   bottom/right the same way the top-right control's button once
-   overflowed its group (see the comment on .map-compass-ctrl above). The
-   -2px pushes it back out to the full 32x32 border-box the mask was
-   drawn for. */
-.trip-marker-compass-dial::before {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border-radius: 50%;
-  background: var(--marker-color);
-  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><g stroke='%23000' stroke-linecap='butt'><g stroke-width='2'><line x1='16' y1='1' x2='16' y2='5' transform='rotate(0 16 16)'/><line x1='16' y1='1' x2='16' y2='5' transform='rotate(90 16 16)'/><line x1='16' y1='1' x2='16' y2='5' transform='rotate(180 16 16)'/><line x1='16' y1='1' x2='16' y2='5' transform='rotate(270 16 16)'/></g><g stroke-width='1'><line x1='16' y1='1' x2='16' y2='4' transform='rotate(30 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(60 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(120 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(150 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(210 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(240 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(300 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(330 16 16)'/></g></g></svg>");
-  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><g stroke='%23000' stroke-linecap='butt'><g stroke-width='2'><line x1='16' y1='1' x2='16' y2='5' transform='rotate(0 16 16)'/><line x1='16' y1='1' x2='16' y2='5' transform='rotate(90 16 16)'/><line x1='16' y1='1' x2='16' y2='5' transform='rotate(180 16 16)'/><line x1='16' y1='1' x2='16' y2='5' transform='rotate(270 16 16)'/></g><g stroke-width='1'><line x1='16' y1='1' x2='16' y2='4' transform='rotate(30 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(60 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(120 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(150 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(210 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(240 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(300 16 16)'/><line x1='16' y1='1' x2='16' y2='4' transform='rotate(330 16 16)'/></g></g></svg>");
-  z-index: 0;
-  pointer-events: none;
-}
-.trip-marker-hit:hover .trip-marker-compass-dial,
-.trip-marker-hit:hover .trip-marker-needle-rotate {
-  opacity: 1;
-}
-
-/* The pointer is a single triangle sitting at the dial's rim, after the
-   top-right control's own .map-compass-needle -- .trip-marker-needle-rotate
-   fixes the heading (plain rotate(bearing), same as the dial above);
-   nested inside it, .trip-marker-needle-wobble carries only the hover
-   wobble -- a damped-oscillation keyframe animation -- so the wobble adds
-   on top of the fixed heading instead of fighting it for the same
-   transform. */
-.trip-marker-needle-rotate { left: 50%; top: 50%; width: 0; height: 0; z-index: 1; }
-.trip-marker-needle-wobble { position: absolute; left: 0; top: 0; width: 0; height: 0; }
-.trip-marker-hit:hover .trip-marker-needle-wobble {
-  animation: trip-marker-needle-wobble 0.9s ease-out;
-}
-@keyframes trip-marker-needle-wobble {
-  0%   { transform: rotate(0deg); }
-  12%  { transform: rotate(24deg); }
-  30%  { transform: rotate(-16.5deg); }
-  48%  { transform: rotate(9deg); }
-  64%  { transform: rotate(-4.5deg); }
-  80%  { transform: rotate(2.25deg); }
-  92%  { transform: rotate(-0.75deg); }
-  100% { transform: rotate(0deg); }
-}
-/* Round-trip tracks (start/end within 40m) have no destination bearing to
-   point at, so instead of a fixed heading the pointer just keeps spinning
-   for as long as it's shown -- at a slow, steady, constant-speed rate
-   (longer duration + strict linear timing) so it reads as a smooth turn
-   rather than a wobble. The wobble keyframes above are for the fixed-
-   heading case only; cancel them here so the two animations don't compete
-   on the same element and turn the spin jerky. */
-.trip-marker-hit:hover .trip-marker-needle-spin .trip-marker-needle-wobble {
-  animation: none;
-}
-.trip-marker-hit:hover .trip-marker-needle-spin {
-  animation: trip-marker-needle-spin 2s linear infinite;
-}
-@keyframes trip-marker-needle-spin {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-/* Same border-triangle shape as .map-compass-needle, just scaled down to
-   fit this dial's smaller rim -- a solid north-pointing tick rather than
-   the old needle's full north/south bowtie. */
-/* Base sits at local radius 8 (margin-top -15 + border-bottom 7), keeping
-   its wide end clear of the marker's own center -- where a combined
-   start+POI marker's .trip-marker-poi-badge (radius up to ~10.8px once
-   scaled to its own full hover size) sits -- rather than the needle's
-   base plowing straight through the badge and fusing the two into one
-   blob. Narrower (3px half-width, was 7px) for a sharper point, same
-   height-to-width ratio increase that keeps it reading as a needle tip
-   rather than a blunt wedge now that it's also pulled back off-center. */
-.trip-marker-needle-triangle {
-  position: absolute;
-  left: 0; top: 0;
-  width: 0; height: 0;
-  margin-left: -6.9px; margin-top: -14px;
-  border-left: 7px solid transparent;
-  border-right: 7px solid transparent;
-  border-bottom: 10px solid var(--marker-color);
-}
-
-/* Trip end: a double-stroke ring (outer stroke / light gap / inner stroke /
-   light center), alternating colored and light-fill bands. Built as
-   concentric box-shadows on a single element rather than several
-   independently-positioned/inset divs -- every ring is then measured from
-   the exact same box in one rasterization pass, so they can't drift off-
-   center relative to each other the way stacked absolutely-positioned
-   circles can once the browser rounds each one to the pixel grid on its
-   own. A plain circle has no asymmetric silhouette to hide it, so the
-   marker's shared drop-shadow (1px right/down) reads as the ring itself
-   sitting off-center rather than just a shadow -- nudge the ring half a
-   pixel up-left to recenter what the eye actually perceives. */
-.trip-marker-ring { transform: translate(-0.5px, -0.5px); }
-.trip-marker-ring-core {
-  position: absolute; left: 50%; top: 50%;
-  width: 12px; height: 12px;
-  margin-left: -6px; margin-top: -6px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--marker-color) 20%, var(--sign-white));
-  box-shadow:
-    0 0 0 3px var(--marker-color),
-    0 0 0 6px color-mix(in srgb, var(--marker-color) 20%, var(--sign-white)),
-    0 0 0 9px var(--marker-color);
-}
-
 /* Hover tooltip for a trip/day sign (and the pinned POI signpost, which
-   reuses the same class -- see showHoverTooltip/showPinnedTooltip in
+   reuses the same popup class -- see showHoverTooltip/showPinnedTooltip in
    js/map-layers.js): trip name (accented in the trip's own color),
    roman-numeral day, date, and activity with a double-size icon (which way
    a day heads is shown by the marker's own triangle shape on the map
-   instead of duplicated here). A plain absolutely-positioned div, not a
-   Leaflet tooltip -- positioned via a `translate(-50%, -100%)` that puts
-   the box's own bottom-center at the anchor point (every call site in this
-   app uses Leaflet's old `direction: "top"` convention), so the arrow
-   below is anchored to the box's bottom edge, not to the map coordinate
-   directly -- it moves together with whatever per-call-site offset shifts
-   the box itself, the same relationship Leaflet's own tooltip arrow had. */
-.map-hover-tooltip {
-  position: absolute;
-  display: none;
+   instead of duplicated here). A MapLibre Popup restyled as a sign. */
+.map-tooltip-popup { pointer-events: none; z-index: 20; }
+.map-tooltip-popup .maplibregl-popup-content {
   pointer-events: none;
-  z-index: 20;
   background: var(--sign-white);
   border: 1px solid var(--border-strong);
   border-radius: 4px;
   padding: 8px 12px;
   box-shadow: 2px 2px 0 var(--shadow-color);
   white-space: normal;
-  transition: opacity 0.1s linear;
 }
-.map-hover-tooltip::after {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  margin-bottom: -12px;
-  margin-left: -6px;
-  border: 6px solid transparent;
-  border-top-color: var(--border-strong);
-  content: "";
-}
+.map-tooltip-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--border-strong); }
 .trip-marker-tooltip { font-family: var(--font-body); font-size: 12px; line-height: 1.35; text-align: center; color: var(--text); }
 .tmt-trip {
   font-family: var(--font-display);
@@ -1103,3 +788,9 @@
   background: var(--sign-white);
   border-color: var(--marker-color);
 }
+
+/* Auth/quota failure on a basemap/overlay row or the terrain toggle (see
+   buildLayerSwitcher's flagLayerError) -- reason is in the title tooltip. */
+.layer-switcher-row.error,
+.layer-switcher-panel .topbar-toggle.error { color: var(--sign-red); }
+.ls-overlay-grid .layer-switcher-row.error { border-color: var(--sign-red); }

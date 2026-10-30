@@ -2,8 +2,8 @@
 //
 // Photo markers are no longer their own independent layer/icon family --
 // every photo is absorbed into a priority cluster (see buildTripClusters/
-// buildTripClusterLayer, near tripMarkerIcon/poiMarkerIcon) alongside any
-// start/POI within 30m of it, rendered with combinedClusterIcon. Grouping
+// buildTripClusterLayer, drawn by js/map-markers.js) alongside any
+// day start within 30m of it. Grouping
 // photos by trip (byTrip, sorted by time, feeding both buildTripClusters
 // and openPhoto's index contract) now happens once in main(), before that
 // per-trip cluster pass, instead of in a photo-only helper here.
@@ -51,8 +51,11 @@ export function clampPresTx() {
   const vw = window.innerWidth, vh = window.innerHeight;
   const ir = img.naturalWidth / img.naturalHeight;
   const containedW = ir > vw / vh ? vw : vh * ir;
-  const maxTx = Math.max(0, containedW * pres.zoom / 2 - vw / 2);
-  pres.tx = Math.max(-maxTx, Math.min(maxTx, pres.tx));
+  // Image is left-aligned, scaled about its own center: keep both edges past the viewport.
+  const half = containedW / 2, scaledHalf = half * pres.zoom;
+  const maxTx = scaledHalf - half;
+  const minTx = Math.min(maxTx, vw - half - scaledHalf);
+  pres.tx = Math.max(minTx, Math.min(maxTx, pres.tx));
 }
 
 // Apply the current presLevel (0=fit-h, 1=fit-w) to the presentation overlay.

@@ -18,9 +18,10 @@ already exist (matched by content hash) are skipped.
 
 Before scanning, any *.zip dropped directly in photos/ (e.g. a Google
 Photos album export named "<Trip name>-20260805_020624.zip") is matched by
-name against a trip in data/.generated/trips.json and unpacked into
+name against a trip in data/.generated/trips.json.gz and unpacked into
 photos/originals/<gpx-basename>/, then deleted.
 """
+import gzip
 import hashlib
 import json
 import math
@@ -414,10 +415,10 @@ def main():
         print(f"No {originals_dir} folder found. Create it and drop photos inside.")
         sys.exit(1)
 
-    trips_path = project_dir / "data" / ".generated" / "trips.json"
+    trips_path = project_dir / "data" / ".generated" / "trips.json.gz"
     trips = []
     if trips_path.exists():
-        with open(trips_path, encoding="utf-8") as f:
+        with gzip.open(trips_path, "rt", encoding="utf-8") as f:
             trips = json.load(f)["trips"]
 
     if trips:

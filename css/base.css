@@ -24,7 +24,7 @@
    slightly via grade rather than via weight, since grade barely affects
    the glyph's advance width). opsz is the one axis that legitimately
    varies per icon: each usage site sets its own --msym-opsz next to its
-   font-size (see e.g. .poi-glyph .msym in map-markers.css), tracking the
+   font-size (see e.g. .trip-marker-poi-badge .msym in map-markers.css), tracking the
    font's real hinted checkpoints (20/24/40/48). */
 .msym {
   font-family: "Material Symbols Outlined";

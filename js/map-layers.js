@@ -17,6 +17,8 @@ import {icoHtml, poiIconHtml} from "./poi-icons.js";
 import {fmtDate, realDayNumber, toRoman} from "./format.js";
 import {selectDay, selectTrip} from "./selection.js";
 import {clearChartHover, onTrackHover} from "./chart.js";
+import {markerAt} from "./map-markers.js";
+import {addTrackGhostLayer, setTrackGhostFeatures, setTrackGhostTrackIds} from "./track-ghost.js";
 import {
   ACTIVE_BASEMAPS,
   ACTIVE_OVERLAYS,
@@ -28,19 +30,10 @@ import {
   TILES_CATEGORIES
 } from "./map-layers-data.js";
 
-// Hover tooltip: one shared absolutely-positioned DOM div reused for every
-// track/marker hover, re-projected on every map move (see showHoverTooltip).
-let hoverTooltipEl = null;
-let hoverTooltipAnchor = null;  // {lat,lng} the tooltip is pinned to
-let hoverTooltipOpts = null;    // {direction, offset, className, sticky} of the last show call
-let hoverTooltipCloseTimer = null;
-let hoverTooltipRemoveTimer = null;
-let hoverTooltipFading = false;
-let hoverTooltipOnLayer = false; // cursor is actually over the track/marker that opened it
-// Pinned (non-hover) tooltip over the selected POI, see showPinnedTooltip.
-let poiSignTooltipEl = null;
-let poiSignTooltipAnchor = null;
-let poiSignTooltipOpts = null;
+// Two shared Popups: the transient track/marker hover tooltip and the pinned
+// POI signpost (see showHoverTooltip/showPinnedTooltip). Created lazily.
+let hoverPopup = null;
+let pinnedPopup = null;
 
 // Stroke width for the legend-hover highlight only -- the base map/chart
 // lines stay their normal thickness; just the hovered category's segments
@@ -284,6 +277,9 @@ export function initMap(bounds) {
             : {center: [11, 46], zoom: 10}),
         attributionControl: false,
     });
+    // Wider than MapLibre's 36.87deg default, so a pitched view takes in
+    // more of the landscape toward the horizon.
+    map.setVerticalFieldOfView(50);
     // Same fitBounds()-vs-asymmetric-padding center bug as fitBoundsForTracks
     // (see cameraForBoundsCorrected) -- the constructor's own `bounds`/
     // `fitBoundsOptions` gets the initial zoom right but not the center. No
@@ -455,6 +451,69 @@ export function initMap(bounds) {
 }
 
 
+// Basemap thumbnails for the layer switcher's card grid: every entry is
+// rendered through one hidden, offscreen MapLibre map at a fixed spot (so
+// cards are comparable side by side) and snapshotted to a data URL --
+// handles raster, Esri layer pairs and vector styles alike, with no
+// per-provider thumbnail URL to maintain. Renders one at a time, only for
+// cards actually shown (see renderLists), cached in memory per name.
+// ponytail: memory-only cache, so a reload re-renders; persist the data
+// URLs (or pre-render at build time) if opening the list feels slow.
+const THUMB_ZOOM = 12;
+// Garfagnana/Apuan Alps: villages, roads, forest and relief in one view.
+const THUMB_CENTER = [10.40, 44.10];
+// Regional basemaps show nothing outside their own country.
+const THUMB_REGION_CENTERS = {ch: [8.0, 46.6], es: [0.4, 42.6], fr: [6.87, 45.92], no: [8.3, 61.6]};
+let thumbMap = null;
+let thumbQueue = Promise.resolve();
+const thumbCache = new Map();
+
+function basemapThumb(name, entry) {
+    if (!thumbCache.has(name)) {
+        thumbQueue = thumbQueue.then(() => renderThumb(name, entry)).catch(err => {
+            console.warn(`thumbnail failed (${name})`, err);
+            return null;
+        });
+        thumbCache.set(name, thumbQueue);
+    }
+    return thumbCache.get(name);
+}
+
+async function renderThumb(name, entry) {
+    if (!thumbMap) {
+        const container = document.createElement("div");
+        container.style.cssText = "position:absolute;left:-9999px;top:0;width:240px;height:160px;";
+        document.body.appendChild(container);
+        thumbMap = new maplibregl.Map({
+            container,
+            style: {version: 8, sources: {}, layers: []},
+            interactive: false,
+            attributionControl: false,
+            pixelRatio: 1,
+            fadeDuration: 0,
+            canvasContextAttributes: {preserveDrawingBuffer: true},
+        });
+    }
+    const desc = await entry.factory(slug(`thumb-${name}`));
+    const loaded = new Promise(resolve => thumbMap.once("style.load", resolve));
+    thumbMap.setStyle({
+        version: 8,
+        sources: desc.sources || {},
+        layers: desc.layers || [],
+        ...(desc.sprite && {sprite: desc.sprite}),
+        ...(desc.glyphs && {glyphs: desc.glyphs}),
+    }, {diff: false});
+    thumbMap.jumpTo({center: THUMB_REGION_CENTERS[entry.region] || THUMB_CENTER, zoom: THUMB_ZOOM});
+    await loaded;
+    // Failed tiles (bad key, dead host) still end in "idle"; the timeout
+    // only guards a source that never settles.
+    await new Promise(resolve => {
+        const timer = setTimeout(resolve, 8000);
+        thumbMap.once("idle", () => { clearTimeout(timer); resolve(); });
+    });
+    return thumbMap.getCanvas().toDataURL("image/webp", 0.8);
+}
+
 // One "Mappe" stamp button revealing a single flyout panel (hover on
 // desktop, tap-to-toggle via the "open" class on touch) with four stacked
 // sections: a fixed-category quick-pick row (TILES_CATEGORIES from
@@ -483,6 +542,9 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
     panel.className = "layer-switcher-panel ls-panel";
 
     const closeAll = () => group.classList.remove("open");
+    // name -> reason, for basemaps/overlays whose last load hit an auth/quota
+    // error (see flagLayerError below).
+    const layerErrors = new Map();
     btn.addEventListener("click", () => group.classList.toggle("open"));
 
     // Same icon-grouped sort as before (still relevant within "Tutti"/
@@ -533,9 +595,17 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
             keyIcon.innerHTML = icoHtml("spa");
             row.appendChild(keyIcon);
         }
+        const errorMsg = layerErrors.get(name);
+        if (errorMsg) {
+            row.classList.add("error");
+            row.title = errorMsg;
+        }
         row.addEventListener("click", (e) => {
             e.stopPropagation();
-            Promise.resolve(onPick(name)).catch(err => console.error(`layer switch failed (${name})`, err));
+            Promise.resolve(onPick(name)).catch(err => {
+                console.error(`layer switch failed (${name})`, err);
+                flagLayerError(name, err.status);
+            });
         });
         return row;
     }
@@ -575,12 +645,27 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
     Object.entries(TILES_CATEGORIES).forEach(([cat, {icon}]) => makeCatButton(cat, icon));
     panel.appendChild(catRow);
 
+    // The category row above already switches straight to that category's
+    // default basemap, so the full per-category list is a collapsed
+    // "pick a specific one" fallback; its summary always names the active
+    // basemap so the current choice stays visible while closed.
+    const baseMore = document.createElement("details");
+    baseMore.className = "ls-collapsible ls-base-more";
+    const baseSummary = document.createElement("summary");
+    const baseCurrent = document.createElement("span");
+    baseCurrent.className = "ls-base-current";
+    const baseCount = document.createElement("span");
+    baseCount.className = "ls-base-count";
+    baseSummary.append(baseCurrent, baseCount);
     const baseList = document.createElement("div");
     baseList.className = "layer-switcher-list";
-    panel.append(baseList);
+    baseMore.append(baseSummary, baseList);
+    // Thumbnails only render while open -- re-render on open to start them.
+    baseMore.addEventListener("toggle", () => { if (baseMore.open) renderLists(); });
+    panel.append(baseMore);
 
 
-    // --- Overlays (checkbox, 2-col) ---
+    // --- Overlays (toggle chips) ---
     const ovHeading = document.createElement("div");
     ovHeading.className = "layer-switcher-title";
     ovHeading.textContent = "Overlay";
@@ -589,32 +674,68 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
     panel.append(ovHeading, ovList);
 
     // --- Impostazioni (MapTiler key override) ---
-    // The terrain-RGB DEM (see map-layers-data.js's terrainDemSource) ships
-    // with one shared, rate-limited MapTiler key -- letting a visitor paste
-    // in their own free-tier key here means their own 3D-terrain usage
-    // draws from their own quota instead of the shared one.
-    const settingsHeading = document.createElement("div");
-    settingsHeading.className = "layer-switcher-title";
-    settingsHeading.textContent = "Impostazioni";
-    const settingsRow = document.createElement("div");
-    settingsRow.className = "ls-settings-row";
-    const keyLabel = document.createElement("label");
-    keyLabel.className = "ls-settings-label";
-    keyLabel.htmlFor = "ls-maptiler-key";
-    keyLabel.textContent = "Chiave API MapTiler (rilievo 3D)";
-    const keyInput = document.createElement("input");
-    keyInput.type = "text";
-    keyInput.id = "ls-maptiler-key";
-    keyInput.className = "ls-settings-input";
-    keyInput.placeholder = "Usa la chiave predefinita condivisa";
-    keyInput.value = getCustomMaptilerApiKey();
-    keyInput.addEventListener("click", (e) => e.stopPropagation());
-    keyInput.addEventListener("change", () => {
-        setCustomMaptilerApiKey(keyInput.value);
+    // Every needsApiKey basemap/overlay plus the terrain-RGB DEM (see
+    // map-layers-data.js's terrainDemSource) ships with one shared,
+    // rate-limited MapTiler key -- letting a visitor paste in their own
+    // free-tier key here means their usage draws from their own quota
+    // instead. Collapsed by default: rarely touched, so it shouldn't cost
+    // panel height.
+    const settings = document.createElement("details");
+    settings.className = "ls-collapsible ls-settings";
+    settings.innerHTML = `
+        <summary class="layer-switcher-title">Impostazioni</summary>
+        <div class="ls-settings-row">
+            <label class="ls-settings-label" for="ls-maptiler-key">Chiave MapTiler</label>
+            <div class="ls-settings-field">
+                <input type="password" id="ls-maptiler-key" class="ls-settings-input"
+                       placeholder="Incolla la tua chiave" autocomplete="off" spellcheck="false">
+                <button type="button" class="ls-settings-btn ls-settings-reveal" aria-label="Mostra chiave" title="Mostra chiave">${icoHtml("visibility")}</button>
+            </div>
+            <div class="ls-settings-hint">Usata da rilievo 3D e dai livelli con <span class="layer-switcher-row-keyicon">${icoHtml("spa")}</span>.
+                <a href="https://cloud.maptiler.com/account/keys/" target="_blank" rel="noopener">Ottieni una chiave gratuita</a></div>
+            <div class="ls-settings-actions">
+                <span class="ls-settings-status"></span>
+                <button type="button" class="ls-settings-btn ls-settings-reset">Ripristina</button>
+                <button type="button" class="ls-settings-btn ls-settings-save">Salva</button>
+            </div>
+        </div>`;
+    const keyInput = settings.querySelector("#ls-maptiler-key");
+    const revealBtn = settings.querySelector(".ls-settings-reveal");
+    const saveBtn = settings.querySelector(".ls-settings-save");
+    const resetBtn = settings.querySelector(".ls-settings-reset");
+    const keyStatus = settings.querySelector(".ls-settings-status");
+    function renderKeyState() {
+        const saved = getCustomMaptilerApiKey();
+        keyStatus.textContent = saved ? "Usando la tua chiave" : "Usando la chiave condivisa";
+        saveBtn.disabled = keyInput.value.trim() === saved;
+        resetBtn.disabled = !saved;
+    }
+    function applyKey(value) {
+        setCustomMaptilerApiKey(value);
+        keyInput.value = getCustomMaptilerApiKey();
+        renderKeyState();
+        layerErrors.clear();
+        const terrainBtn = document.getElementById("toggleTerrain");
+        terrainBtn?.classList.remove("error");
+        if (terrainBtn) terrainBtn.title = "Rilievo 3D";
         reloadTerrainSource(map);
+        reloadKeyedLayers().catch(err => console.error("reloading keyed layers failed", err));
+    }
+    keyInput.value = getCustomMaptilerApiKey();
+    keyInput.addEventListener("input", renderKeyState);
+    keyInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !saveBtn.disabled) applyKey(keyInput.value);
     });
-    settingsRow.append(keyLabel, keyInput);
-    panel.append(settingsHeading, settingsRow);
+    revealBtn.addEventListener("click", () => {
+        const show = keyInput.type === "password";
+        keyInput.type = show ? "text" : "password";
+        revealBtn.innerHTML = icoHtml(show ? "visibility_off" : "visibility");
+        revealBtn.title = revealBtn.ariaLabel = show ? "Nascondi chiave" : "Mostra chiave";
+    });
+    saveBtn.addEventListener("click", () => applyKey(keyInput.value));
+    resetBtn.addEventListener("click", () => applyKey(""));
+    renderKeyState();
+    panel.append(settings);
 
     // Each basemap/overlay factory is called lazily, only once actually
     // picked (unlike the old eager `BASEMAPS[name]()` for all ~30 entries up
@@ -623,6 +744,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
     let activeBaseName = null;
     let activeBaseDesc = null;
     const activateBasemap = async (name) => {
+        layerErrors.delete(name);
         const desc = await basemapCatalog[name].factory(slug(`bm-${name}`));
         const outgoingDesc = activeBaseDesc;
         // Add the new basemap's layers *before* removing the outgoing one --
@@ -644,6 +766,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
 
     const activeOverlayDescs = new Map();
     const activateOverlay = async (name) => {
+        layerErrors.delete(name);
         const desc = await overlayCatalog[name].factory(slug(`ov-${name}`));
         await addDescriptorToMap(map, desc, mapLayerFloor || undefined);
         activeOverlayDescs.set(name, desc);
@@ -656,14 +779,72 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
         renderLists();
     };
 
+    // Tile URLs bake the MapTiler key in at factory time, so after a key
+    // change every active keyed layer has to be torn down and rebuilt.
+    // Removing first (same slug ids) means a brief ground-color flash for a
+    // keyed basemap -- acceptable for a rare settings change.
+    async function reloadKeyedLayers() {
+        if (activeBaseName && basemapCatalog[activeBaseName].needsApiKey) {
+            const name = activeBaseName;
+            removeDescriptorFromMap(map, activeBaseDesc);
+            activeBaseName = activeBaseDesc = null;
+            await activateBasemap(name).catch(err => flagLayerError(name, err.status));
+        }
+        for (const name of [...activeOverlayDescs.keys()]) {
+            if (!overlayCatalog[name].needsApiKey) continue;
+            deactivateOverlay(name);
+            await activateOverlay(name).catch(err => flagLayerError(name, err.status));
+        }
+    }
+
+    // Auth/quota failures surface on the row (red, with the reason as its
+    // tooltip) instead of as silently blank tiles. Other statuses (e.g. a
+    // provider's 404 for an ocean tile) are routine and ignored.
+    function flagLayerError(name, status) {
+        const msg = status === 429 ? "Quota esaurita (429)"
+            : status === 401 || status === 403 ? `Accesso negato (${status}): chiave API non valida?`
+            : "Caricamento non riuscito";
+        layerErrors.set(name, msg);
+        renderLists();
+    }
+    map.on("error", (e) => {
+        const status = e.error?.status;
+        if (!e.sourceId || ![401, 403, 429].includes(status)) return;
+        if (e.sourceId === TERRAIN_DEM_SOURCE_ID) {
+            const terrainBtn = document.getElementById("toggleTerrain");
+            terrainBtn?.classList.add("error");
+            if (terrainBtn) terrainBtn.title = `Rilievo 3D: ${status === 429 ? "quota esaurita" : "chiave API non valida?"}`;
+            return;
+        }
+        const owns = (desc) => desc && e.sourceId in (desc.sources || {});
+        const name = owns(activeBaseDesc) ? activeBaseName
+            : [...activeOverlayDescs].find(([, desc]) => owns(desc))?.[0];
+        if (name && !layerErrors.has(name)) flagLayerError(name, status);
+    });
+
     function renderLists() {
         const baseEntries = sortEntries(Object.entries(basemapCatalog).filter(([, e]) => e.category === selectedCategory));
+        baseCurrent.textContent = activeBaseName || "";
+        baseCount.textContent = `${baseEntries.length} ${baseEntries.length === 1 ? "mappa" : "mappe"}`;
         baseList.innerHTML = "";
         baseEntries.forEach(([name, entry]) => {
-            baseList.appendChild(buildRow(name, entry, name === activeBaseName, (n) => {
+            const card = buildRow(name, entry, name === activeBaseName, (n) => {
                 if (n === activeBaseName) return;
                 return activateBasemap(n);
-            }));
+            });
+            // Category icon until (or unless) the snapshot arrives.
+            const thumb = document.createElement("div");
+            thumb.className = "ls-thumb";
+            thumb.innerHTML = icoHtml(entry.icon);
+            card.prepend(thumb);
+            if (baseMore.open) {
+                basemapThumb(name, entry).then(url => {
+                    if (!url) return;
+                    thumb.innerHTML = "";
+                    thumb.style.backgroundImage = `url(${url})`;
+                });
+            }
+            baseList.appendChild(card);
         });
 
         const overlayEntries = sortEntries(Object.entries(overlayCatalog));
@@ -973,21 +1154,10 @@ function buildTrackLayers(map) {
         },
     });
 
+    addTrackGhostLayer();
+
     rebuildColorSource();
     setupTrackEventHandlers(map);
-    // The hover tooltip is a plain absolutely-positioned DOM div (see
-    // showHoverTooltip), not a MapLibre Marker/Popup that repositions itself
-    // automatically -- without this it would visually drift off its anchor
-    // point during any pan/zoom/rotate that happens while it's shown (e.g.
-    // scroll-zooming with the cursor still resting on a track).
-    map.on("move", () => {
-        if (hoverTooltipEl && hoverTooltipAnchor && !hoverTooltipFading) {
-            positionHoverTooltip(hoverTooltipAnchor, hoverTooltipOpts || {});
-        }
-        if (poiSignTooltipEl && poiSignTooltipAnchor) {
-            positionTooltipEl(poiSignTooltipEl, poiSignTooltipAnchor, poiSignTooltipOpts || {});
-        }
-    });
 }
 
 // Shared by the map (buildRunModeFeatures) and the elevation chart
@@ -1110,6 +1280,7 @@ function rebuildColorSource() {
         features.push(...groupForMode(trackId, currentModeForTrack(trackId)));
     });
     state.map.getSource("tracks-line").setData({type: "FeatureCollection", features});
+    setTrackGhostFeatures(features);
 }
 
 // Casing + current-mode color features for the given track ids, in one
@@ -1263,6 +1434,7 @@ function updateTrackDimming() {
         ? ["case", ["in", ["get", "trackId"], ["literal", dimmedIds]], FULL_TRACK_OPACITY, DIMMED_TRACK_OPACITY]
         : FULL_TRACK_OPACITY;
     TRACKS_DIM_LAYER_IDS.forEach(id => state.map.setPaintProperty(id, "line-opacity", opacityExpr));
+    setTrackGhostTrackIds(dimmedIds);
     // The whole active trip repaints on top of the (now-dimmed) rest of the
     // map via tracks-overlay-trip; whichever track is actually
     // selected/hovered repaints highest of all, at the thicker weight, via
@@ -1281,48 +1453,6 @@ function updateTrackDimming() {
 // (see updateTrackDimming) since MapLibre draws per-layer, not per-feature.
 export function tripTrackDrawOrder(trip) {
     return [...trip.tracks].reverse();
-}
-
-// Markers (POI dots, trip start/end, per-day activity signs) don't respect
-// DOM/add order for stacking the way SVG paths do -- bringToFront doesn't
-// work on them -- so their relative order is instead forced with a big
-// enough zIndexOffset per rank, overriding Leaflet's own latitude-based
-// auto z-index. `rank` follows the same "oldest wins" convention as
-// tripTrackDrawOrder: 0 = bottom-most, higher = further to the front.
-// Every trip's markers additionally sit in their own reserved band of the
-// range, ordered by trip._buildIndex, so newer trips' markers always beat
-// older trips' -- the same "newest trip on top" rule tracks/casings get
-// for free from their add order.
-const MARKER_TRIP_RANK_UNIT = 1e8;
-const MARKER_TIER_RANK_UNIT = 1e6;
-const MARKER_ITEM_RANK_UNIT = 1;
-
-// Marker tiers, highest-first: day-start/end signs always sit above POI
-// signs, which always sit above photo thumbnails/flags, regardless of any
-// of their own dayRank/poiRank/photo-rank -- this ordering wins independent
-// of (and on top of) each item's own rank within the per-trip band below.
-export const MARKER_TIER_PHOTO = 0;
-export const MARKER_TIER_POI = 1;
-export const MARKER_TIER_START = 2;
-
-// Pure rank math -- callers apply the result themselves via
-// `marker.getElement().style.zIndex = String(offset)` (there's no
-// `zIndexOffset` marker option on `maplibregl.Marker`, unlike Leaflet's).
-export function markerZIndexOffset(trip, rank, tier) {
-    return trip._buildIndex * MARKER_TRIP_RANK_UNIT + tier * MARKER_TIER_RANK_UNIT + rank * MARKER_ITEM_RANK_UNIT;
-}
-
-// A track's rank among its own trip's days -- day 1 (oldest) ranks highest
-// (front-most).
-export function dayRank(trip, trackIndex) {
-    return trip.tracks.length - 1 - trackIndex;
-}
-
-// Same idea as dayRank, but for a trip's POIs (which aren't tied to one
-// particular day) -- ranked by their own order in trip.pois, assumed
-// chronological like everything else here.
-export function poiRank(trip, poiIndex) {
-    return trip.pois.length - 1 - poiIndex;
 }
 
 // Transient per-track halo shown only while hovering that track -- exactly
@@ -1384,136 +1514,6 @@ export function categoryPercents(tracks, keyFn) {
     return percents;
 }
 
-// Builds the plain DOM element a MapLibre `maplibregl.Marker` needs,
-// replacing Leaflet's `L.divIcon` -- `iconAnchor` (the point of the icon
-// that lands on the marker's own lngLat, same convention Leaflet used) is
-// applied as a Marker `offset` paired with `anchor:"top-left"` by every
-// call site below and in clusters.js; `iconSize` is set as an explicit
-// inline width/height since MapLibre, unlike `L.divIcon`, doesn't size the
-// element for you.
-export function buildMarkerIcon({className, html, iconSize, iconAnchor}) {
-    const element = document.createElement("div");
-    element.className = className;
-    element.innerHTML = html;
-    element.style.width = `${iconSize[0]}px`;
-    element.style.height = `${iconSize[1]}px`;
-    return {element, offset: [-iconAnchor[0], -iconAnchor[1]]};
-}
-
-// One icon per POI, created once and never swapped: rebuilding a marker's
-// element on every change can desync hover listeners from the new node and
-// leave a pin stuck open. Instead both the resting dot and the full
-// signpost pin are always in the DOM, and a "highlighted" CSS class on the
-// (stable) icon element -- set when opened -- decides which one is visible.
-export function poiMarkerIcon(poi, color) {
-    const glyph = poiIconHtml(poi);
-    return buildMarkerIcon({
-        className: "poi-marker",
-        html: `
-      <div style="--poi-color: ${color}">
-        <div class="poi-marker-dot"><span class="poi-dot-glyph">${glyph}</span></div>
-        <div class="poi-divicon">
-          <div class="poi-divicon-outer"></div>
-          <div class="poi-divicon-inner"></div>
-          <span class="poi-glyph">${glyph}</span>
-        </div>
-      </div>
-    `,
-        iconSize: [42, 48],
-        iconAnchor: [21, 48],
-    });
-}
-
-// Builds the divIcon for a trip/day marker, shown (like POIs) only while
-// its trip is the selected one, with the full light-fill/colored-stroke
-// treatment. `shape` is "triangle" (the trip's own first day only -- an
-// equilateral triangle, apex pointing at that day's destination), "square"
-// (every other day's start, with the day's cardinal number inside -- a
-// rounded square with one sharp corner pointing the same way), or "ring"
-// (trip end -- a double-stroke orienteering-style control circle, no
-// number/direction). Hovering a triangle/square further turns it into a
-// compass -- rim ticks plus a rotating triangle pointer, the same look as
-// the map's own top-right compass control -- pointing the same direction
-// as its own permanent shape, see .trip-marker-needle/-compass-dial in
-// CSS. `bearing` sets the fixed heading via a plain rotate; the wobble on
-// hover (.trip-marker-needle-wobble in CSS, a damped-oscillation keyframe
-// animation) is a separate nested rotation so it adds on top of that
-// heading instead of overriding it. `roundTrip` swaps the fixed heading
-// for a slow, indefinite spin (see .trip-marker-needle-spin in CSS) --
-// there's no destination bearing to point at, so the pointer keeps turning
-// instead of pointing anywhere.
-function compassNeedleHtml(bearing, roundTrip) {
-    const rotateClass = roundTrip ? " trip-marker-needle-spin" : "";
-    const rotateStyle = roundTrip ? "" : ` style="transform: rotate(${bearing}deg);"`;
-    return `<div class="trip-marker-needle-rotate${rotateClass}"${rotateStyle}>
-    <div class="trip-marker-needle-wobble">
-      <div class="trip-marker-needle-triangle"></div>
-    </div>
-    </div>`;
-}
-
-export function tripMarkerIcon(shape, color, {dayNumber, bearing, roundTrip, poi} = {}) {
-    const size = 36;
-    const half = size / 2;
-    const shapeClass = shape === "ring" ? "trip-marker-ring"
-        : shape === "triangle" ? "trip-marker-triangle" : "trip-marker-square";
-    let inner;
-    if (shape === "ring") {
-        inner = `<div class="trip-marker-ring-core"></div>`;
-    } else if (shape === "triangle") {
-        // No day-number label -- the trip start is always day 1, so instead
-        // its apex (the direction point) gets a small colored triangle of its
-        // own to draw the eye there -- unless it's a round trip, where there's
-        // no destination for the apex to point at, so that dot is dropped and
-        // the shape is left unrotated.
-        const triangleStyle = roundTrip ? "" : ` style="transform: rotate(${bearing}deg);"`;
-        const tip = roundTrip ? "" : `<div class="trip-marker-triangle-tip"></div>`;
-        inner = `<div class="trip-marker-triangle-rotate"${triangleStyle}>
-      <div class="trip-marker-triangle-shape trip-marker-triangle-outer"></div>
-      <div class="trip-marker-triangle-shape trip-marker-triangle-inner"></div>
-      ${tip}
-      </div>
-      <div class="trip-marker-compass">
-      <div class="trip-marker-compass-dial"></div>
-      ${compassNeedleHtml(bearing, roundTrip)}
-      </div>`;
-    } else {
-        // Sharp corner sits at 225deg (down-left) before any rotation, so
-        // +135deg brings it to due north -- the extra +bearing then swings it
-        // to point at the day's destination, same convention as the triangle.
-        // A round trip has no destination to point the corner at, so it's
-        // rendered as a plain, unrotated rounded square instead (no notch).
-        const squareStyle = roundTrip ? "" : ` style="transform: rotate(${bearing + 135}deg);"`;
-        const squareOuterStyle = roundTrip ? ` style="border-radius: 50%;"` : "";
-        const squareInnerStyle = roundTrip ? ` style="border-radius: 50%;"` : "";
-        inner = `<div class="trip-marker-square-rotate"${squareStyle}>
-      <div class="trip-marker-square-shape trip-marker-square-outer"${squareOuterStyle}></div>
-      <div class="trip-marker-square-shape trip-marker-square-inner"${squareInnerStyle}></div>
-      </div>
-      <div class="trip-marker-compass">
-      <div class="trip-marker-compass-dial"></div>
-      ${compassNeedleHtml(bearing, roundTrip)}
-      </div>
-      <div class="trip-marker-label">${dayNumber}</div>`;
-    }
-    // A start/day marker that also absorbed a POI (see clusterIcon in
-    // clusters.js) gets a small solid-fill badge on its corner, in the same
-    // filled style as the plain POI dot, so the POI doesn't just vanish once
-    // it's sharing a slot with a day-start shape.
-    const poiBadge = poi ? `<div class="trip-marker-poi-badge">${poiIconHtml(poi)}</div>` : "";
-    return buildMarkerIcon({
-        // Hover/click listeners live on this outer icon element (fixed at
-        // iconSize, never transformed) rather than on the inner
-        // `.trip-marker-triangle`/`.trip-marker-square`/`.trip-marker-ring`
-        // div it wraps -- see the CSS ":hover" rules keyed off
-        // "trip-marker-hit" for why that separation matters.
-        className: "trip-marker-hit",
-        html: `<div class="trip-marker ${shapeClass}" style="--marker-color:${color}">${inner}${poiBadge}</div>`,
-        iconSize: [size, size],
-        iconAnchor: [half, half],
-    });
-}
-
 // Hover content for a trip/day sign: which trip and day it is, its date,
 // and the activity (with icon) for that day -- moved off the marker
 // itself and into this tooltip so the map only shows the plain sign
@@ -1529,10 +1529,8 @@ export function tripMarkerIcon(shape, color, {dayNumber, bearing, roundTrip, poi
 // Shared option shape for every plain-hover trip/track tooltip (see
 // showHoverTooltip call sites here and in clusters.js) -- only the vertical
 // offset and stickiness actually differ per marker/line shape.
-export function trackTooltipOpts(offsetY, sticky) {
-    const opts = {direction: "top", offset: [0, offsetY], className: "trip-marker-tooltip-wrap"};
-    if (sticky) opts.sticky = true;
-    return opts;
+export function trackTooltipOpts(offsetY) {
+    return {offset: [0, offsetY]};
 }
 
 export function tripMarkerTooltipHtml(trip, dayNumber, dateIso, activity, poiList) {
@@ -1582,13 +1580,11 @@ export function tripMarkerTooltipHtml(trip, dayNumber, dateIso, activity, poiLis
 export function beginTrackHover(latlng, tooltipHtml, tooltipOpts, {trackId, tripId} = {}) {
     if (trackId) showTrackHoverHighlight(trackId);
     else if (tripId) showTripHoverHighlight(tripId);
-    hoverTooltipOnLayer = true;
     showHoverTooltip(latlng, tooltipHtml, tooltipOpts);
 }
 
 export function endTrackHover() {
     clearTrackHoverHighlight();
-    hoverTooltipOnLayer = false;
     hideHoverTooltip();
 }
 
@@ -1622,6 +1618,14 @@ function setupTrackEventHandlers(map) {
         }
     });
     map.on("mousemove", "tracks-hit", (e) => {
+        // A marker over the track gets the hover instead (its own handler
+        // shows its tooltip); forget this track so moving back off the
+        // marker re-opens the track's.
+        if (markerAt(e.point)) {
+            state.hoveredHitTrackId = null;
+            pendingLngLat = null;
+            return;
+        }
         const trackId = e.features[0].properties.trackId;
         const entry = state.trackById[trackId];
         if (!entry) return;
@@ -1634,7 +1638,7 @@ function setupTrackEventHandlers(map) {
             }
             state.hoveredHitTrackId = trackId;
             const tooltipHtml = tripMarkerTooltipHtml(trip, trackSidebarDayNumber(track), track.start_t, track.activity);
-            const tooltipOpts = trackTooltipOpts(-10, true);
+            const tooltipOpts = trackTooltipOpts(-10);
             beginTrackHover(closestPointOnPolyline(lngLat, track.points), tooltipHtml, tooltipOpts, isActiveTrip(trip.id) ? {trackId} : {tripId: trip.id});
         }
         pendingLngLat = lngLat;
@@ -1645,6 +1649,7 @@ function setupTrackEventHandlers(map) {
         }
     });
     map.on("click", "tracks-hit", (e) => {
+        if (markerAt(e.point)) return; // the marker's own click handler takes it
         const trackId = e.features[0].properties.trackId;
         const entry = state.trackById[trackId];
         if (!entry) return;
@@ -1696,132 +1701,50 @@ export function buildStartDotLayers(trip, track) {
     };
 }
 
-// Every trip/track/marker hover tooltip on the map shares this single
-// absolutely-positioned DOM div instead of each layer binding its own --
-// with dozens of colored track segments all bound separately, moving the
-// mouse across segment boundaries could leave the previous segment's
-// tooltip fading out while the next one fades in, showing a visible
-// ghost/trace. Reusing one instance and just repositioning + rewriting its
-// content sidesteps that. Positioned via map.project() rather than a
-// MapLibre Popup, which isn't designed for this high-frequency a
-// reposition; styled via .map-hover-tooltip in css/map-markers.css.
-const HOVER_TOOLTIP_CLOSE_DELAY_MS = 100;
-const HOVER_TOOLTIP_FADE_MS = 100;
+// Every trip/track/marker hover tooltip on the map shares one Popup instead
+// of each layer binding its own -- with dozens of colored track segments
+// bound separately, crossing segment boundaries could leave the previous
+// tooltip fading out while the next fades in (a visible ghost). Reusing one
+// instance and just moving + rewriting it sidesteps that. Styled via
+// .map-tooltip-popup in css/map-markers.css (pointer-events: none).
+// The tip sits 12px below the old box edge, matching the offsets callers pass.
+const TOOLTIP_TIP_OFFSET = 12;
 
-function clearHoverTooltipTimers() {
-    if (hoverTooltipCloseTimer) {
-        clearTimeout(hoverTooltipCloseTimer);
-        hoverTooltipCloseTimer = null;
-    }
-    if (hoverTooltipRemoveTimer) {
-        clearTimeout(hoverTooltipRemoveTimer);
-        hoverTooltipRemoveTimer = null;
-    }
+function newTooltipPopup() {
+    return new maplibregl.Popup({
+        closeButton: false, closeOnClick: false, closeOnMove: false,
+        focusAfterOpen: false, maxWidth: "none", className: "map-tooltip-popup",
+    });
 }
 
-function ensureHoverTooltipEl() {
-    if (!hoverTooltipEl) {
-        const el = document.createElement("div");
-        el.className = "map-hover-tooltip";
-        document.getElementById("mapWrap").appendChild(el);
-        hoverTooltipEl = el;
-    }
-    return hoverTooltipEl;
-}
-
-// Shared by the transient hover tooltip above and the pinned POI-signpost
-// tooltip below (see showPinnedTooltip) -- both are plain absolutely
-// positioned divs anchored to a map lngLat via the same math, just with
-// different show/hide lifecycles, so this is the one place that math lives.
-function positionTooltipEl(el, latlng, opts) {
-    if (!state.map) return;
-    const p = state.map.project([latlng.lng, latlng.lat]);
-    const offset = (opts && opts.offset) || [0, 0];
-    el.style.left = `${p.x}px`;
-    el.style.top = `${p.y}px`;
-    // Approximates Leaflet's direction:"top" (every call site in this app
-    // uses "top") -- anchors the box's bottom-center at the point, nudged by
-    // the caller's own offset.
-    el.style.transform = `translate(calc(-50% + ${offset[0]}px), calc(-100% + ${offset[1]}px))`;
-}
-
-function positionHoverTooltip(latlng, opts) {
-    if (hoverTooltipEl) positionTooltipEl(hoverTooltipEl, latlng, opts);
+function showPopup(popup, latlng, html, opts) {
+    const [dx, dy] = (opts && opts.offset) || [0, 0];
+    popup.setOffset([dx, dy + TOOLTIP_TIP_OFFSET]).setLngLat([latlng.lng, latlng.lat]).setHTML(html);
+    if (!popup.isOpen()) popup.addTo(state.map);
 }
 
 export function showHoverTooltip(latlng, html, opts) {
     return; // temporarily disabled
-    // Cancel any pending close/fade from a moment ago -- e.g. crossing straight
-    // from one track segment into the next shouldn't restart the tooltip.
-    clearHoverTooltipTimers();
-    hoverTooltipAnchor = latlng;
-    hoverTooltipOpts = opts;
-    const el = ensureHoverTooltipEl();
-    el.className = `map-hover-tooltip ${opts.className || ""}`;
-    el.innerHTML = html;
-    el.style.display = "block";
-    el.style.opacity = "1";
-    positionHoverTooltip(latlng, opts);
-    hoverTooltipFading = false;
+    showPopup(hoverPopup || (hoverPopup = newTooltipPopup()), latlng, html, opts);
 }
 
 export function moveHoverTooltip(latlng) {
-    // Once the fade-out has started the tooltip is on its way out, so it
-    // should hold still rather than hop to wherever the mouse ends up next.
-    // Reuses the offset/direction from the last showHoverTooltip() call --
-    // otherwise every mousemove would snap the box back to a zero offset,
-    // only ever showing the real -10px-above-cursor placement on the very
-    // first mouseover.
-    if (hoverTooltipEl && !hoverTooltipFading) {
-        hoverTooltipAnchor = latlng;
-        positionHoverTooltip(latlng, hoverTooltipOpts || {});
-    }
+    if (hoverPopup && hoverPopup.isOpen()) hoverPopup.setLngLat([latlng.lng, latlng.lat]);
 }
 
 function hideHoverTooltip() {
-    if (!hoverTooltipEl) return;
-    clearHoverTooltipTimers();
-    hoverTooltipCloseTimer = setTimeout(() => {
-        hoverTooltipFading = true;
-        hoverTooltipEl.style.opacity = "0";
-        hoverTooltipRemoveTimer = setTimeout(() => {
-            hoverTooltipEl.style.display = "none";
-        }, HOVER_TOOLTIP_FADE_MS);
-    }, HOVER_TOOLTIP_CLOSE_DELAY_MS);
+    if (hoverPopup) hoverPopup.remove();
 }
 
-// The pinned POI-signpost tooltip (see showPoiSignTooltip in poi.js) --
-// same absolutely-positioned-div mechanism as the transient hover tooltip
-// above, but its own separate element/state so both can be shown at once
-// (e.g. a signpost pinned open while hovering an unrelated track
-// elsewhere) and with no fade/auto-hide lifecycle: it only ever closes via
-// an explicit hidePinnedTooltip() call (showMilestone/closePoi), matching
-// the old Leaflet tooltip's `permanent: true`.
-function ensurePinnedTooltipEl() {
-    if (!poiSignTooltipEl) {
-        const el = document.createElement("div");
-        el.className = "map-hover-tooltip";
-        document.getElementById("mapWrap").appendChild(el);
-        poiSignTooltipEl = el;
-    }
-    return poiSignTooltipEl;
-}
-
+// The pinned POI-signpost tooltip (see showPoiSignTooltip in poi.js): its own
+// Popup so both can be shown at once, and it only ever closes via an
+// explicit hidePinnedTooltip() call (showMilestone/closePoi).
 export function showPinnedTooltip(latlng, html, opts) {
-    poiSignTooltipAnchor = latlng;
-    poiSignTooltipOpts = opts;
-    const el = ensurePinnedTooltipEl();
-    el.className = `map-hover-tooltip ${opts.className || ""}`;
-    el.innerHTML = html;
-    el.style.display = "block";
-    el.style.opacity = "1";
-    positionTooltipEl(el, latlng, opts);
+    showPopup(pinnedPopup || (pinnedPopup = newTooltipPopup()), latlng, html, opts);
 }
 
 export function hidePinnedTooltip() {
-    if (!poiSignTooltipEl) return;
-    poiSignTooltipEl.style.display = "none";
-    poiSignTooltipAnchor = null;
+    if (pinnedPopup) pinnedPopup.remove();
 }
 
 export function showHoverMarker(lat, lon) {

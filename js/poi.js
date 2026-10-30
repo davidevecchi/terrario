@@ -8,12 +8,12 @@ import {
 } from "./geo.js";
 import { fmtSignDistKm } from "./format.js";
 import { tripMarkerTooltipHtml, showPinnedTooltip, hidePinnedTooltip } from "./map-layers.js";
+import { setSelectedPoi, showMilestoneDot } from "./map-markers.js";
 
 // Milestone-nav context: which trip/list/position is shown.
 let navTripId = null;
 let navMilestones = [];
 let navIndex = -1;
-let navBoundaryMarker = null; // transient maplibregl.Marker for a boundary/absorbed-POI milestone, see makeBoundaryMarker
 export const isPoiNavOpen = () => navIndex >= 0;
 
 export function openBoundaryMilestone(tripId, end) {
@@ -60,13 +60,9 @@ export function showMilestone(tripId, milestones, idx, pan) {
   const trip = state.tripById[tripId];
   const m = milestones[idx];
 
-  // Unhighlight whatever POI marker was previously shown, and drop any boundary marker.
-  if (state.selectedPoiIndex >= 0 && state.activePoiTripId) {
-    const prevMarker = state.poiMarkers[state.activePoiTripId][state.selectedPoiIndex];
-    const prevEl = prevMarker && prevMarker.getElement();
-    if (prevEl) prevEl.classList.remove("highlighted");
-  }
-  if (navBoundaryMarker) { navBoundaryMarker.remove(); navBoundaryMarker = null; }
+  // Unhighlight whatever POI was previously shown, and drop any milestone dot.
+  showMilestoneDot(null);
+  setSelectedPoi(-1);
   state.selectedPoiIndex = -1;
   state.activePoiTripId = null;
   removePoiSignTooltip();
@@ -80,21 +76,8 @@ export function showMilestone(tripId, milestones, idx, pan) {
     const poi = trip.pois[m.poiIndex];
     state.activePoiTripId = tripId;
     state.selectedPoiIndex = m.poiIndex;
-    const marker = state.poiMarkers[tripId][m.poiIndex];
-    // state.poiMarkers is sparse -- a POI absorbed into a start-anchored
-    // cluster (see buildTripClusters) has no standalone marker of its own
-    // to highlight, so fall back to the same transient marker (see
-    // makeBoundaryMarker) used for trip start/end boundary milestones just
-    // below.
-    let anchorLatLng;
-    if (marker) {
-      const markerEl = marker.getElement();
-      if (markerEl) markerEl.classList.add("highlighted");
-      anchorLatLng = marker.getLngLat();
-    } else {
-      navBoundaryMarker = makeBoundaryMarker(poi.lat, poi.lon);
-      anchorLatLng = { lat: poi.lat, lng: poi.lon };
-    }
+    setSelectedPoi(m.poiIndex);
+    const anchorLatLng = { lat: poi.lat, lng: poi.lon };
     lat = poi.lat; lon = poi.lon;
     titleHtml = `${poiIconHtml(poi)} ${poi.name || "(senza nome)"}`;
     const note = stripHashTags(poi.cmt || poi.desc || "");
@@ -115,7 +98,7 @@ export function showMilestone(tripId, milestones, idx, pan) {
       <div class="poi-cmt">${trip.name}</div>
       ${m.ele != null ? `<div class="poi-ele">Altitudine: ${Math.round(m.ele)} mslm</div>` : ""}
     `;
-    navBoundaryMarker = makeBoundaryMarker(lat, lon);
+    showMilestoneDot(lat, lon);
     if (pan) state.map.panTo([lon, lat]);
     document.getElementById("poiDetailBody").innerHTML = `<div class="poi-title">${titleHtml}</div>${extraHtml}`;
   }
@@ -123,17 +106,6 @@ export function showMilestone(tripId, milestones, idx, pan) {
   document.getElementById("poiNavRow").classList.remove("hidden");
   updateNavButtons(trip, milestones, idx);
   if (state.chart) state.chart.update();
-}
-
-// Transient marker for a trip start/end or POI absorbed into a cluster
-// (see showMilestone) -- was an SVG `L.circleMarker`; MapLibre has no
-// vector-circle marker primitive, so this is a small round CSS div instead,
-// anchored at its own center (radius 7 => 14px, weight 2 => 2px border,
-// same color/fillColor/fillOpacity as before).
-function makeBoundaryMarker(lat, lon) {
-  const element = document.createElement("div");
-  element.style.cssText = "width:14px;height:14px;border-radius:50%;border:2px solid #f7f2e4;background:#ab2328;";
-  return new maplibregl.Marker({ element, anchor: "center" }).setLngLat([lon, lat]).addTo(state.map);
 }
 
 // The day-sign tooltip (see tripMarkerTooltipHtml), pinned open over the
@@ -147,7 +119,7 @@ function showPoiSignTooltip(trip, poi, latlng) {
   const html = tripMarkerTooltipHtml(
     trip, trackSidebarDayNumber(track), track.start_t, track.activity, poisForTrack(trip, track)
   );
-  showPinnedTooltip(latlng, html, { offset: [0, -18], className: "trip-marker-tooltip-wrap" });
+  showPinnedTooltip(latlng, html, { offset: [0, -18] });
 }
 
 function removePoiSignTooltip() {
@@ -194,13 +166,9 @@ function updateNavButtons(trip, milestones, idx) {
 }
 
 export function closePoi() {
-  if (state.selectedPoiIndex >= 0 && state.activePoiTripId) {
-    const prevMarker = state.poiMarkers[state.activePoiTripId][state.selectedPoiIndex];
-    const prevEl = prevMarker && prevMarker.getElement();
-    if (prevEl) prevEl.classList.remove("highlighted");
-  }
-  if (navBoundaryMarker) { navBoundaryMarker.remove(); navBoundaryMarker = null; }
+  showMilestoneDot(null);
   removePoiSignTooltip();
+  setSelectedPoi(-1);
   state.selectedPoiIndex = -1;
   state.activePoiTripId = null;
   navTripId = null;

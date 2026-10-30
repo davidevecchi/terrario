@@ -7,11 +7,6 @@ export const state = {
                           // GPX files) -- not a trip, so it lives outside `trips`/`tripById`
                           // and isn't scoped by activeTripId; see build_base_camps in
                           // build_trips.py
-  baseCampsVisible: true, // headbar toggle, same pattern as poisVisible/startsVisible
-  baseCampMarkers: [],   // maplibregl.Marker[] built once from state.baseCamps by
-                          // buildBaseCampsLayer (clusters.js), each with its own `_onMap`
-                          // flag toggled by updateBaseCampsVisibility -- same pattern as
-                          // clusterGroupsByTrip, just unscoped by trip
   tripById: {},         // tripId -> trip
   trackById: {},        // trackId -> {trip, track}
   colorMode: "trip",
@@ -26,31 +21,16 @@ export const state = {
                           // Also holds a "<trackId>-start" entry per track, the degenerate
                           // one-point track rendering its start dot (see buildStartDotLayers)
   chartDayRanges: null,  // Map<dayIndex, {start, end}> index ranges into chartPoints
-  poiMarkers: {},        // tripId -> [markers] parallel to trip.pois -- sparse: a POI
-                          // absorbed into a start-anchored cluster (see buildTripClusters)
-                          // has no standalone marker, so this index is left undefined.
-  clusterGroupsByTrip: {}, // tripId -> plain array of maplibregl.Marker, one per start/POI/
-                            // photo cluster for that trip (plus its standalone trip-end
-                            // ring) -- each marker's own `_onMap` flag tracks whether
-                            // updateClusterVisibility currently has it added to the map.
-                            // Replaces the old poiLayerGroups/tripBoundaryGroups/
-                            // activityMarkerGroups/photoGroupsByTrip -- see buildTripClusterLayer.
-  clustersByTrip: {},    // tripId -> cluster descriptor array (see buildTripClusters),
-                          // each enriched with its own `marker` by buildTripClusterLayer --
-                          // used by updateClusterVisibility to toggle markers individually.
-  poisVisible: true,     // headbar toggle -- on top of the trip-scoping in updateClusterVisibility
-  startsVisible: true,   // headbar toggle -- on top of the trip-scoping in updateClusterVisibility
+  clustersByTrip: {},    // tripId -> day-start cluster descriptors (see buildTripClusters),
+                          // drawn by updateMapMarkers in map-markers.js
+  poisVisible: true,     // headbar toggle -- on top of the trip-scoping in updateMapMarkers
+  startsVisible: true,   // headbar toggle -- on top of the trip-scoping in updateMapMarkers
   tracksVisible: true,   // headbar toggle -- see setTracksVisible in map-layers.js
   globeActive: true,     // headbar toggle -- MapLibre projection, "mercator" (flat) vs "globe" (default)
   terrainActive: false,  // headbar toggle -- MapLibre 3D terrain (map.setTerrain()), off by default
   leftoverPhotosByTrip: {},    // tripId -> photo entries the 30m start/POI pass didn't claim
                                 // (see buildTripClusters) -- re-clustered by on-screen pixel
                                 // distance on every zoom/pan, see buildPhotoPixelClusters.
-  photoClusterGroupsByTrip: {}, // tripId -> plain array of maplibregl.Marker for that trip's
-                                 // leftover-photo pixel clusters (with an `_onMap` flag stamped
-                                 // on the array itself, shown/hidden as one unit), rebuilt from
-                                 // scratch on zoom/pan and whenever the trip becomes active --
-                                 // see rebuildPhotoClusterLayer.
   hoveredTrackId: null,  // track the persistent selection halo/stroke is narrowed to while hovering it (see showTrackHoverHighlight)
   hoveredTripId: null,   // trip whose every track gets the halo/weight-5 preview while hovering one of its tracks on a different (or no) active trip (see showTripHoverHighlight)
   hoveredHitTrackId: null, // trackId currently under the cursor on the shared tracks-hit layer --

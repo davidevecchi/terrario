@@ -21,8 +21,15 @@
 // ever gets throttled.
 const MAPTILER_API_KEY_STORAGE_KEY = "sterrario.maptilerApiKey";
 
+// The shared key, from the `MAPTILER_API_KEY=` line of the .env served
+// next to index.html, if there is one.
+const ENV_MAPTILER_API_KEY = await fetch(".env")
+    .then(r => r.ok ? r.text() : "")
+    .then(text => text.match(/^MAPTILER_API_KEY=(.+)$/m)?.[1].trim())
+    .catch(() => undefined);
+
 function getMaptilerApiKey() {
-    return localStorage.getItem(MAPTILER_API_KEY_STORAGE_KEY)?.trim();
+    return localStorage.getItem(MAPTILER_API_KEY_STORAGE_KEY)?.trim() || ENV_MAPTILER_API_KEY;
 }
 
 export function getCustomMaptilerApiKey() {
@@ -530,25 +537,25 @@ const OVERLAYS = {
     //         attribution: "&copy; OpenStreetMap contributors, EOX",
     //     }),
     // },
-    "EOX Hydrography": {
+    "Hydrography": {
         icon: "water",
-        description: "Fiumi e laghi, trasparente per il contesto idrico",
+        description: "Fiumi e laghi, trasparente per il contesto idrico [EOX]",
         factory: tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/hydrography_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.png", {
             maxZoom: 19,
             attribution: "&copy; OpenStreetMap contributors, EOX",
         }),
     },
-    "Esri Places": {
+    "Places": {
         icon: "edit_location_alt",
-        description: "Confini amministrativi e nomi di località, trasparente",
+        description: "Confini amministrativi e nomi di località, trasparente [Esri]",
         factory: tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
             maxZoom: 19,
             attribution: "Tiles &copy; Esri &mdash; Source: Esri",
         }),
     },
-    "Esri Transportation": {
+    "Transportation": {
         icon: "directions_bus",
-        description: "Rete stradale, trasparente da sovrapporre a basi senza strade",
+        description: "Rete stradale, trasparente da sovrapporre a basi senza strade [Esri]",
         factory: tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", {
             maxZoom: 19,
             attribution: "Tiles &copy; Esri &mdash; Source: Esri",
@@ -570,24 +577,24 @@ const OVERLAYS = {
     //         attribution: "&copy; maps-for-free.com",
     //     }, {viaProxy: true}),
     // },
-    "MapsForFree Water": {
-        icon: "water",
-        description: "Idrografia VMap0, risoluzione bassa (max zoom 11)",
-        factory: tileLayer("https://maps-for-free.com/layer/water/z{z}/row{y}/{z}_{x}-{y}.gif", {
-            maxZoom: 11,
-            attribution: "&copy; maps-for-free.com",
-        }, {viaProxy: true}),
-    },
-    "MapTiler Contours": {
+    // "Water": {
+    //     icon: "water",
+    //     description: "Idrografia VMap0, risoluzione bassa (max zoom 11) [MapsForFree]",
+    //     factory: tileLayer("https://maps-for-free.com/layer/water/z{z}/row{y}/{z}_{x}-{y}.gif", {
+    //         maxZoom: 11,
+    //         attribution: "&copy; maps-for-free.com",
+    //     }, {viaProxy: true}),
+    // },
+    "Contours": {
         icon: "altitude",
         needsApiKey: true,
-        description: "Curve di livello, trasparente da sovrapporre a qualsiasi base",
+        description: "Curve di livello, trasparente da sovrapporre a qualsiasi base [MapTiler]",
         factory: (id) => maptilerContoursOverlay()(id),
     },
-    "MapTiler Hillshade": {
+    "Hillshade (shadows)": {
         icon: "altitude",
         needsApiKey: true,
-        description: "Ombreggiatura rilievo, trasparente da sovrapporre a qualsiasi base",
+        description: "Ombreggiatura rilievo, trasparente da sovrapporre a qualsiasi base [MapTiler]",
         factory: (id) => tileLayer(`https://api.maptiler.com/tiles/hillshade/{z}/{x}/{y}.webp?key=${getMaptilerApiKey()}`, {
             maxZoom: 12,
             attribution: "&copy; <a href=\"https://www.maptiler.com/copyright/\" target=\"_blank\">MapTiler</a>",
@@ -598,9 +605,9 @@ const OVERLAYS = {
     //     description: "Cime, creste, pareti rocciose e selle, trasparente da sovrapporre a qualsiasi base",
     //     factory: (id) => maptilerLandformOverlay()(id),
     // },
-    "OpenRailwayMap": {
+    "Railways": {
         icon: "directions_bus",
-        description: "Linee e stazioni ferroviarie",
+        description: "Linee e stazioni ferroviarie [OpenRailwayMap]",
         factory: tileLayer("https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png", {
             maxZoom: 19,
             attribution: "&copy; OpenStreetMap contributors &mdash; Map style: &copy; OpenRailwayMap (CC-BY-SA)",
@@ -646,9 +653,9 @@ const OVERLAYS = {
     //       attribution: "&copy; OpenSeaMap contributors",
     //     }),
     // },
-    "OpenSnowMap": {
+    "Ski": {
         icon: "downhill_skiing",
-        description: "Piste da sci e impianti di risalita",
+        description: "Piste da sci e impianti di risalita [OpenSnowMap]",
         factory: tileLayer("https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png", {
             maxZoom: 16,
             attribution: "&copy; OpenStreetMap contributors &mdash; Map style: &copy; OpenSnowMap (CC-BY-SA)",
@@ -670,33 +677,33 @@ const OVERLAYS = {
     //         attribution: "&copy; OpenStreetMap contributors, OpenMapTiles",
     //     }),
     // },
-    "UtagawaVTT Hillshade": {
+    "Hillshade (valleys)": {
         icon: "altitude",
-        description: "Ombreggiatura rilievo ad alta definizione",
+        description: "Ombreggiatura rilievo ad alta definizione [UtagawaVTT]",
         factory: tileLayer("https://maps.utagawavtt.com/styles/hillshade-HD/{z}/{x}/{y}.png", {
             maxZoom: 19,
             attribution: "&copy; OpenStreetMap contributors, OpenMapTiles",
         }),
     },
-    "Waymarked Cycling": {
+    "Cycling": {
         icon: "pedal_bike",
-        description: "Percorsi ciclabili segnalati",
+        description: "Percorsi ciclabili segnalati [Waymarked]",
         factory: tileLayer("https://tile.waymarkedtrails.org/cycling/{z}/{x}/{y}.png", {
             maxZoom: 18,
             attribution: "&copy; OpenStreetMap contributors &mdash; Icons/rendering &copy; Waymarked Trails",
         }),
     },
-    "Waymarked Hiking": {
+    "Hiking": {
         icon: "hiking",
-        description: "Sentieri escursionistici segnalati",
+        description: "Sentieri escursionistici segnalati [Waymarked]",
         factory: tileLayer("https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png", {
             maxZoom: 18,
             attribution: "&copy; OpenStreetMap contributors &mdash; Icons/rendering &copy; Waymarked Trails",
         }),
     },
-    "Waymarked MTB": {
+    "MTB": {
         icon: "pedal_bike",
-        description: "Percorsi per mountain bike segnalati",
+        description: "Percorsi per mountain bike segnalati [Waymarked]",
         factory: tileLayer("https://tile.waymarkedtrails.org/mtb/{z}/{x}/{y}.png", {
             maxZoom: 18,
             attribution: "&copy; OpenStreetMap contributors &mdash; Icons/rendering &copy; Waymarked Trails",
@@ -826,7 +833,12 @@ function layerPair(baseUrl, baseOptions, refUrl, refOptions) {
 function vectorStyleBasemap(styleUrl) {
     let cached = null;
     return (id) => {
-        if (!cached) cached = fetch(styleUrl).then(r => r.json());
+        // Throws on a non-2xx (e.g. a rejected MapTiler key) so the switcher
+        // can flag the row instead of adding an empty style.
+        if (!cached) cached = fetch(styleUrl).then(r => {
+            if (!r.ok) throw Object.assign(new Error(`style fetch ${r.status}`), {status: r.status});
+            return r.json();
+        });
         return cached.then(style => {
             const sourceIdMap = {};
             const sources = {};

@@ -6,7 +6,8 @@ import {
   initMap, initTrackLayers, buildDayLayers, buildStartDotLayers, startDotId, tripTrackDrawOrder,
   computeBounds, setTracksVisible, setTerrainActive,
 } from "./map-layers.js";
-import { buildTripClusterLayer, updateClusterVisibility, buildBaseCampsLayer } from "./clusters.js";
+import { buildTripClusterLayer, updateClusterVisibility } from "./clusters.js";
+import { initMapMarkers } from "./map-markers.js";
 import { renderExploreLegend, setExploreLegendMode, TRIP_SORT_DEFAULT_DIR, TRACK_SORT_DEFAULT_DIR, renderPicker, showAllTripsFooter } from "./sidebar.js";
 import { selectAll, selectTrip, switchColorMode, COLOR_MODE_ICONS } from "./selection.js";
 import { closePoi, navigatePoi, isPoiNavOpen, openNoteModal, closeNoteModal } from "./poi.js";
@@ -18,8 +19,9 @@ import { themeChartDefaults } from "./chart.js";
 import { icoHtml, setChevronIcon } from "./poi-icons.js";
 
 async function loadTrips() {
-  const res = await fetch("data/.generated/trips.json");
-  return await res.json();
+  // Gzipped by build_trips.py, inflated here so it works on any static host.
+  const res = await fetch("data/.generated/trips.json.gz");
+  return await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).json();
 }
 
 async function loadPhotos() {
@@ -186,6 +188,9 @@ function wireUi() {
     setTerrainActive(state.map, !state.terrainActive);
     return state.terrainActive;
   });
+  // Same "needs an API key" lotus as the MapTiler rows in the layer list.
+  document.getElementById("toggleTerrain").insertAdjacentHTML("beforeend",
+    `<span class="layer-switcher-row-keyicon" title="Richiede una chiave API">${icoHtml("spa")}</span>`);
   // Keeps this button's active class in sync with state.terrainActive
   // whenever setTerrainActive() fires "terraintoggle" (js/map-layers.js).
   state.map.on("terraintoggle", ({active}) => {
@@ -471,7 +476,6 @@ async function main() {
     });
     buildTripClusterLayer(trip, photosByTrip[trip.id] || []);
   });
-  buildBaseCampsLayer();
   // Start dots are registered in a second pass, after every trip's tracks
   // -- no longer a real draw-order concern (see tracks-overlay-trip/
   // tracks-overlay-selected in map-layers.js), just preserved for parity
@@ -487,6 +491,7 @@ async function main() {
   // has finished loading, which selectAll()/applyColorMode() right below
   // assume has already happened (they read/write those sources directly).
   await initTrackLayers();
+  initMapMarkers();
   // Re-applies the current terrain on/off state now that the track/halo
   // layers actually exist -- covers the (unlikely but possible) case where
   // the user toggled terrain before this finished, which setTerrainActive's

@@ -19,7 +19,7 @@ sterrario/
   index.html            <- open this (or point your web server at this folder)
   css/, js/             <- the app itself, no need to touch
   data/*.gpx             <- drop your GPX file(s) in here
-  data/.generated/trips.json   <- the trip data, generated from the GPX file(s)
+  data/.generated/trips.json.gz   <- the trip data, generated from the GPX file(s)
   data/.generated/photos.json  <- the photo map data, generated from photos/originals/
   scripts/              <- the scripts that (re)generate the data/.generated/*.json files
   photos/originals/     <- drop your trip photos in here
@@ -33,11 +33,11 @@ sterrario/
   ```
   python3 -m http.server 8000
   ```
-  then open http://localhost:8000 in a browser. This rebuilds `data/.generated/trips.json`
+  then open http://localhost:8000 in a browser. This rebuilds `data/.generated/trips.json.gz`
   from whatever's in `data/*.gpx` once, at startup, then serves the site — so
   restarting the server is how you pick up new/edited GPX files. (Opening
   `index.html` by double-clicking it usually won't work — browsers block
-  loading the `data/.generated/trips.json` file that way. A tiny web server, like the one
+  loading the `data/.generated/trips.json.gz` file that way. A tiny web server, like the one
   above, is required — that's also true once it's on your NAS.)
 
 - **On your NAS/server:** copy the whole `sterrario` folder to wherever it
@@ -49,7 +49,7 @@ sterrario/
 
 Every `.gpx` file placed in `data/` becomes its own trip in the sidebar tree,
 automatically. If you're running the site with `python3 -m http.server`,
-just restart it — it regenerates `data/.generated/trips.json` on startup. To regenerate
+just restart it — it regenerates `data/.generated/trips.json.gz` on startup. To regenerate
 it without restarting the server (e.g. while it's already running elsewhere),
 run:
 
@@ -67,7 +67,7 @@ repo root with:
 ```
 pip install -r requirements.txt
 ```
-It overwrites `data/.generated/trips.json`. Refresh the page afterwards.
+It overwrites `data/.generated/trips.json.gz`. Refresh the page afterwards.
 
 ## Adding photos
 

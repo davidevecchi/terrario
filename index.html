@@ -14,7 +14,6 @@
 <link rel="stylesheet" href="css/breadcrumb-timeline.css">
 <link rel="stylesheet" href="css/legend.css">
 <link rel="stylesheet" href="css/map-markers.css">
-<link rel="stylesheet" href="css/clusters-photos.css">
 <link rel="stylesheet" href="css/photo-viewer.css">
 <link rel="stylesheet" href="css/poi-detail.css">
 <link rel="stylesheet" href="css/elevation-chart.css">
@@ -197,7 +196,30 @@
 
 </div>
 
-<script defer src="js/vendor/maplibre-gl.js"></script>
+<!-- MapLibre 6 is ESM-only; exposed as the `maplibregl` global the app code
+     expects. Module scripts run in document order, so this lands before app.js.
+     The worker (maplibre-gl-worker.mjs) is resolved next to this file.
+     LOCAL PATCH, reapply on upgrade: in maplibre-gl.mjs's symbol
+     `calculate_visibility` shader, the occluded branch is wrapped in
+     `max(0.3, ...)` so icons/labels behind terrain show translucent instead
+     of vanishing -- matches the DOM markers' opacityWhenCovered. Same function also returns
+     0.0 first when the terrain depth texture still holds its clear value
+     (exactly white -- real depths reach white only at the far plane) at the anchor: nothing was drawn there, i.e.
+     the marker sits past the rendered ground at the horizon, so it's culled.
+     And, terrain or not, it returns 0.0 when the anchor is past the far plane
+     (pos.z > pos.w): the flat map's ground is clipped there at the horizon
+     cutoff, and on the globe z encodes "behind the horizon" the same way.
+     Also: zm() (the flat map's ground cutoff, feeding farZ, the sky, getBounds
+     and isPointOnMapSurface) has its `*.85` dropped and its cap raised from Pm
+     (89.25deg) to 89.75deg, so the flat ground runs out ~3x farther before
+     the cut. Matters past zoom ~12, where the globe turns into mercator and
+     the cut otherwise lands a few km away when zoomed in and tilted.
+     And in the mercator farZ calc, `f=u>d?2*u*(.5+n.y/(l*2)):d` is now
+     `f=u>d?u:d`: u (the horizon-cut angle) is already measured from the padded
+     center, so re-applying the center offset shrank it -- with the elevation
+     card's bottom padding, to about half, clipping the ground mid-screen past
+     zoom 12. -->
+<script type="module">import * as maplibregl from "./js/vendor/maplibre-gl.mjs"; window.maplibregl = maplibregl;</script>
 <script defer src="js/vendor/chart.umd.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>

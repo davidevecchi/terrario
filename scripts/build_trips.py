@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert one or more GPX files into data/.generated/trips.json for the viewer.
+"""Convert one or more GPX files into data/.generated/trips.json.gz for the viewer.
 
 Each GPX file becomes one "trip" (parent node); each <trk> inside it becomes
 one "day"/track (child node). This lets the viewer show a tree: trips, each
@@ -14,6 +14,7 @@ to the project root, i.e. ../data relative to scripts/).
 import re
 import sys
 import math
+import gzip
 import json
 import time
 import shutil
@@ -1078,10 +1079,10 @@ def main():
 
     ele_stats = global_ele_stats(trips)
 
-    out_path = project_dir / "data" / ".generated" / "trips.json"
+    out_path = project_dir / "data" / ".generated" / "trips.json.gz"  # gunzipped in the browser (see loadTrips in app.js)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = out_path.with_suffix(".json.tmp")
-    with open(tmp_path, "w", encoding="utf-8") as f:
+    tmp_path = out_path.with_name(out_path.name + ".tmp")
+    with gzip.open(tmp_path, "wt", encoding="utf-8", compresslevel=9) as f:
         json.dump({"trips": trips, "base_camps": base_camps, "ele_stats": ele_stats}, f, ensure_ascii=False, separators=(",", ":"))
     tmp_path.replace(out_path)  # atomic: out_path is never left truncated/partial
 
