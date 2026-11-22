@@ -155,14 +155,89 @@ function demCandidates(z, x, y) {
     return out;
 }
 
+// ---- Pixel I/O without trusting the canvas ----
+//
+// Anti-fingerprinting (Firefox strict tracking protection /
+// resistFingerprinting, Brave) adds random noise to canvas readback and to
+// canvas-encoded images. Invisible on a photo, fatal for terrain-RGB, where
+// one unit of green is 25.6 m (Mapbox) or 1 m (Terrarium) and one of red far
+// more -- elevation and 3D turn into speckle. So pixels are read through
+// WebCodecs' VideoFrame when the canvas is distorted (MapLibre's own
+// readImageNow does the same, with the same 5x5 probe), and tiles are
+// encoded to PNG here rather than via canvas.convertToBlob().
+let canvasDistorted;
+function isCanvasDistorted() {
+    if (canvasDistorted === undefined) {
+        const ctx = new OffscreenCanvas(5, 5).getContext("2d", {willReadFrequently: true});
+        for (let i = 0; i < 25; i++) {
+            const v = i * 4;
+            ctx.fillStyle = `rgb(${v},${v + 1},${v + 2})`;
+            ctx.fillRect(i % 5, Math.floor(i / 5), 1, 1);
+        }
+        canvasDistorted = ctx.getImageData(0, 0, 5, 5).data.some((v, i) => i % 4 !== 3 && v !== i);
+    }
+    return canvasDistorted;
+}
+
+// RGBA bytes of a decoded image.
+async function readPixels(img) {
+    const {width: w, height: h} = img;
+    if (isCanvasDistorted() && typeof VideoFrame !== "undefined") {
+        const frame = new VideoFrame(img, {timestamp: 0});
+        try {
+            const format = frame.format || "";
+            if (format.startsWith("RGB") || format.startsWith("BGR")) {
+                const d = new Uint8ClampedArray(w * h * 4);
+                await frame.copyTo(d, {rect: {x: 0, y: 0, width: w, height: h}, layout: [{offset: 0, stride: w * 4}]});
+                if (format.startsWith("BGR")) for (let i = 0; i < d.length; i += 4) [d[i], d[i + 2]] = [d[i + 2], d[i]];
+                return d;
+            }
+        } finally {
+            frame.close();
+        }
+    }
+    const ctx = new OffscreenCanvas(w, h).getContext("2d", {willReadFrequently: true});
+    ctx.drawImage(img, 0, 0);
+    return ctx.getImageData(0, 0, w, h).data;
+}
+
+const CRC_TABLE = Array.from({length: 256}, (_, n) => {
+    for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+    return n >>> 0;
+});
+
+function pngChunk(type, data) {
+    const out = new Uint8Array(12 + data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, data.length);
+    out.set([...type].map(ch => ch.charCodeAt(0)), 4);
+    out.set(data, 8);
+    let crc = ~0;
+    for (let i = 4; i < 8 + data.length; i++) crc = CRC_TABLE[(crc ^ out[i]) & 255] ^ (crc >>> 8);
+    view.setUint32(8 + data.length, ~crc >>> 0);
+    return out;
+}
+
+// Minimal RGBA PNG: unfiltered rows, zlib via the native CompressionStream.
+async function encodePng(rgba, w, h) {
+    const raw = new Uint8Array(h * (w * 4 + 1));
+    for (let y = 0; y < h; y++) raw.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1);
+    const idat = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+    const ihdr = new Uint8Array(13);
+    new DataView(ihdr.buffer).setUint32(0, w);
+    new DataView(ihdr.buffer).setUint32(4, h);
+    ihdr.set([8, 6, 0, 0, 0], 8); // 8-bit RGBA, no interlace
+    const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    return new Blob([signature, pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", new Uint8Array())]).arrayBuffer();
+}
+
 async function fetchHeights(url, encoding, signal) {
     const res = await fetch(url, {signal});
     if (!res.ok) throw Object.assign(new Error(`DEM ${res.status}`), {status: res.status});
     const img = await createImageBitmap(await res.blob(), {premultiplyAlpha: "none", colorSpaceConversion: "none"});
     const n = img.width;
-    const ctx = new OffscreenCanvas(n, n).getContext("2d", {willReadFrequently: true});
-    ctx.drawImage(img, 0, 0);
-    const d = ctx.getImageData(0, 0, n, n).data;
+    const d = await readPixels(img);
+    img.close();
     const h = new Float32Array(n * n);
     for (let i = 0; i < h.length; i++) {
         const [r, g, b] = [d[4 * i], d[4 * i + 1], d[4 * i + 2]];
@@ -218,14 +293,12 @@ const parseTileUrl = (url) => url.replace(/^\w+:\/\//, "").split("/").map(Number
 
 async function demTile({url}, abortController) {
     const h = await demHeights(...parseTileUrl(url), abortController.signal);
-    const ctx = new OffscreenCanvas(DEM_DIM, DEM_DIM).getContext("2d");
-    const img = ctx.createImageData(DEM_DIM, DEM_DIM);
+    const rgba = new Uint8Array(DEM_DIM * DEM_DIM * 4);
     for (let i = 0; i < h.length; i++) {
         const v = Math.max(0, Math.round((h[i] + 10000) * 10));
-        img.data.set([v >> 16 & 255, v >> 8 & 255, v & 255, 255], 4 * i);
+        rgba.set([v >> 16 & 255, v >> 8 & 255, v & 255, 255], 4 * i);
     }
-    ctx.putImageData(img, 0, 0);
-    return {data: await (await ctx.canvas.convertToBlob()).arrayBuffer()};
+    return {data: await encodePng(rgba, DEM_DIM, DEM_DIM)};
 }
 
 // Slope-angle classes, avalanche-map style; below the lowest is transparent.
@@ -242,18 +315,16 @@ async function slopeTile({url}, abortController) {
     const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / 2 ** z)));
     const cell8 = 8 * 40075016.686 * Math.cos(lat) / (n * 2 ** z);
     const at = (c, r) => h[Math.min(n - 1, Math.max(0, r)) * n + Math.min(n - 1, Math.max(0, c))];
-    const ctx = new OffscreenCanvas(n, n).getContext("2d");
-    const img = ctx.createImageData(n, n);
+    const rgba = new Uint8Array(n * n * 4);
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
         const fx = c === 0 || c === n - 1 ? 2 : 1, fy = r === 0 || r === n - 1 ? 2 : 1;
         const dx = fx * (at(c + 1, r - 1) + 2 * at(c + 1, r) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c - 1, r) - at(c - 1, r + 1)) / cell8;
         const dy = fy * (at(c - 1, r + 1) + 2 * at(c, r + 1) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c, r - 1) - at(c + 1, r - 1)) / cell8;
         const deg = Math.atan(Math.hypot(dx, dy)) * 180 / Math.PI;
         const rgb = SLOPE_CLASSES.find(([min]) => deg >= min)?.[1];
-        if (rgb) img.data.set([...rgb, 255], 4 * (r * n + c));
+        if (rgb) rgba.set([...rgb, 255], 4 * (r * n + c));
     }
-    ctx.putImageData(img, 0, 0);
-    return {data: await (await ctx.canvas.convertToBlob()).arrayBuffer()};
+    return {data: await encodePng(rgba, n, n)};
 }
 
 // Registered lazily: window.maplibregl isn't guaranteed at module eval.
