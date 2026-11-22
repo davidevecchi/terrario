@@ -10,7 +10,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Backend:** FastAPI + Uvicorn (async Python)
 - **Frontend:** Vanilla JS + Leaflet + noUiSlider (browser-based map)
 - **Geospatial:** Shapely (geometry), rasterio (DEM processing), Overpass API (OSM data)
-- **Elevation:** GLO-30 / TINItaly DEMs (cached locally) + Open-Meteo fallback
+- **Map engine:** OSM extracts and DEM come from the monorepo's shared `mapengine` package (`../../engine/py`), cache in `MAPENGINE_CACHE_DIR` (default `~/.cache/mapengine`)
+- **Elevation:** PAT LiDAR 0.5 m / 1 m (cached) → Mapterhorn tiles → Open-Meteo fallback
 
 ## Architecture & Key Data Flows
 
@@ -34,15 +35,14 @@ GET /spots (bbox + filters)
 ### 2. Core Modules
 
 **`overpass.py`**
-- `fetch_osm()`: local Geofabrik extract when the bbox is inside it (`osm_local.py`), else Overpass cached as 0.025° tiles on disk (30 days)
+- `fetch_osm()`: `mapengine.osm.fetch_bbox` -- local Geofabrik extract when every region the bbox touches is downloaded (picked automatically), else Overpass cached as 0.025° tiles on disk (30 days); merged result 5 min in memory
 - Parses response into anchors (nodes with `anchor: true` flag) and generic elements
 - Anchors: extracted from OSM features (trees, poles, etc.) tagged in `feature_map.json`
 
 **`osm_local.py`**
-- Geofabrik extract (default `europe/italy/nord-est`, override `SPOTLINES_OSM_REGION`) filtered once to `feature_map` keys
-- Per request: `osmium extract -s smart` from lazily cut 0.5° cells → OPL → Overpass-shaped JSON
-- Long aerialway/power spans added by geometry (osmium selects ways by nodes, Overpass by geometry)
-- Each osmium call peaks ~3.5 GB RAM; cell cuts are serialized
+- Setup CLI: `python -m backend.osm_local [--refresh] [region-id | lat,lon]` (default `nord-est`) downloads the region, filters it to `feature_map` keys and indexes long spans
+- The extraction itself lives in `mapengine.osm` (`osmium extract -s smart` from lazily cut 0.5° cells → OPL → Overpass-shaped JSON; each osmium call peaks ~3.5 GB RAM, serialized)
+- `add_long_spans()`: long aerialway/power spans added by geometry (osmium selects ways by nodes, Overpass by geometry), one index per region
 
 **`geometry.py`**
 - `build_all_indices()`: Single-pass classification of all OSM elements → `OsmRecord` dataclass
@@ -66,13 +66,13 @@ GET /spots (bbox + filters)
 - `check_landuse_blocker()`: Pixel-by-pixel corridor check (uses perpendicular distance to handle pixel grid)
 - **Allowed landuse types:** arable, forest, park, meadow, scrub, water, bare, wetland, coastal_wetland
 
-**`dem.py` & `elevation.py`**
-- `dem.py`: Manages DEM tile cache (1°×1° GeoTIFFs at 10–30 m resolution)
-  - Downloads from USGS/Copernicus on demand; stores in `SPOTLINES_CACHE_DIR`
-  - Handles Mercator projection conversion
-- `elevation.py`: Samples 10 interpolated points per pair
-  - Tries local DEM first; falls back to Open-Meteo API
-  - Calculates `slope_deg` and `slope_pct` from elevation difference
+**`elevation.py`** (+ `mapengine.dem`)
+- Samples 10 interpolated points per pair with `mapengine.dem.sample_points`: cached PAT LiDAR (0.5 m sheets, then 1 m cells), else Mapterhorn tiles (Trentino 5 m, TINITALY 10 m, AT 1 m, 30 m global), else Open-Meteo
+- `/spots` prefetches the bbox's PAT files first (`mapengine.dem.prefetch_bbox`, capped at 40 sheets / 150 cells per request -- the sheet server gives ~1 min per 8 MB sheet)
+- Calculates `slope_deg` and `slope_pct` from elevation difference
+- `/dem/{z}/{x}/{y}.webp`: terrain-RGB tiles baked on demand from the cached PAT files (z ≥ 14, 404 elsewhere)
+
+**`dem.py`** (legacy, removed with the frontend port): per-bbox slope/elevation/hillshade/contour images from 1°×1° GeoTIFFs in `SPOTLINES_CACHE_DIR`
 
 **`feature_map.py`**
 - Loads `feature_map.json` (auto-generated from OSM checklist)
@@ -94,9 +94,9 @@ GET /spots (bbox + filters)
 pip install -r requirements.txt
 
 # Local OSM (needs `osmium-tool`; ~630 MB download, ~15 s filter). Rerun with --refresh to update.
-python -m backend.osm_local
+python -m backend.osm_local            # or: python -m backend.osm_local 46.07,11.12
 
-# Optional: DEM cache (set environment variable)
+# Legacy terrain-image cache (until the frontend port), optional:
 export SPOTLINES_CACHE_DIR=/path/to/cache  # default: /media/twister/WD/.cache/spotfinder
 
 # Run server
@@ -164,9 +164,9 @@ Precedence (stop at first match):
 - Progress streamed as `text/event-stream` JSON events
 
 ### Caching
-- **OSM:** local extract (refresh manually) or Overpass tiles on disk, 30 days; merged result 5 min in memory
+- **OSM:** local extract (refresh manually) or Overpass tiles on disk, 30 days; merged result 5 min in memory (all under `MAPENGINE_CACHE_DIR/osm/`)
 - **Landuse raster:** 5 min per bbox
-- **DEM tiles:** Indefinite (local disk)
+- **DEM:** PAT files and Mapterhorn tiles indefinitely under `MAPENGINE_CACHE_DIR/dem/`; baked `/dem` tiles 512 in memory
 - All caches are thread-safe (use locks)
 
 ### Geometry Buffers & Tolerances

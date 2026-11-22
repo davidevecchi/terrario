@@ -17,7 +17,7 @@ It combines OpenStreetMap data, digital elevation models (DEM), and raster landu
 - **Backend:** FastAPI + Uvicorn (async Python)
 - **Frontend:** Vanilla JS + Leaflet + noUiSlider
 - **Geospatial:** Shapely ≥ 2.0, rasterio, Overpass API
-- **Elevation:** GLO-30 / TINItaly DEMs (local cache) with Open-Meteo fallback
+- **Elevation:** PAT LiDAR 0.5 m / 1 m (cached) → Mapterhorn tiles → Open-Meteo fallback, via the shared `mapengine` package
 
 ## Setup
 
@@ -25,10 +25,13 @@ It combines OpenStreetMap data, digital elevation models (DEM), and raster landu
 pip install -r requirements.txt
 ```
 
-Optionally set a cache directory for DEM tiles (defaults to `/media/twister/WD/.cache/spotfinder`):
+OSM extracts and elevation data come from the monorepo's shared map engine
+(`../../engine/py`, installed by the line above); its cache lives in
+`~/.cache/mapengine` unless `MAPENGINE_CACHE_DIR` says otherwise. Download the
+local OSM region once (needs `osmium-tool`; areas outside it use Overpass):
 
 ```bash
-export SPOTLINES_CACHE_DIR=/path/to/cache
+python -m backend.osm_local
 ```
 
 ## Running

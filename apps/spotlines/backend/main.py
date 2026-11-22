@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Annotated
 
@@ -19,11 +19,13 @@ from .analysis import (
 )
 from .landuse import get_or_fetch_raster, check_landuse_blocker, _TYPES as _LANDUSE_TYPES
 from .feature_map import OVERPASS_DATA as _OVERPASS_FEATURES
+from mapengine.dem import bake_tile, prefetch_bbox as prefetch_dem
+# ponytail: the old per-bbox terrain images stay until the frontend moves to the
+# engine's browser-side terrain (phase 4 of the map-engine migration).
 from .dem import (
     get_slope_image, get_slope_stats, get_contour_svg,
     get_elevation_image, get_elevation_stats,
     get_hillshade_image, get_terrain_image,
-    prefetch_bbox as prefetch_dem,
 )
 from .elevation import fetch_elevations
 from .geometry import build_all_indices, get_corridor_features
@@ -128,6 +130,25 @@ async def terrain_image(
 @app.get("/hillshade/image")
 async def hillshade_image(bbox: Bbox):
     return await _dem_image(get_hillshade_image, bbox)
+
+
+@lru_cache(maxsize=512)
+def _dem_tile(z: int, x: int, y: int) -> bytes | None:
+    return bake_tile(z, x, y)
+
+
+@app.get("/dem/{z}/{x}/{y}.webp")
+async def dem_tile(z: int, x: int, y: int):
+    """High-res terrain-RGB tile from the PAT LiDAR files already cached (each
+    search prefetches its bbox); 404 elsewhere, so the map falls through to its
+    next DEM source. z >= 14 only: lower zooms would read too many files."""
+    if z < 14:
+        raise HTTPException(404)
+    loop = asyncio.get_running_loop()
+    tile = await loop.run_in_executor(None, _dem_tile, z, x, y)
+    if tile is None:
+        raise HTTPException(404)
+    return Response(content=tile, media_type="image/webp", headers={"Cache-Control": "public, max-age=3600"})
 
 
 # ---------------------------------------------------------------------------

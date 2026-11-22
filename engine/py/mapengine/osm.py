@@ -168,7 +168,8 @@ def region_path(region_id, download_missing=True, on_progress=None):
     return download(region_catalog()[region_id]["pbf_url"], path, on_progress)
 
 
-def _keyhash(keys):
+def keyhash(keys):
+    """Short id of a tag-key set: names the filtered extracts and Overpass tile dirs."""
     return hashlib.sha1(",".join(sorted(keys)).encode()).hexdigest()[:8]
 
 
@@ -183,7 +184,7 @@ def filtered_path(region_id, keys, download_missing=True, on_progress=None):
     src = region_path(region_id, download_missing, on_progress)
     if src is None:
         return None
-    path = GEOFABRIK_DIR / f"{region_id}-{_keyhash(keys)}.osm.pbf"
+    path = GEOFABRIK_DIR / f"{region_id}-{keyhash(keys)}.osm.pbf"
     with _OSMIUM_LOCK:
         if not path.exists() or path.stat().st_mtime < src.stat().st_mtime:
             tmp = path.with_name(path.name + ".tmp.osm.pbf")
@@ -318,7 +319,7 @@ def _overpass_query(keys, south, west, north, east):
 
 
 def _overpass_tile(keys, tile):
-    path = OVERPASS_DIR / _keyhash(keys) / f"{tile[0]}_{tile[1]}.json.gz"
+    path = OVERPASS_DIR / keyhash(keys) / f"{tile[0]}_{tile[1]}.json.gz"
     if path.exists() and time.time() - path.stat().st_mtime < TILE_TTL:
         return json.loads(gzip.decompress(path.read_bytes()))["elements"]
     s, w = round(tile[0] * TILE_DEG, 6), round(tile[1] * TILE_DEG, 6)
@@ -363,15 +364,17 @@ def overpass_bbox(south, west, north, east, keys):
 # ---- entry point for bbox queries ----
 
 def fetch_bbox(south, west, north, east, keys, download_missing=False):
-    """{"elements", "bbox"} for a bbox: local extracts when every region it touches
-    is available (or download_missing), else Overpass."""
+    """{"elements", "bbox", "regions"} for a bbox: local extracts when every region
+    it touches is available (or download_missing) -- "regions" lists them -- else
+    Overpass ("regions" empty)."""
     regions = regions_for_bbox(south, west, north, east)
     if regions and all(region_path(r, download_missing) for r in regions):
         parts = [extract(r, keys, (south, west, north, east)) for r in regions]
         elements = parts[0] if len(parts) == 1 else merge_elements(parts)
     else:
+        regions = []
         elements = overpass_bbox(south, west, north, east, keys)
-    return {"elements": elements, "bbox": (south, west, north, east)}
+    return {"elements": elements, "bbox": (south, west, north, east), "regions": regions}
 
 
 if __name__ == "__main__":

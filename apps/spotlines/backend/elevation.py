@@ -1,4 +1,4 @@
-"""Elevation sampling: local DEM cache with Open-Meteo API fallback."""
+"""Elevation sampling: the engine's DEM sources (mapengine.dem) with Open-Meteo API fallback."""
 from __future__ import annotations
 
 import math
@@ -8,7 +8,7 @@ from typing import Optional
 import requests
 
 from .analysis import Pair
-from .dem import dem_cache_available, get_elevation_at_points
+from mapengine.dem import sample_points
 
 _SAMPLES = 10
 
@@ -20,8 +20,8 @@ _OM_SLEEP = 0.15
 def fetch_elevations(pairs: list[Pair]) -> None:
     """Sample terrain elevations and mutate pairs in-place.
 
-    Tries local DEM tiles first; falls back to Open-Meteo API when the DEM
-    cache is unavailable (drive not mounted) or returns all-None results.
+    Uses the engine's DEM (cached PAT LiDAR, else Mapterhorn tiles); falls back
+    to the Open-Meteo API for any point nothing answered.
     """
     if not pairs:
         return
@@ -45,8 +45,7 @@ def fetch_elevations(pairs: list[Pair]) -> None:
 
     elevs = _fetch_dem(lats, lons)
 
-    # Supplement with Open-Meteo for any point the DEM couldn't cover
-    # (absent drive, missing tile, or partial tile-boundary coverage).
+    # Supplement with Open-Meteo for any point the DEM couldn't cover.
     missing = [i for i, e in enumerate(elevs) if e is None]
     if missing:
         om = _fetch_open_meteo([lats[i] for i in missing], [lons[i] for i in missing])
@@ -58,9 +57,7 @@ def fetch_elevations(pairs: list[Pair]) -> None:
 
 
 def _fetch_dem(lats: list[float], lons: list[float]) -> list[Optional[float]]:
-    if not dem_cache_available():
-        return [None] * len(lats)
-    return get_elevation_at_points(lats, lons)
+    return sample_points(lats, lons)
 
 
 def _fetch_open_meteo(lats: list[float], lons: list[float]) -> list[Optional[float]]:

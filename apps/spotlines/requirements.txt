@@ -1,3 +1,4 @@
+-e ../../engine/py  # mapengine: OSM extracts + DEM (install from apps/spotlines)
 fastapi
 uvicorn[standard]
 requests

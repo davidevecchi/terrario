@@ -6,7 +6,7 @@ coverage outlines). Spotlines bakes single tiles on demand (bake_tile) and
 samples heights for its line-of-sight analysis (sample_points).
 
 Sources are tried best first (SOURCES), then the Copernicus GLO-30 base fills
-whatever is left. Source files are downloaded once into CACHE_ROOT/dem/<source>/
+whatever is left of a tile; point samples fall back to Mapterhorn's tiles. Source files are downloaded once into CACHE_ROOT/dem/<source>/
 (Copernicus COGs are read in place over HTTP, only the blocks needed).
 """
 import json
@@ -15,6 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from io import BytesIO
 
 import numpy as np
@@ -58,7 +59,7 @@ def tiles_covering(geom, z):
 
 # ---- sources ----
 
-def copernicus_paths(bbox):
+def copernicus_paths(bbox, download=True):
     """Copernicus GLO-30 (DSM, 1x1 degree COGs on AWS Open Data)."""
     w, s, e, n = bbox
     for lat in range(math.floor(s), math.floor(n) + 1):
@@ -111,13 +112,13 @@ def utm32_keys(bbox, size, extent):
 PAT05_URL = "https://siatservices.provincia.tn.it/stemdata/2014_lidar_dtm_asc/5h{e:04d}{n:05d}_DTM.asc"
 
 
-def pat05_sheet(key):
+def pat05_sheet(key, download=True):
     tx, ty = key
     dest = CACHE_DIR / "pat05" / f"{tx}_{ty}.tif"
     missing = dest.with_suffix(".missing")
     if dest.exists():
         return dest
-    if missing.exists():
+    if missing.exists() or not download:
         return None
     url = PAT05_URL.format(e=tx * 5, n=ty * 5)  # sheet name = SW corner in hectometres
     try:
@@ -149,17 +150,20 @@ def pat05_sheet(key):
     return dest
 
 
-def pat05_paths(bbox):
+def pat05_paths(bbox, download=True):
     for key in utm32_keys(bbox, 500, PAT_EXTENT):
-        path = pat05_sheet(key)
+        path = pat05_sheet(key, download)
         if path:
             yield str(path)
 
 
-def pat05_prefetch(bboxes):
+def pat05_prefetch(bboxes, max_new=None):
     keys = sorted({k for bbox in bboxes for k in utm32_keys(bbox, 500, PAT_EXTENT)})
     todo = [k for k in keys if not (CACHE_DIR / "pat05" / f"{k[0]}_{k[1]}.tif").exists()
             and not (CACHE_DIR / "pat05" / f"{k[0]}_{k[1]}.missing").exists()]
+    if max_new is not None and len(todo) > max_new:
+        print(f"  PAT 0.5 m: {len(todo)} sheet(s) missing, over the {max_new} limit -- not downloading")
+        return
     print(f"  PAT 0.5 m: {len(keys)} sheet(s) of 500 m, {len(todo)} to download (~8 MB each)")
     with ThreadPoolExecutor(8) as pool:
         for i, _ in enumerate(pool.map(pat05_sheet, todo), 1):
@@ -173,42 +177,53 @@ PAT_URL = "https://geoservices.provincia.tn.it/agol/rest/services/raster/DTM/Ima
 PAT_EXTENT = (611989.0, 5057990.0, 732009.0, 5158010.0)
 
 
-def pat_cell(key):
+def pat_cell(key, download=True):
     tx, ty = key
     x0, y0 = tx * 1000, ty * 1000
-    return http_get(PAT_URL, CACHE_DIR / "pat" / f"{tx}_{ty}.tif", {
+    dest = CACHE_DIR / "pat" / f"{tx}_{ty}.tif"
+    if not download:
+        return dest if dest.exists() else None
+    return http_get(PAT_URL, dest, {
         "bbox": f"{x0},{y0},{x0 + 1000},{y0 + 1000}", "bboxSR": 25832, "imageSR": 25832,
         "size": "1000,1000", "format": "tiff", "pixelType": "S16", "compression": "LZ77",
         "interpolation": "RSP_NearestNeighbor", "noData": -9999, "f": "image",
     })
 
 
-def pat_paths(bbox):
+def pat_paths(bbox, download=True):
     for key in utm32_keys(bbox, 1000, PAT_EXTENT):
-        path = pat_cell(key)
+        path = pat_cell(key, download)
         if path:
             yield str(path)
 
 
-def pat_prefetch(bboxes):
+def pat_prefetch(bboxes, max_new=None):
     """~10 s per cell server-side, so fetch the whole corridor 8 at a time."""
     keys = sorted({k for bbox in bboxes for k in utm32_keys(bbox, 1000, PAT_EXTENT)})
-    print(f"  PAT: {len(keys)} cell(s) of 1 km")
+    keys = [k for k in keys if not (CACHE_DIR / "pat" / f"{k[0]}_{k[1]}.tif").exists()]
+    if max_new is not None and len(keys) > max_new:
+        print(f"  PAT 1 m: {len(keys)} cell(s) missing, over the {max_new} limit -- not downloading")
+        return
+    print(f"  PAT 1 m: {len(keys)} cell(s) of 1 km to download")
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(pat_cell, keys))
 
 
 # Best first. Each: name, resolution (label), attribution (HTML, shown in the
 # map's attribution), color (coverage outline), bbox (WGS84 w,s,e,n quick
-# filter), paths(bbox) -> GDAL-openable paths of the files touching bbox,
-# and optionally prefetch(bboxes) to download a whole corridor in parallel.
+# filter), paths(bbox, download) -> GDAL-openable paths of the files touching
+# bbox (download=False: only what's already cached), and optionally
+# prefetch(bboxes, max_new) to download a whole area in parallel, and
+# interactive_max: how many new files prefetch_bbox may download for one
+# request (the PAT sheet server gives ~140 KB/s per connection, ~1 min per
+# 8 MB sheet).
 SOURCES = [
     {"name": "Trentino LiDAR (PAT)", "resolution": "0.5 m", "color": "#e53935",
      "attribution": "DTM &copy; Provincia autonoma di Trento (CC BY 4.0)",
-     "bbox": (10.4, 45.6, 12.0, 46.6), "paths": pat05_paths, "prefetch": pat05_prefetch},
+     "bbox": (10.4, 45.6, 12.0, 46.6), "paths": pat05_paths, "prefetch": pat05_prefetch, "interactive_max": 40},
     {"name": "Trentino LiDAR (PAT, 1 m integer)", "resolution": "1 m", "color": "#fb8c00",
      "attribution": "DTM &copy; Provincia autonoma di Trento (CC BY 4.0)",
-     "bbox": (10.4, 45.6, 12.0, 46.6), "paths": pat_paths, "prefetch": pat_prefetch},
+     "bbox": (10.4, 45.6, 12.0, 46.6), "paths": pat_paths, "prefetch": pat_prefetch, "interactive_max": 150},
 ]
 
 
@@ -256,7 +271,7 @@ def warp_fill(dst, paths, bounds):
     return filled
 
 
-def render(z, x, y, sources):
+def render(z, x, y, sources, download=True):
     """Heights for one tile and the names of the high-res sources in it (None if none)."""
     bounds = tile_bounds(z, x, y)
     bbox = transform_bounds("EPSG:3857", "EPSG:4326", *bounds)
@@ -266,7 +281,7 @@ def render(z, x, y, sources):
         w, s, e, n = src["bbox"]
         if bbox[2] < w or bbox[0] > e or bbox[3] < s or bbox[1] > n:
             continue
-        if warp_fill(h, list(src["paths"](bbox)), bounds):
+        if warp_fill(h, list(src["paths"](bbox, download)), bounds):
             used.append(src["name"])
         if not np.isnan(h).any():
             break
@@ -374,30 +389,87 @@ def bake_area(area, out_dir, maxzoom=17, sources=SOURCES, minzoom=MINZOOM):
     return index
 
 
-def bake_tile(z, x, y, sources=SOURCES):
-    """One terrain-RGB WebP tile straight from the sources (any zoom: finer
-    data is area-averaged), or None where no high-res source has data."""
-    h, _ = render(z, x, y, sources)
+def bake_tile(z, x, y, sources=SOURCES, download=False):
+    """One terrain-RGB WebP tile straight from the sources (any zoom: finer data
+    is area-averaged), or None where no high-res source has data. By default
+    only from files already cached -- see prefetch_bbox."""
+    h, _ = render(z, x, y, sources, download)
     return None if h is None else encode_bytes(h)
 
 
-def sample_points(lats, lons, sources=SOURCES):
-    """Heights (m) at WGS84 points from the best source covering each, else the
-    Copernicus base; None where nothing answers. Nearest cell, no interpolation
-    (sources are 0.5-30 m, far finer than what callers sample at)."""
+def prefetch_bbox(south, west, north, east, sources=SOURCES):
+    """Download what each source has for a WGS84 bbox, unless that's more new
+    files than the source's interactive_max (then the cached ones and the
+    fallbacks have to do)."""
+    bbox = (west, south, east, north)
+    for src in sources:
+        w, s, e, n = src["bbox"]
+        if "prefetch" in src and not (east < w or west > e or north < s or south > n):
+            src["prefetch"]([bbox], src.get("interactive_max"))
+
+
+# Mapterhorn: open terrain tiles (terrarium WebP, 512 px), a composite of the
+# national LiDAR DTMs (AT/SI/SK 1 m up to z16, Alto Adige 2.5 m, Trentino 5 m,
+# TINITALY 10 m) over Copernicus 30 m (z12, global). Tiles 404 above each
+# area's own max zoom, so sampling walks down from z16. Cached on disk, 404s
+# remembered with a .missing marker.
+MAPTERHORN_URL = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"
+MAPTERHORN_ZOOMS = range(16, 11, -1)
+
+
+@lru_cache(maxsize=64)
+def _mapterhorn_tile(z, x, y):
+    path = CACHE_DIR / "mapterhorn" / str(z) / str(x) / f"{y}.webp"
+    missing = path.with_suffix(".missing")
+    if missing.exists():
+        return None
+    if not path.exists():
+        url = MAPTERHORN_URL.format(z=z, x=x, y=y)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=60) as r:
+                data = r.read()
+        except urllib.error.HTTPError as err:
+            if err.code == 404:
+                missing.parent.mkdir(parents=True, exist_ok=True)
+                missing.touch()
+            return None
+        except (urllib.error.URLError, TimeoutError):
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.with_suffix(".part").write_bytes(data)
+        path.with_suffix(".part").rename(path)
+    rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
+    return rgb[..., 0] * 256 + rgb[..., 1] + rgb[..., 2] / 256 - 32768
+
+
+def _sample_mapterhorn(lat, lon):
+    for z in MAPTERHORN_ZOOMS:
+        n = 2 ** z
+        fx = (lon + 180) / 360 * n
+        fy = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
+        h = _mapterhorn_tile(z, int(fx), int(fy))
+        if h is not None:
+            size = h.shape[0]
+            return float(h[min(size - 1, int(fy % 1 * size)), min(size - 1, int(fx % 1 * size))])
+    return None
+
+
+def sample_points(lats, lons, sources=SOURCES, download=False):
+    """Heights (m) at WGS84 points: the best source covering each (by default only
+    from files already cached -- see prefetch_bbox), else Mapterhorn's tiles;
+    None where nothing answers. Nearest cell, no interpolation (sources are
+    0.5-30 m, finer than what callers sample at)."""
     out = [None] * len(lats)
-    for src in [*sources, BASE]:
+    for src in sources:
         todo = [i for i, v in enumerate(out) if v is None]
         if not todo:
             break
         by_path = {}
+        w, s, e, n = src["bbox"]
         for i in todo:
-            if "bbox" in src:
-                w, s, e, n = src["bbox"]
-                if not (w <= lons[i] <= e and s <= lats[i] <= n):
-                    continue
-            for path in src["paths"]((lons[i], lats[i], lons[i], lats[i])):
-                by_path.setdefault(path, []).append(i)
+            if w <= lons[i] <= e and s <= lats[i] <= n:
+                for path in src["paths"]((lons[i], lats[i], lons[i], lats[i]), download):
+                    by_path.setdefault(path, []).append(i)
         for path, idxs in by_path.items():
             ds = open_ds(path)
             if ds is None:
@@ -409,4 +481,7 @@ def sample_points(lats, lons, sources=SOURCES):
             for (i, _, _), (v,) in zip(inside, ds.sample([(x, y) for _, x, y in inside])):
                 if v != ds.nodata and -1000 < v < 9000:
                     out[i] = float(v)
+    for i, v in enumerate(out):
+        if v is None:
+            out[i] = _sample_mapterhorn(lats[i], lons[i])
     return out
