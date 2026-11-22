@@ -11,7 +11,7 @@ track, warps the best open LiDAR DTM covering it (SOURCES, best first) into a
 256px Mapbox terrain-RGB lossless WebP. Gaps inside a tile (a region border,
 LiDAR holes) are filled from the Copernicus GLO-30 base. Tiles without a
 single high-res pixel are skipped: the viewer falls back to its other DEM
-sources there (see js/map-layers-data.js's demCandidates).
+sources there (see engine/js/dem.js's demCandidates).
 
 Writes data/.generated/dem/index.json next to the tiles: the tile list, the
 sources used (name/resolution/attribution/color) and their coverage outlines

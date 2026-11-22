@@ -28,53 +28,6 @@
   flex-shrink: 0;
 }
 
-/* Map layer toggles ("Visualizzazione"), relocated into the layers panel
-   (see js/map-layers.js's buildLayerSwitcher) -- round stamp-like buttons
-   that echo .card's offset shadow: off sits flat and desaturated, on pops
-   up with its own little drop shadow, like a badge that's been pressed
-   into place. */
-.topbar-toggles {
-  display: flex;
-  gap: 8px;
-  flex-shrink: 0;
-  padding-left: 4px;
-}
-.topbar-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0.4;
-  filter: grayscale(1);
-  box-shadow: none;
-  transition: opacity .15s, filter .15s, background .15s, border-color .15s, box-shadow .12s;
-}
-.topbar-toggle:hover {
-  opacity: 0.75;
-  box-shadow: 1px 1px 0 var(--shadow-color);
-}
-.topbar-toggle.active {
-  opacity: 1;
-  filter: none;
-  background: var(--bg);
-  border-color: var(--accent);
-  box-shadow: 2px 2px 0 var(--shadow-color);
-}
-.topbar-toggle.active:hover {
-  box-shadow: 2.5px 2.5px 0 var(--shadow-color);
-}
-.topbar-toggle:active {
-  box-shadow: none !important;
-}
-.topbar-toggle.hidden { display: none; }
-.topbar-toggle .msym { font-size: 20px; --msym-opsz: 20; }
 /* Doubles as the breadcrumb's root crumb (click -> back to the trip list).
    Its color is the fixed app brand color regardless of navigation state;
    "current level" is instead cued by the shared .crumb-current underline. */

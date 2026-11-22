@@ -13,6 +13,7 @@
 // globe/flat projection like the rest of the map. Only drawn with terrain on.
 
 import { state } from "./state.js";
+import { isTerrainActive } from "../engine/js/map.js";
 
 const LAYER_ID = "tracks-ghost";
 const HALF_WIDTH_PX = 1.5; // TRACK_WEIGHT (3px) / 2
@@ -174,7 +175,7 @@ export function addTrackGhostLayer() {
   map.on("moveend", () => { stale = true; });
   map.on("sourcedata", (e) => { if (e.sourceId && map.getSource(e.sourceId)?.type === "raster-dem") stale = true; });
   map.on("idle", () => {
-    if (!stale || !state.terrainActive || !buffer) return;
+    if (!stale || !isTerrainActive() || !buffer) return;
     stale = false;
     const data = buildVertices(map);
     vertexCount = data.length / 10;
@@ -194,7 +195,7 @@ export function addTrackGhostLayer() {
       buffer = gl.createBuffer();
     },
     render(_gl, args) {
-      if (!state.terrainActive || !state.tracksVisible || !vertexCount) return;
+      if (!isTerrainActive() || !state.tracksVisible || !vertexCount) return;
       const { prog, uniforms: u, attribs } = program(args.shaderData);
       const pd = args.defaultProjectionData;
       gl.useProgram(prog);

@@ -15,9 +15,10 @@ web hosting that can serve plain files (your NAS, a shared host, etc.) works.
 ## Folder overview
 
 ```
-sterrario/
+apps/sterrario/
   index.html            <- open this (or point your web server at this folder)
   css/, js/             <- the app itself, no need to touch
+  engine                <- symlink to the repo's shared map engine (../../engine)
   data/*.gpx             <- drop your GPX file(s) in here
   data/.generated/trips.json.gz   <- the trip data, generated from the GPX file(s)
   data/.generated/photos.json  <- the photo map data, generated from photos/originals/
@@ -40,10 +41,12 @@ sterrario/
   loading the `data/.generated/trips.json.gz` file that way. A tiny web server, like the one
   above, is required — that's also true once it's on your NAS.)
 
-- **On your NAS/server:** copy the whole `sterrario` folder to wherever it
+- **On your NAS/server:** copy the whole `apps/sterrario` folder to wherever it
   serves web files from (e.g. Synology's "web" shared folder if you use Web
   Station, or your usual site folder), then visit its address in a browser.
-  No special software is needed beyond a basic static file server.
+  No special software is needed beyond a basic static file server. `engine`
+  is a symlink, so copy with symlinks followed, e.g.
+  `rsync -aL apps/sterrario/ nas:/volume1/web/sterrario/` (or `cp -rL`).
 
 ## If the GPX files change (or you add a new trip)
 

@@ -3,9 +3,10 @@
 import { state } from "./state.js";
 import { assignTripColors, buildAltitudeBuckets, buildAltitudeLegendBuckets } from "./colors.js";
 import {
-  initMap, initTrackLayers, buildDayLayers, buildStartDotLayers, startDotId, tripTrackDrawOrder,
-  computeBounds, setTracksVisible, setTerrainActive,
+  initTrackLayers, buildDayLayers, buildStartDotLayers, startDotId, tripTrackDrawOrder,
+  computeBounds, setTracksVisible,
 } from "./map-layers.js";
+import { initMap } from "../engine/js/map.js";
 import { buildTripClusterLayer, updateClusterVisibility } from "./clusters.js";
 import { initMapMarkers } from "./map-markers.js";
 import { renderExploreLegend, setExploreLegendMode, TRIP_SORT_DEFAULT_DIR, TRACK_SORT_DEFAULT_DIR, renderPicker, showAllTripsFooter } from "./sidebar.js";
@@ -179,25 +180,7 @@ function wireUi() {
     setPhotosVisible(!state.photosVisible);
     return state.photosVisible;
   });
-  wireHeadbarToggle("toggleGlobe", "globe", "Globo", () => {
-    state.globeActive = !state.globeActive;
-    state.map.setProjection({ type: state.globeActive ? "globe" : "mercator" });
-    return state.globeActive;
-  });
-  wireHeadbarToggle("toggleTerrain", "3d_2", "Rilievo 3D", () => {
-    setTerrainActive(state.map, !state.terrainActive);
-    return state.terrainActive;
-  });
-  // Same "needs an API key" lotus as the MapTiler rows in the layer list.
-  document.getElementById("toggleTerrain").insertAdjacentHTML("beforeend",
-    `<span class="layer-switcher-row-keyicon" title="Richiede una chiave API">${icoHtml("spa")}</span>`);
-  // Keeps this button's active class in sync with state.terrainActive
-  // whenever setTerrainActive() fires "terraintoggle" (js/map-layers.js).
-  state.map.on("terraintoggle", ({active}) => {
-    const btn = document.getElementById("toggleTerrain");
-    btn.classList.toggle("active", active);
-    btn.setAttribute("aria-pressed", String(active));
-  });
+  // Globe and 3D terrain toggles are the engine's own (see initMap's `toggles`).
   document.getElementById("photoLightbox").addEventListener("click", closePhoto);
   document.getElementById("photoLightboxClose").innerHTML = icoHtml("close");
   document.getElementById("photoLightboxClose").addEventListener("click", (e) => { e.stopPropagation(); closePhoto(); });
@@ -454,7 +437,16 @@ async function main() {
   // animation once tracks load later (see initMap's own bounds param).
   const allPoints = [].concat(...trips.map(trip => [].concat(...trip.tracks.map(t => t.points))));
   const bounds = allPoints.length ? computeBounds(allPoints) : null;
-  const map = initMap(bounds);
+  const map = initMap("map", {
+    lang: "it",
+    bounds,
+    defaultBasemap: "Esri Satellite",
+    paddingEl: document.getElementById("elevationPanel"),
+    toggles: document.getElementById("topbarToggles"),
+    storagePrefix: "sterrario.",
+    localDemDir: "data/.generated/dem",
+  });
+  state.map = map;
 
   // Photos are loaded before any markers are built (traded off against a
   // small delay to first paint of the start/POI markers) so
@@ -492,11 +484,6 @@ async function main() {
   // assume has already happened (they read/write those sources directly).
   await initTrackLayers();
   initMapMarkers();
-  // Re-applies the current terrain on/off state now that the track/halo
-  // layers actually exist -- covers the (unlikely but possible) case where
-  // the user toggled terrain before this finished, which setTerrainActive's
-  // own per-layer map.getLayer() guard would have silently skipped.
-  setTerrainActive(state.map, state.terrainActive);
 
   renderExploreLegend();
   wireUi();

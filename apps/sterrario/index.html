@@ -6,7 +6,8 @@
 <meta name="color-scheme" content="light">
 <title>Sterrario</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="js/vendor/maplibre-gl.css">
+<link rel="stylesheet" href="engine/js/vendor/maplibre-gl.css">
+<link rel="stylesheet" href="engine/css/engine.css">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/topbar.css">
@@ -78,17 +79,15 @@
 
     <nav id="breadcrumb" class="breadcrumb map-breadcrumb"></nav>
 
-    <!-- Moved into the layers panel's "Visualizzazione" section by
-         js/map-layers.js's buildLayerSwitcher; kept as plain static markup
-         here (rather than built in JS) so js/app.js's wireHeadbarToggle
-         wiring doesn't need to change at all. -->
+    <!-- Moved into the engine's layer switcher ("Visualizzazione" section,
+         see initMap's `toggles` in js/app.js), which appends its own globe
+         and 3D-relief toggles after these. Wired by js/app.js's
+         wireHeadbarToggle. -->
     <div class="topbar-toggles" id="topbarToggles" hidden>
       <button type="button" class="topbar-toggle active" id="toggleTracks" aria-pressed="true" title="Mostra/nascondi tracce"></button>
       <button type="button" class="topbar-toggle active" id="toggleStarts" aria-pressed="true" title="Mostra/nascondi partenza, arrivo e tappe"></button>
       <button type="button" class="topbar-toggle active" id="togglePois" aria-pressed="true" title="Mostra/nascondi punti di interesse"></button>
       <button type="button" class="topbar-toggle" id="togglePhotos" aria-pressed="false" title="Mostra/nascondi foto"></button>
-      <button type="button" class="topbar-toggle active" id="toggleGlobe" aria-pressed="true" title="Vista a globo"></button>
-      <button type="button" class="topbar-toggle" id="toggleTerrain" aria-pressed="false" title="Rilievo 3D"></button>
     </div>
 
     <div id="poiNavRow" class="hidden">
@@ -224,7 +223,7 @@
      corner, which past ~71deg pitch (50deg FOV + bottom padding) is above the
      horizon, flipping the sign -- negative query padding then made every
      queryRenderedFeatures (track hover/click, markers) return nothing. -->
-<script type="module">import * as maplibregl from "./js/vendor/maplibre-gl.mjs"; window.maplibregl = maplibregl;</script>
+<script type="module">import * as maplibregl from "./engine/js/vendor/maplibre-gl.mjs"; window.maplibregl = maplibregl;</script>
 <script defer src="js/vendor/chart.umd.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>

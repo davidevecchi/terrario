@@ -7,7 +7,8 @@ import {
   findNextSign, trackSidebarDayNumber,
 } from "./geo.js";
 import { fmtSignDistKm } from "./format.js";
-import { tripMarkerTooltipHtml, showPinnedTooltip, hidePinnedTooltip } from "./map-layers.js";
+import { tripMarkerTooltipHtml } from "./map-layers.js";
+import { showPinnedTooltip, hidePinnedTooltip } from "../engine/js/map.js";
 import { setSelectedPoi, showMilestoneDot } from "./map-markers.js";
 
 // Milestone-nav context: which trip/list/position is shown.

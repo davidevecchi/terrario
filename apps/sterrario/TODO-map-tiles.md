@@ -4,7 +4,7 @@ The app migrated from Leaflet to MapLibre GL JS (see git history), so
 vector styles are no longer blocked on vendoring `maplibre-gl` -- both
 OpenFreeMap (`liberty`/`bright`/`positron`) and VersaTiles
 (`colorful`/`eclipse`/`graybeard`/`neutrino`) are now live in
-`js/map-layers-data.js`.
+`engine/js/catalog.js`.
 
 Still missing -- would need an API key or self-hosted infra we don't have:
 
