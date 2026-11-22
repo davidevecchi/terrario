@@ -93,6 +93,9 @@ export const ICO_CODEPOINT = {
   timeline: "\ue922",
   interests: "\ue7c8",
   forest: "\uea99",
+  visibility: "\ue8f4",
+  visibility_off: "\ue8f5",
+  delete: "\ue92e",
   // _: "\u",
 };
 // Icon name from the POI's own `#ico=` tag, or the generic default if absent.

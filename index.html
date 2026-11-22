@@ -218,7 +218,12 @@
      `f=u>d?u:d`: u (the horizon-cut angle) is already measured from the padded
      center, so re-applying the center offset shrank it -- with the elevation
      card's bottom padding, to about half, clipping the ground mid-screen past
-     zoom 12. -->
+     zoom 12.
+     And maxPitchScaleFactor() (mercator transform) returns 100 instead of its
+     raw value whenever that goes <= 0: it projects the screen's top-left
+     corner, which past ~71deg pitch (50deg FOV + bottom padding) is above the
+     horizon, flipping the sign -- negative query padding then made every
+     queryRenderedFeatures (track hover/click, markers) return nothing. -->
 <script type="module">import * as maplibregl from "./js/vendor/maplibre-gl.mjs"; window.maplibregl = maplibregl;</script>
 <script defer src="js/vendor/chart.umd.js"></script>
 <script type="module" src="js/app.js"></script>

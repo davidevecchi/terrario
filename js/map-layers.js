@@ -22,7 +22,12 @@ import {addTrackGhostLayer, setTrackGhostFeatures, setTrackGhostTrackIds} from "
 import {
   ACTIVE_BASEMAPS,
   ACTIVE_OVERLAYS,
+  demCoverage,
+  demSourceList,
+  getCustomDemSources,
   getCustomMaptilerApiKey,
+  resolveDemLink,
+  setCustomDemSources,
   setCustomMaptilerApiKey,
   SWITCHER_BUTTON_ICONS,
   terrainDemSource,
@@ -171,6 +176,26 @@ async function addDescriptorToMap(map, desc, beforeId) {
     // ever active at a time (see vectorStyleBasemap's comment above).
     if (desc.sprite) map.setSprite(desc.sprite);
     if (desc.glyphs) map.setGlyphs(desc.glyphs);
+}
+
+// Resolves once every tile the current view needs from desc's sources has
+// arrived (or failed). Checked only on tile events: right after addSource
+// a source with no tiles requested yet already counts as "loaded". The
+// timeout covers a source whose every tile errors (no tile event at all).
+function sourcesLoaded(map, desc, timeout = 5000) {
+    const ids = Object.keys(desc.sources || {});
+    return new Promise(resolve => {
+        const done = () => {
+            clearTimeout(timer);
+            map.off("sourcedata", check);
+            resolve();
+        };
+        const check = (e) => {
+            if (e.tile && ids.includes(e.sourceId) && ids.every(id => !map.getSource(id) || map.isSourceLoaded(id))) done();
+        };
+        const timer = setTimeout(done, timeout);
+        map.on("sourcedata", check);
+    });
 }
 
 function removeDescriptorFromMap(map, desc) {
@@ -451,14 +476,15 @@ export function initMap(bounds) {
 }
 
 
-// Basemap thumbnails for the layer switcher's card grid: every entry is
-// rendered through one hidden, offscreen MapLibre map at a fixed spot (so
-// cards are comparable side by side) and snapshotted to a data URL --
-// handles raster, Esri layer pairs and vector styles alike, with no
-// per-provider thumbnail URL to maintain. Renders one at a time, only for
-// cards actually shown (see renderLists), cached in memory per name.
-// ponytail: memory-only cache, so a reload re-renders; persist the data
-// URLs (or pre-render at build time) if opening the list feels slow.
+// Basemap thumbnails for the layer switcher's card grid, all at a fixed
+// spot so cards are comparable side by side. Raster entries just show the
+// center tile itself as a CSS background (Esri pairs stacked ref-on-top) --
+// parallel, HTTP-cached, no WebGL. Vector styles have no tile image, so they
+// render one at a time through one hidden, offscreen MapLibre map and get
+// snapshotted to a data URL. Only for cards actually shown (see
+// renderLists), cached in memory per name.
+// ponytail: vector snapshots are memory-only, so a reload re-renders them;
+// persist the data URLs (or pre-render at build time) if that still drags.
 const THUMB_ZOOM = 12;
 // Garfagnana/Apuan Alps: villages, roads, forest and relief in one view.
 const THUMB_CENTER = [10.40, 44.10];
@@ -468,18 +494,42 @@ let thumbMap = null;
 let thumbQueue = Promise.resolve();
 const thumbCache = new Map();
 
+// Resolves to a CSS background-image value, or null on failure.
 function basemapThumb(name, entry) {
     if (!thumbCache.has(name)) {
-        thumbQueue = thumbQueue.then(() => renderThumb(name, entry)).catch(err => {
+        thumbCache.set(name, loadThumb(name, entry).catch(err => {
             console.warn(`thumbnail failed (${name})`, err);
             return null;
-        });
-        thumbCache.set(name, thumbQueue);
+        }));
     }
     return thumbCache.get(name);
 }
 
-async function renderThumb(name, entry) {
+async function loadThumb(name, entry) {
+    const center = THUMB_REGION_CENTERS[entry.region] || THUMB_CENTER;
+    const desc = await entry.factory(slug(`thumb-${name}`));
+    const raster = rasterThumb(desc, center);
+    if (raster) return raster;
+    const job = thumbQueue.then(() => renderThumb(desc, center));
+    thumbQueue = job.catch(() => {});
+    return `url(${await job})`;
+}
+
+// Null unless every source is a plain {z}/{x}/{y} raster.
+function rasterThumb(desc, [lng, lat]) {
+    const sources = Object.values(desc.sources || {});
+    // Custom-protocol tiles (slope://) can't be a CSS url() -- render those.
+    if (!sources.length || !sources.every(s => s.type === "raster" && /^https?:/.test(s.tiles?.[0]))) return null;
+    return sources.reverse().map(s => {
+        const z = Math.min(THUMB_ZOOM, s.maxzoom ?? THUMB_ZOOM);
+        const n = 2 ** z;
+        const x = Math.floor((lng + 180) / 360 * n);
+        const y = Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n);
+        return `url("${s.tiles[0].replace("{z}", z).replace("{x}", x).replace("{y}", y)}")`;
+    }).join(", ");
+}
+
+async function renderThumb(desc, center) {
     if (!thumbMap) {
         const container = document.createElement("div");
         container.style.cssText = "position:absolute;left:-9999px;top:0;width:240px;height:160px;";
@@ -494,7 +544,6 @@ async function renderThumb(name, entry) {
             canvasContextAttributes: {preserveDrawingBuffer: true},
         });
     }
-    const desc = await entry.factory(slug(`thumb-${name}`));
     const loaded = new Promise(resolve => thumbMap.once("style.load", resolve));
     thumbMap.setStyle({
         version: 8,
@@ -503,7 +552,7 @@ async function renderThumb(name, entry) {
         ...(desc.sprite && {sprite: desc.sprite}),
         ...(desc.glyphs && {glyphs: desc.glyphs}),
     }, {diff: false});
-    thumbMap.jumpTo({center: THUMB_REGION_CENTERS[entry.region] || THUMB_CENTER, zoom: THUMB_ZOOM});
+    thumbMap.jumpTo({center, zoom: THUMB_ZOOM});
     await loaded;
     // Failed tiles (bad key, dead host) still end in "idle"; the timeout
     // only guards a source that never settles.
@@ -737,31 +786,146 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
     renderKeyState();
     panel.append(settings);
 
+    // --- Sorgenti DEM: the composite DEM behind 3D relief, Elevation and
+    // Slope (see map-layers-data.js's demCandidates for the order) ---
+    const demRow = document.createElement("div");
+    demRow.className = "ls-settings-row";
+    demRow.innerHTML = `
+        <div class="ls-settings-label">Sorgenti DEM</div>
+        <div class="ls-dem-list"></div>
+        <div class="ls-settings-hint">Rilievo 3D, Elevation e Slope usano la prima sorgente che copre la zona, nell'ordine sopra.</div>
+        <div class="ls-settings-field">
+            <input type="url" class="ls-settings-input ls-dem-url" placeholder="URL {z}/{x}/{y} o TileJSON" autocomplete="off" spellcheck="false">
+            <select class="ls-settings-input ls-dem-enc" title="Codifica delle tile">
+                <option value="terrarium">Terrarium</option>
+                <option value="mapbox">Mapbox RGB</option>
+            </select>
+        </div>
+        <div class="ls-settings-actions">
+            <span class="ls-settings-status ls-dem-status"></span>
+            <button type="button" class="ls-settings-btn ls-settings-save ls-dem-add">Aggiungi</button>
+        </div>`;
+    settings.appendChild(demRow);
+    const demList = demRow.querySelector(".ls-dem-list");
+    const demUrl = demRow.querySelector(".ls-dem-url");
+    const demStatus = demRow.querySelector(".ls-dem-status");
+    // Source names whose coverage outline is drawn on the map.
+    const shownCoverage = new Set();
+
+    function renderDemList() {
+        demList.innerHTML = "";
+        for (const s of demSourceList()) {
+            const row = document.createElement("div");
+            row.className = "ls-dem-row";
+            const swatch = document.createElement("span");
+            swatch.className = "ls-dem-swatch";
+            if (s.color) swatch.style.background = s.color;
+            const label = document.createElement("span");
+            label.className = "ls-dem-name";
+            label.textContent = s.name;
+            label.title = s.tiles || s.name;
+            const res = document.createElement("span");
+            res.className = "ls-dem-res";
+            res.textContent = s.global ? `${s.resolution || ""} globale`.trim() : s.resolution || "";
+            row.append(swatch, label, res);
+            if (!s.global) {
+                const shown = shownCoverage.has(s.name);
+                row.append(demButton(shown ? "visibility" : "visibility_off", shown ? "Nascondi copertura" : "Mostra copertura sulla mappa", () => {
+                    shown ? shownCoverage.delete(s.name) : shownCoverage.add(s.name);
+                    renderDemList();
+                    updateCoverage();
+                }));
+            }
+            if (s.kind === "custom") {
+                row.append(demButton("delete", "Rimuovi", () => {
+                    setCustomDemSources(getCustomDemSources().filter((_, i) => i !== s.index));
+                    shownCoverage.delete(s.name);
+                    onDemSourcesChanged();
+                }));
+            }
+            demList.append(row);
+        }
+    }
+    function demButton(icon, title, onClick) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "ls-settings-btn ls-settings-reveal";
+        b.title = b.ariaLabel = title;
+        b.innerHTML = icoHtml(icon);
+        // onClick re-renders the list, detaching this button -- the
+        // document's outside-click handler would then close the panel.
+        b.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
+        return b;
+    }
+    function updateCoverage() {
+        const data = demCoverage();
+        data.features = data.features.filter(f => shownCoverage.has(f.properties.name));
+        const source = map.getSource("dem-coverage");
+        if (source) return source.setData(data);
+        map.addSource("dem-coverage", {type: "geojson", data});
+        map.addLayer({id: "dem-coverage-fill", type: "fill", source: "dem-coverage",
+            paint: {"fill-color": ["get", "color"], "fill-opacity": 0.12}}, mapLayerFloor || undefined);
+        map.addLayer({id: "dem-coverage-line", type: "line", source: "dem-coverage",
+            paint: {"line-color": ["get", "color"], "line-width": 2, "line-dasharray": [2, 1]}}, mapLayerFloor || undefined);
+    }
+    function onDemSourcesChanged() {
+        renderDemList();
+        updateCoverage();
+        reloadTerrainSource(map);
+        reloadOverlaysWhere(e => e.usesDem).catch(err => console.error("reloading DEM layers failed", err));
+    }
+    async function addDemLink() {
+        demStatus.textContent = "Verifica...";
+        try {
+            const src = await resolveDemLink(demUrl.value, demRow.querySelector(".ls-dem-enc").value);
+            setCustomDemSources([...getCustomDemSources(), src]);
+            if (src.bounds) shownCoverage.add(src.name);
+            demUrl.value = "";
+            demStatus.textContent = `Aggiunta: ${src.name}`;
+            onDemSourcesChanged();
+        } catch (err) {
+            demStatus.textContent = err.message;
+        }
+    }
+    demRow.querySelector(".ls-dem-add").addEventListener("click", addDemLink);
+    demUrl.addEventListener("keydown", (e) => { if (e.key === "Enter") addDemLink(); });
+    renderDemList();
+
     // Each basemap/overlay factory is called lazily, only once actually
     // picked (unlike the old eager `BASEMAPS[name]()` for all ~30 entries up
     // front) -- its returned/resolved descriptor is kept here just long
     // enough to remove exactly what was added, by id, on the next switch.
     let activeBaseName = null;
     let activeBaseDesc = null;
+    // Basemaps still on the map under the active one, waiting for its tiles.
+    let staleBaseDescs = [];
+    let baseSwitch = 0;
     const activateBasemap = async (name) => {
         layerErrors.delete(name);
+        const ticket = ++baseSwitch;
         const desc = await basemapCatalog[name].factory(slug(`bm-${name}`));
-        const outgoingDesc = activeBaseDesc;
-        // Add the new basemap's layers *before* removing the outgoing one --
+        // A newer pick landed while this style was still fetching.
+        if (ticket !== baseSwitch) return;
+        const firstId = desc.layers?.[0]?.id;
+        if (activeBaseDesc) staleBaseDescs.push(activeBaseDesc);
+        // Switching back to a still-lingering basemap reuses its layers as is.
+        staleBaseDescs = staleBaseDescs.filter(d => d.layers?.[0]?.id !== firstId);
+        // Add the new basemap's layers *before* removing the outgoing ones --
         // addDescriptorToMap always inserts just below BASEMAP_CEILING_ID, so
         // the new layers land on top of the still-visible old ones instead of
-        // leaving a gap. Only swap the old ones out once the new tiles have
-        // actually finished loading (`idle`), so the old basemap keeps
-        // covering the globe the whole time the new one is still fetching --
-        // otherwise the earth flashes empty/background-colored mid-switch.
+        // leaving a gap (the earth would flash empty mid-switch). The old ones
+        // go as soon as the new basemap's own tiles are in -- not on map-wide
+        // "idle", which also waits on terrain/overlays/camera moves and left
+        // old basemaps fetching and peeking through on every zoom meanwhile.
         await addDescriptorToMap(map, desc, BASEMAP_CEILING_ID);
         activeBaseName = name;
         activeBaseDesc = desc;
         renderLists();
-        if (outgoingDesc) {
-            await new Promise((resolve) => map.once("idle", resolve));
-            removeDescriptorFromMap(map, outgoingDesc);
-        }
+        await sourcesLoaded(map, desc);
+        // Superseded: the newer switch clears the whole stack.
+        if (ticket !== baseSwitch) return;
+        staleBaseDescs.forEach(d => removeDescriptorFromMap(map, d));
+        staleBaseDescs = [];
     };
 
     const activeOverlayDescs = new Map();
@@ -790,8 +954,11 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
             activeBaseName = activeBaseDesc = null;
             await activateBasemap(name).catch(err => flagLayerError(name, err.status));
         }
+        await reloadOverlaysWhere(e => e.needsApiKey);
+    }
+    async function reloadOverlaysWhere(pred) {
         for (const name of [...activeOverlayDescs.keys()]) {
-            if (!overlayCatalog[name].needsApiKey) continue;
+            if (!pred(overlayCatalog[name])) continue;
             deactivateOverlay(name);
             await activateOverlay(name).catch(err => flagLayerError(name, err.status));
         }
@@ -838,10 +1005,10 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase) {
             thumb.innerHTML = icoHtml(entry.icon);
             card.prepend(thumb);
             if (baseMore.open) {
-                basemapThumb(name, entry).then(url => {
-                    if (!url) return;
+                basemapThumb(name, entry).then(bg => {
+                    if (!bg) return;
                     thumb.innerHTML = "";
-                    thumb.style.backgroundImage = `url(${url})`;
+                    thumb.style.backgroundImage = bg;
                 });
             }
             baseList.appendChild(card);

@@ -293,9 +293,10 @@ const iconLayout = (image) => ({
 // index.html), but MapLibre's hit-testing still finds it -- the same test
 // on the CPU keeps it from being hovered or clicked too. Markers only
 // faded behind a hill stay interactive, they're still drawn.
+// MapLibre 6 has no public map.transform; the camera's is the same object.
 function isShown(feature) {
   const map = state.map;
-  return map.transform.isPointOnMapSurface(map.project(feature.geometry.coordinates), map.terrain);
+  return map._camera.transform.isPointOnMapSurface(map.project(feature.geometry.coordinates), map.terrain);
 }
 const shownFeature = (e) => e.features.find(isShown);
 

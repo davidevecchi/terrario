@@ -1,6 +1,7 @@
 pyrosm>=0.13.1
 shapely>=2.0
 pillow>=10.0
+rasterio>=1.4  # scripts/build_dem.py (bundles GDAL)
 
 # Optional, not pip-installable: install the `osmium` CLI (osmium-tool) via your
 # system package manager (e.g. `dnf install osmium-tool`) to speed up

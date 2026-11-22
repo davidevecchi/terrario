@@ -674,6 +674,13 @@
 .ls-settings-save:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .ls-settings-reveal { padding: 0 6px; }
 .ls-settings-reveal .msym { font-size: 18px; }
+select.ls-settings-input { flex: 0 0 auto; }
+.ls-settings-row + .ls-settings-row { margin-top: 12px; }
+.ls-dem-list { display: flex; flex-direction: column; gap: 4px; }
+.ls-dem-row { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 26px; }
+.ls-dem-swatch { flex: 0 0 10px; height: 10px; border-radius: 2px; border: 1px solid var(--border); }
+.ls-dem-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ls-dem-res { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
 .layer-switcher-row:hover {
   background: var(--bg-alt);
 }

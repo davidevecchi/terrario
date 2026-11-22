@@ -69,6 +69,22 @@ pip install -r requirements.txt
 ```
 It overwrites `data/.generated/trips.json.gz`. Refresh the page afterwards.
 
+## High-res terrain (slope / elevation / 3D relief)
+
+3D relief and the Slope and Elevation overlays read one combined elevation
+model, using the best source that covers each spot:
+
+1. Tiles baked by `python3 scripts/build_dem.py` along your tracks, into
+   `data/.generated/dem/`. Currently this is Trentino LiDAR at 1 m, sampled
+   to about 3 m. The first run downloads about 1.3 GB into `cache/dem/`.
+   Re-run it after adding GPX files.
+2. The links under Map layers > Impostazioni > Sorgenti DEM. This is
+   pre-filled with Mapterhorn: Austria, Slovenia and Slovakia at 1 m, South
+   Tyrol at 2.5 m, TINITALY at 10 m, and 30 m elsewhere. You can add your
+   own XYZ or TileJSON terrain links there and show each one's coverage on
+   the map.
+3. MapTiler at about 30 m, as the last fallback.
+
 ## Adding photos
 
 1. Drop your trip photos into `photos/originals/` (subfolders are fine, e.g.
