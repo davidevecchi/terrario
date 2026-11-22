@@ -64,12 +64,16 @@ python3 scripts/build_trips.py
 scripts/build_trips.py /path/to/a.gpx /path/to/b.gpx`.)
 
 This needs Python 3 (already included on macOS/Linux; on Windows, install it
-from python.org) plus the packages in `requirements.txt` (used to read local
-OpenStreetMap map data for surface/road-type info), installed once from the
-repo root with:
+from python.org) plus the packages in `requirements.txt` (the repo's shared
+map engine, used to read local OpenStreetMap data for surface/road-type info),
+installed once from this folder (`apps/sterrario`) with:
 ```
 pip install -r requirements.txt
 ```
+plus the `osmium` command-line tool (`dnf install osmium-tool`, `apt install
+osmium-tool` or `brew install osmium-tool`). Downloaded OSM regions and DEM
+source files are kept in one cache shared with the other apps in this repo:
+`~/.cache/mapengine/`, or wherever `MAPENGINE_CACHE_DIR` points.
 It overwrites `data/.generated/trips.json.gz`. Refresh the page afterwards.
 
 ## High-res terrain (slope / elevation / 3D relief)
@@ -78,9 +82,11 @@ It overwrites `data/.generated/trips.json.gz`. Refresh the page afterwards.
 model, using the best source that covers each spot:
 
 1. Tiles baked by `python3 scripts/build_dem.py` along your tracks, into
-   `data/.generated/dem/`. Currently this is Trentino LiDAR at 1 m, sampled
-   to about 3 m. The first run downloads about 1.3 GB into `cache/dem/`.
-   Re-run it after adding GPX files.
+   `data/.generated/dem/`. Currently this is the Trentino LiDAR DTM at
+   0.5 m (centimetre heights), baked to about 0.8 m (zoom 17). The first run
+   downloads about 8 MB per 500 m sheet (~57 GB for a 1.5 km corridor around
+   today's tracks), kept as ~1 MB GeoTIFFs in `cache/dem/pat05/`. Re-run it
+   after adding GPX files; only new sheets are downloaded.
 2. The links under Map layers > Impostazioni > Sorgenti DEM. This is
    pre-filled with Mapterhorn: Austria, Slovenia and Slovakia at 1 m, South
    Tyrol at 2.5 m, TINITALY at 10 m, and 30 m elsewhere. You can add your

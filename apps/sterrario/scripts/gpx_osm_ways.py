@@ -7,12 +7,12 @@ Overpass query which can miss connecting ways), then print stats on the
 `surface` tag -- in particular which ways have none -- so they can be selected
 and fixed in JOSM.
 
-Reuses build_trips.py's local-extract machinery (data/.osm_extracts/, Geofabrik
-region lookup, osmium corridor carving, pyrosm parsing) instead of hitting the
-public Overpass API directly, so repeated runs over the same area are instant
-and don't depend on Overpass's rate limits.
+Reuses build_trips.py's local-extract machinery (the map engine's Geofabrik
+region lookup and osmium corridor carving, see mapengine.osm) instead of
+hitting the public Overpass API directly, so repeated runs over the same area
+are instant and don't depend on Overpass's rate limits.
 
-Requires: same deps as build_trips.py (pyrosm, shapely), plus gpxpy.
+Requires: same deps as build_trips.py (mapengine, shapely, osmium-tool), plus gpxpy.
     pip install gpxpy
 
 Usage:
@@ -148,28 +148,13 @@ def main():
                          help="JOSM Remote Control base URL (default: http://localhost:8111)")
     args = parser.parse_args()
 
-    project_dir = Path(__file__).resolve().parent.parent
-    extract_cache_dir = project_dir / "data" / ".osm_extracts"
-
     points = load_gpx_points(args.gpx)
     print(f"Loaded {len(points)} trackpoints from {args.gpx}")
 
-    catalog = bt.load_region_catalog(extract_cache_dir)
-    strtree, polygon_by_geom_id, region_by_id = bt.build_leaf_region_index(catalog)
-
-    region_points = {}
-    unresolved = 0
-    for lat, lon in points:
-        region_id = bt.region_id_for_point(lat, lon, strtree, polygon_by_geom_id)
-        if region_id is None:
-            unresolved += 1
-            continue
-        region_points.setdefault(region_id, []).append((lat, lon))
-    if unresolved:
-        print(f"{unresolved} point(s) matched no Geofabrik region")
+    region_points = bt.collect_region_points(points)
     print(f"{len(region_points)} region(s) cover this track: {', '.join(sorted(region_points))}")
 
-    ways = bt.load_ways_for_regions(extract_cache_dir, region_by_id, region_points)
+    ways = bt.load_ways_for_regions(region_points)
     print(f"\nFound {len(ways)} ways total in region(s); building spatial index:")
     index = bt.build_way_index(ways)
 
