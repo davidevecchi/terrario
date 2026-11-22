@@ -5,8 +5,4 @@ __pycache__/
 .DS_Store
 node_modules/
 .claude/
-
-photos/*
-data/.*/
-/cache/
-.env
+.pytest_cache/
