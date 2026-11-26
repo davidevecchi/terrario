@@ -1,4 +1,13 @@
-import { _normalizeLanduseSegs, featureColor, _escXml } from './corridor.js';
+import { _normalizeLanduseSegs } from './corridor.js';
+
+// The plot box elevSvg stores on its <svg> (data-pl, data-iw...).
+export function _svgDims(svg) {
+    return {
+        padLeft: +svg.dataset.pl, innerW: +svg.dataset.iw,
+        padTop: +svg.dataset.pt, innerH: +svg.dataset.ih,
+        minElev: +svg.dataset.mn, maxElev: +svg.dataset.mx,
+    };
+}
 
 // Nice ticks: pick step from STEPS that gives count closest to n
 export function _niceTicks(lo, hi, n = 5) {
@@ -75,15 +84,15 @@ export function elevProfileSvgCompact(elevs, elevA, elevB) {
     if (elevA != null && elevB != null) {
         const x0 = sx(0).toFixed(2), x1 = sx(n - 1).toFixed(2);
         const y0 = sy(elevA).toFixed(2), y1 = sy(elevB).toFixed(2);
-        slackLine = `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#b45309" stroke-width="1.8" stroke-dasharray="4 2.5" opacity="0.85"/>` +
-            `<circle cx="${x0}" cy="${y0}" r="2.5" fill="#b45309"/>` +
-            `<circle cx="${x1}" cy="${y1}" r="2.5" fill="#b45309"/>` +
-            `<text x="${x0}" y="${(parseFloat(y0) - 6).toFixed(2)}" text-anchor="middle" font-size="10" fill="#b45309" font-family="system-ui,sans-serif" font-weight="600">${Math.round(elevA)}m</text>` +
-            `<text x="${x1}" y="${(parseFloat(y1) - 6).toFixed(2)}" text-anchor="middle" font-size="10" fill="#b45309" font-family="system-ui,sans-serif" font-weight="600">${Math.round(elevB)}m</text>`;
+        slackLine = `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#c65f8d" stroke-width="1.8" stroke-dasharray="4 2.5" opacity="0.85"/>` +
+            `<circle cx="${x0}" cy="${y0}" r="2.5" fill="#c65f8d"/>` +
+            `<circle cx="${x1}" cy="${y1}" r="2.5" fill="#c65f8d"/>` +
+            `<text x="${x0}" y="${(parseFloat(y0) - 6).toFixed(2)}" text-anchor="middle" font-size="10" fill="#c65f8d" font-weight="700">${Math.round(elevA)}m</text>` +
+            `<text x="${x1}" y="${(parseFloat(y1) - 6).toFixed(2)}" text-anchor="middle" font-size="10" fill="#c65f8d" font-weight="700">${Math.round(elevB)}m</text>`;
     }
     return `<svg width="${W}" height="${H}" style="display:block;margin-top:5px;border-radius:3px">
-    <path d="${fp}" fill="rgba(13,148,136,0.08)"/>
-    <path d="${sp}" fill="none" stroke="#0d9488" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${fp}" fill="rgba(136,125,92,0.12)"/>
+    <path d="${sp}" fill="none" stroke="#887d5c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     ${slackLine}</svg>`;
 }
 
@@ -107,7 +116,7 @@ export function elevSvg(terrain, elevA, elevB, corridorFeatures, distance_m, W, 
     const niceTicks = _niceTicks(mn + 1, mx - 1, 3);
     for (const v of niceTicks) {
         const gy = py(v).toFixed(1);
-        grid += `<line x1="${PL}" y1="${gy}" x2="${W - PR}" y2="${gy}" stroke="rgba(120,90,50,0.2)" stroke-width="1"/>`;
+        grid += `<line x1="${PL}" y1="${gy}" x2="${W - PR}" y2="${gy}" stroke="rgba(58, 50, 41,0.2)" stroke-width="1"/>`;
     }
 
     // X-axis ticks and labels (~5 ticks, plus full-length mark if gap >= step/2)
@@ -117,14 +126,14 @@ export function elevSvg(terrain, elevA, elevB, corridorFeatures, distance_m, W, 
         const step = ticks.length >= 2 ? ticks[1] - ticks[0] : 0;
         for (const d of ticks) {
             const tx = (PL + (d / distance_m) * iW).toFixed(1);
-            xTickMarks += `<line x1="${tx}" y1="${xAxisY}" x2="${tx}" y2="${(xAxisY + 3).toFixed(1)}" stroke="rgba(120,90,50,0.45)" stroke-width="1"/>`;
-            xLabels += `<text x="${tx}" y="${(xAxisY + 12).toFixed(1)}" font-size="9.5" fill="#78716c" text-anchor="${d === 0 ? 'start' : 'middle'}" font-family="system-ui,sans-serif">${d}m</text>`;
+            xTickMarks += `<line x1="${tx}" y1="${xAxisY}" x2="${tx}" y2="${(xAxisY + 3).toFixed(1)}" stroke="rgba(58, 50, 41,0.45)" stroke-width="1"/>`;
+            xLabels += `<text x="${tx}" y="${(xAxisY + 12).toFixed(1)}" font-size="9.5" fill="#78716c" text-anchor="${d === 0 ? 'start' : 'middle'}">${d}m</text>`;
         }
         const last = ticks[ticks.length - 1] ?? 0;
         if (Math.round(distance_m) !== last && (step === 0 || Math.round(distance_m) - last >= step / 2)) {
             const tx = (W - PR).toFixed(1);
-            xTickMarks += `<line x1="${tx}" y1="${xAxisY}" x2="${tx}" y2="${(xAxisY + 3).toFixed(1)}" stroke="rgba(120,90,50,0.45)" stroke-width="1"/>`;
-            xLabels += `<text x="${tx}" y="${(xAxisY + 12).toFixed(1)}" font-size="9.5" fill="#78716c" text-anchor="end" font-family="system-ui,sans-serif">${Math.round(distance_m)}m</text>`;
+            xTickMarks += `<line x1="${tx}" y1="${xAxisY}" x2="${tx}" y2="${(xAxisY + 3).toFixed(1)}" stroke="rgba(58, 50, 41,0.45)" stroke-width="1"/>`;
+            xLabels += `<text x="${tx}" y="${(xAxisY + 12).toFixed(1)}" font-size="9.5" fill="#78716c" text-anchor="end">${Math.round(distance_m)}m</text>`;
         }
     }
 
@@ -150,26 +159,26 @@ export function elevSvg(terrain, elevA, elevB, corridorFeatures, distance_m, W, 
         const yA = py(elevA).toFixed(2), yB = py(elevB).toFixed(2);
         const xA = PL.toFixed(2), xB = (W - PR).toFixed(2);
         slackLine =
-            `<line x1="${xA}" y1="${yA}" x2="${xB}" y2="${yB}" stroke="#b45309" stroke-width="2" stroke-dasharray="5 3" opacity="0.85"/>` +
-            `<circle cx="${xA}" cy="${yA}" r="3.5" fill="#b45309"/>` +
-            `<circle cx="${xB}" cy="${yB}" r="3.5" fill="#b45309"/>` +
-            `<text x="${(PL + 7).toFixed(1)}" y="${(parseFloat(yA) - 7).toFixed(1)}" font-size="9.5" fill="#b45309" text-anchor="start" font-family="system-ui,sans-serif" font-weight="600">${Math.round(elevA)}m</text>` +
-            `<text x="${(W - PR - 7).toFixed(1)}" y="${(parseFloat(yB) - 7).toFixed(1)}" font-size="9.5" fill="#b45309" text-anchor="end" font-family="system-ui,sans-serif" font-weight="600">${Math.round(elevB)}m</text>`;
+            `<line x1="${xA}" y1="${yA}" x2="${xB}" y2="${yB}" stroke="#c65f8d" stroke-width="2" stroke-dasharray="5 3" opacity="0.85"/>` +
+            `<circle cx="${xA}" cy="${yA}" r="3.5" fill="#c65f8d"/>` +
+            `<circle cx="${xB}" cy="${yB}" r="3.5" fill="#c65f8d"/>` +
+            `<text x="${(PL + 7).toFixed(1)}" y="${(parseFloat(yA) - 7).toFixed(1)}" font-size="9.5" fill="#c65f8d" text-anchor="start" font-weight="700">${Math.round(elevA)}m</text>` +
+            `<text x="${(W - PR - 7).toFixed(1)}" y="${(parseFloat(yB) - 7).toFixed(1)}" font-size="9.5" fill="#c65f8d" text-anchor="end" font-weight="700">${Math.round(elevB)}m</text>`;
     }
 
     // Interactive cursor group (hidden until hover)
     const cursor = `<g class="elev-cursor" display="none">
-    <line class="elev-cursor-line" x1="${PL}" y1="${PT}" x2="${PL}" y2="${xAxisY}" stroke="rgba(180,140,90,0.5)" stroke-width="1" stroke-dasharray="3 2"/>
-    <circle class="elev-cursor-dot" cx="${PL}" cy="${PT + iH / 2}" r="3.5" fill="#b45309" stroke="rgba(250,246,240,0.9)" stroke-width="1.5"/>
+    <line class="elev-cursor-line" x1="${PL}" y1="${PT}" x2="${PL}" y2="${xAxisY}" stroke="rgba(190, 182, 130,0.5)" stroke-width="1" stroke-dasharray="3 2"/>
+    <circle class="elev-cursor-dot" cx="${PL}" cy="${PT + iH / 2}" r="3.5" fill="#c65f8d" stroke="rgba(240, 238, 227,0.9)" stroke-width="1.5"/>
   </g>`;
 
     // Catenary overlay (populated dynamically on hover)
     const tY = (xAxisY + 20).toFixed(0);
     const catOverlay =
-        `<polyline id="cat-locus" points="" fill="none" stroke="#ff6b35" stroke-width="1.5" stroke-dasharray="3 2" opacity="0.45"/>` +
-        `<polyline id="cat-line" points="" fill="none" stroke="#ff6b35" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>` +
-        `<circle id="cat-walker" cx="-100" cy="-100" r="4" fill="#ff6b35" stroke="rgba(250,246,240,0.9)" stroke-width="1.5"/>` +
-        `<text id="cat-tension" x="${PL}" y="${tY}" font-size="9" fill="#a8a29e" font-family="system-ui,sans-serif"></text>`;
+        `<polyline id="cat-locus" points="" fill="none" stroke="#759299" stroke-width="1.5" stroke-dasharray="3 2" opacity="0.45"/>` +
+        `<polyline id="cat-line" points="" fill="none" stroke="#759299" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>` +
+        `<circle id="cat-walker" cx="-100" cy="-100" r="4" fill="#759299" stroke="rgba(240, 238, 227,0.9)" stroke-width="1.5"/>` +
+        `<text id="cat-tension" x="${PL}" y="${tY}" font-size="9" fill="#a8a29e"></text>`;
 
     // Transparent mouse-capture rect
     const overlay = `<rect class="elev-overlay" x="${PL}" y="${PT}" width="${iW}" height="${iH}" fill="transparent" style="cursor:crosshair"/>`;
@@ -180,10 +189,10 @@ export function elevSvg(terrain, elevA, elevB, corridorFeatures, distance_m, W, 
     style="display:block;width:100%;border-radius:4px;overflow:hidden">
     ${strips}${grid}
     <path d="${fp}" fill="rgba(13,148,136,0.07)"/>
-    <path d="${sp}" fill="none" stroke="#0d9488" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${sp}" fill="none" stroke="#887d5c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     ${slackLine}
     ${catOverlay}
-    <line x1="${PL}" y1="${xAxisY}" x2="${W - PR}" y2="${xAxisY}" stroke="rgba(120,90,50,0.4)" stroke-width="1"/>
+    <line x1="${PL}" y1="${xAxisY}" x2="${W - PR}" y2="${xAxisY}" stroke="rgba(58, 50, 41,0.4)" stroke-width="1"/>
     ${xTickMarks}${xLabels}
     ${cursor}${overlay}
   </svg>`;

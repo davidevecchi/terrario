@@ -508,7 +508,14 @@ const OVERLAYS = {
         needsApiKey: true,
         usesDem: true,
         description: {it: "Pendenza del terreno a classi 30°/35°/40°/45°+, calcolata dal DEM [MapTiler]", en: "Terrain slope in 30°/35°/40°/45°+ classes, computed from the DEM [MapTiler]"},
-        factory: (id) => slopeOverlay()(id),
+        factory: (id) => demRasterOverlay("slope")(id),
+    },
+    "Slope (gradient)": {
+        icon: "altitude",
+        needsApiKey: true,
+        usesDem: true,
+        description: {it: "Pendenza del terreno a scala continua 0°-50°+ (viridis), calcolata dal DEM [MapTiler]", en: "Terrain slope on a continuous 0°-50°+ scale (viridis), computed from the DEM [MapTiler]"},
+        factory: (id) => demRasterOverlay("slope-ramp")(id),
     },
     "Transportation": {
         icon: "directions_bus",
@@ -545,8 +552,13 @@ const OVERLAYS = {
     "Contours": {
         icon: "altitude",
         needsApiKey: true,
-        description: {it: "Curve di livello, trasparente da sovrapporre a qualsiasi base [MapTiler]", en: "Contour lines, transparent over any basemap [MapTiler]"},
-        factory: (id) => maptilerContoursOverlay()(id),
+        usesDem: true,
+        description: {it: "Curve di livello calcolate dal DEM, trasparente da sovrapporre a qualsiasi base", en: "Contour lines computed from the DEM, transparent over any basemap"},
+        // 128px tiles = one zoom deeper than shown: 2x-supersampled lines.
+        // Past the DEM's max zoom heights are resampled, so keep drawing to z22
+        // rather than letting MapLibre blow up a blurry raster.
+        // ponytail: 4x tiles even on 1x screens; key tileSize off devicePixelRatio if that costs.
+        factory: (id) => demRasterOverlay("contour", {minzoom: 10, maxzoom: 22, tileSize: DEM_DIM / 2, opacity: 0.8})(id),
     },
     "Elevation": {
         icon: "altitude",
@@ -558,11 +570,9 @@ const OVERLAYS = {
     "Hillshade (shadows)": {
         icon: "altitude",
         needsApiKey: true,
-        description: {it: "Ombreggiatura rilievo, trasparente da sovrapporre a qualsiasi base [MapTiler]", en: "Hillshade, transparent over any basemap [MapTiler]"},
-        factory: (id) => tileLayer(`https://api.maptiler.com/tiles/hillshade/{z}/{x}/{y}.webp?key=${getMaptilerApiKey()}`, {
-            maxZoom: 12,
-            attribution: "&copy; <a href=\"https://www.maptiler.com/copyright/\" target=\"_blank\">MapTiler</a>",
-        })(id),
+        usesDem: true,
+        description: {it: "Ombreggiatura rilievo calcolata dal DEM, trasparente da sovrapporre a qualsiasi base [MapTiler]", en: "Hillshade computed from the DEM, transparent over any basemap [MapTiler]"},
+        factory: (id) => hillshadeOverlay()(id),
     },
     // "MapTiler Landform": {
     //     icon: "altitude",
@@ -821,28 +831,6 @@ function vectorStyleBasemap(styleUrl) {
     };
 }
 
-// MapTiler Contours: a vector tileset (contour lines every 10m/5m of
-// elevation, in both meters and feet -- see docs.maptiler.com/schema/contours)
-// styled here as a single plain line layer, no index-line/label styling, to
-// keep this a thin transparent overlay rather than its own cartography.
-function maptilerContoursOverlay() {
-    return (id) => ({
-        sources: {
-            [id]: {
-                type: "vector",
-                tiles: [`https://api.maptiler.com/tiles/contours-v2/{z}/{x}/{y}.pbf?key=${getMaptilerApiKey()}`],
-                minzoom: 9,
-                maxzoom: 14,
-                attribution: "&copy; <a href=\"https://www.maptiler.com/copyright/\" target=\"_blank\">MapTiler</a>",
-            },
-        },
-        layers: [{
-            id, type: "line", source: id, "source-layer": "contour",
-            paint: {"line-color": "#8b5a2b", "line-width": 0.6, "line-opacity": 0.7},
-        }],
-    });
-}
-
 // MapTiler Landform: a vector tileset of named topographic features -- see
 // docs.maptiler.com/schema/landform -- points for peaks/saddles, lines for
 // ridgelines/cliffs. No text labels (would need the active basemap's own
@@ -884,22 +872,41 @@ function elevationOverlay() {
     });
 }
 
-function slopeOverlay() {
+// Native hillshade over the smoothed composite DEM (dem.js's dem-smooth://),
+// so it's as sharp as the best DEM there, minus its noise. Igor's method
+// leaves flat ground unshaded: only shadows, no gray veil over the basemap.
+function hillshadeOverlay() {
+    return (id) => ({
+        sources: {[id]: terrainDemSource("dem-smooth")},
+        layers: [{
+            id, type: "hillshade", source: id,
+            paint: {
+                "hillshade-method": "igor",
+                "hillshade-exaggeration": 0.7,
+                "hillshade-shadow-color": "#2b2620",
+                "hillshade-highlight-color": "rgba(255, 255, 255, 0)",
+                "hillshade-accent-color": "rgba(0, 0, 0, 0)",
+            },
+        }],
+    });
+}
+
+// scheme: "slope" (avalanche classes), "slope-ramp" (continuous) or
+// "contour", see dem.js.
+// Below ~z11 the DEM cells are so coarse every slope reads gentle.
+function demRasterOverlay(scheme, {minzoom = 11, maxzoom = demMaxZoom(), tileSize = DEM_DIM, opacity = 0.6} = {}) {
     return (id) => {
         ensureDemProtocols();
         return {
             sources: {
                 [id]: {
                     type: "raster",
-                    tiles: ["slope://{z}/{x}/{y}"],
-                    tileSize: DEM_DIM,
-                    // Below ~z11 the DEM cells are so coarse every slope reads gentle.
-                    minzoom: 11,
-                    maxzoom: demMaxZoom(),
+                    tiles: [`${scheme}://{z}/{x}/{y}`],
+                    tileSize, minzoom, maxzoom,
                     attribution: demAttribution(),
                 },
             },
-            layers: [{id, type: "raster", source: id, paint: {"raster-opacity": 0.6}}],
+            layers: [{id, type: "raster", source: id, paint: {"raster-opacity": opacity}}],
         };
     };
 }
@@ -941,3 +948,9 @@ function withCategory(catalog) {
 
 export const ACTIVE_BASEMAPS = withCategory(activeEntries(BASEMAPS));
 export const ACTIVE_OVERLAYS = withCategory(activeEntries(OVERLAYS));
+
+// An app's own overlay (same entry shape as OVERLAYS), listed in the switcher
+// next to the shared ones. Call before initMap.
+export function registerOverlay(name, entry) {
+    Object.assign(ACTIVE_OVERLAYS, withCategory({[name]: entry}));
+}

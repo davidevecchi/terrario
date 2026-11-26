@@ -14,46 +14,32 @@ export function _catAt(H, V, s, w, EA) {
     };
 }
 
-// 2×2 Newton–Raphson. f(x,y) returns [r1,r2]. Returns [x,y] or null.
-export function _nr2(f, x0, y0) {
-    let [x, y] = [x0, y0];
-    const d = 1e-6, eps = 1e-7;
-    for (let i = 0; i < 60; i++) {
-        const r = f(x, y);
-        if (Math.abs(r[0]) < eps && Math.abs(r[1]) < eps) return [x, y];
-        const rx = f(x + d, y), ry = f(x, y + d);
-        const J11 = (rx[0] - r[0]) / d, J12 = (ry[0] - r[0]) / d;
-        const J21 = (rx[1] - r[1]) / d, J22 = (ry[1] - r[1]) / d;
-        const det = J11 * J22 - J12 * J21;
-        if (Math.abs(det) < 1e-14) return null;
-        x -= (J22 * r[0] - J12 * r[1]) / det;
-        y -= (J11 * r[1] - J21 * r[0]) / det;
-    }
-    return null;
-}
-
-// 3×3 Newton–Raphson. f(x,y,z) returns [r1,r2,r3]. Returns [x,y,z] or null.
-export function _nr3(f, x0, y0, z0) {
-    let [x, y, z] = [x0, y0, z0];
-    const d = 1e-6, eps = 1e-7;
-    for (let i = 0; i < 80; i++) {
-        const r = f(x, y, z);
-        if (r.every(v => Math.abs(v) < eps)) return [x, y, z];
-        const rx = f(x + d, y, z), ry = f(x, y + d, z), rz = f(x, y, z + d);
-        const [a, b, c] = [(rx[0] - r[0]) / d, (ry[0] - r[0]) / d, (rz[0] - r[0]) / d];
-        const [dd, e, ff] = [(rx[1] - r[1]) / d, (ry[1] - r[1]) / d, (rz[1] - r[1]) / d];
-        const [g, hh, k] = [(rx[2] - r[2]) / d, (ry[2] - r[2]) / d, (rz[2] - r[2]) / d];
-        const det = a * (e * k - ff * hh) - b * (dd * k - ff * g) + c * (dd * hh - e * g);
-        if (Math.abs(det) < 1e-14) return null;
-        const inv = [
-            [(e * k - ff * hh) / det, -(b * k - c * hh) / det, (b * ff - c * e) / det],
-            [-(dd * k - ff * g) / det, (a * k - c * g) / det, -(a * ff - c * dd) / det],
-            [(dd * hh - e * g) / det, -(a * hh - b * g) / det, (a * e - b * dd) / det],
-        ];
-        const dr = inv.map(row => row[0] * r[0] + row[1] * r[1] + row[2] * r[2]);
-        x -= dr[0];
-        y -= dr[1];
-        z -= dr[2];
+// Newton–Raphson, finite-difference Jacobian with relative steps (H is ~1e4 N,
+// lengths ~1e1 m). f(x) returns the residuals. Returns x or null.
+export function _nr(f, x0) {
+    const x = [...x0], n = x.length;
+    for (let it = 0; it < 80; it++) {
+        const r = f(x);
+        if (r.every(v => Math.abs(v) < 1e-7)) return x;
+        // Augmented [J | r], then Gauss–Jordan with partial pivoting: J·dx = r.
+        const M = r.map(v => [...Array(n).fill(0), v]);
+        for (let j = 0; j < n; j++) {
+            const xj = [...x], h = 1e-6 * Math.max(1, Math.abs(x[j]));
+            xj[j] += h;
+            f(xj).forEach((v, i) => { M[i][j] = (v - r[i]) / h; });
+        }
+        for (let c = 0; c < n; c++) {
+            let p = c;
+            for (let i = c + 1; i < n; i++) if (Math.abs(M[i][c]) > Math.abs(M[p][c])) p = i;
+            if (Math.abs(M[p][c]) < 1e-14) return null;
+            [M[c], M[p]] = [M[p], M[c]];
+            for (let i = 0; i < n; i++) {
+                if (i === c) continue;
+                const k = M[i][c] / M[c][c];
+                for (let j = c; j <= n; j++) M[i][j] -= k * M[c][j];
+            }
+        }
+        M.forEach((row, i) => { x[i] -= row[n] / row[i]; });
     }
     return null;
 }
@@ -62,14 +48,13 @@ export function _nr3(f, x0, y0, z0) {
 // spanning (0,0)→(span,rise) with horizontal tension H0.
 export function _solveUnloaded(span, rise, H0, w, EA) {
     const Lgeom = Math.hypot(span, rise);
-    const r = _nr2(
-        (V, L) => {
+    const r = _nr(
+        ([V, L]) => {
             if (L <= 0 || H0 <= 0) return [1e9, 1e9];
             const e = _catAt(H0, V, L, w, EA);
             return [e.x - span, e.y - rise];
         },
-        H0 * rise / span + w * Lgeom * 0.5,
-        Lgeom * (1 - H0 / EA),
+        [H0 * rise / span + w * Lgeom * 0.5, Lgeom * (1 - H0 / EA)],
     );
     return r ? {V0: r[0], L0: r[1]} : null;
 }
@@ -81,17 +66,18 @@ export function _solveLoaded(d, h, L0, w, EA, xw, W, H0) {
     if (xw < 0.02 * d || xw > 0.98 * d) return null;
     const L1i = L0 * (xw / d);
     const Hi = H0 || 2000;
-    // Taut-string approximation: V1 ≈ H·(h/d) + W·(d−xw)/d  (downward tension component at A)
-    const V1i = Hi * h / d + W * (d - xw) / d;
-    const res = _nr3(
-        (H, V1, L1) => {
+    // Taut-string guess for the downward tension component at A (y is down, B is h
+    // above A): the line's own slope, the walker's share by lever arm, half the rope.
+    const V1i = -Hi * h / d + W * (d - xw) / d + w * L0 / 2;
+    const res = _nr(
+        ([H, V1, L1]) => {
             if (H < 1 || L1 < 0.005 * L0 || L1 > 0.995 * L0) return [1e9, 1e9, 1e9];
             const L2 = L0 - L1, V2 = V1 - w * L1 - W;
             const e1 = _catAt(H, V1, L1, w, EA);
             const e2 = _catAt(H, V2, L2, w, EA);
             return [e1.x - xw, e2.x - (d - xw), e1.y + e2.y + h];
         },
-        Hi, V1i, L1i,
+        [Hi, V1i, L1i],
     );
     if (!res) return null;
     const [H, V1, L1] = res;

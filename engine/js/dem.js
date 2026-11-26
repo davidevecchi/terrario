@@ -14,6 +14,10 @@ import {t} from "./i18n.js";
 //   storagePrefix  localStorage key prefix for the visitor's key/DEM links
 //   envUrl         where the shared key comes from (`MAPTILER_API_KEY=` line)
 //   localDemDir    folder with baked terrain tiles + index.json, or null
+//   demServer      a server baking terrain-RGB tiles on demand that 404s
+//                  where it has nothing: {name, resolution, tiles,
+//                  minzoom, maxzoom, bounds: [w, s, e, n], attribution,
+//                  color}, or null
 let maptilerKeyStorageKey = "mapengine.maptilerApiKey";
 let customDemStorageKey = "mapengine.demSources";
 let envMaptilerApiKey;
@@ -21,11 +25,18 @@ let localDemDir = null;
 // {minzoom, maxzoom, tiles: ["z/x/y", ...], sources: [{name, resolution,
 // attribution, color}], coverage: FeatureCollection} -- null when not built.
 let LOCAL_DEM = null;
+let DEM_SERVER = null;
+// An alternative tile URL for the demServer, read only by the 3D terrain (the
+// "dem-alt" protocol, see setTerrainServerTiles): e.g. a surface model with tree
+// tops and roofs, while slope, contours and shadows keep the ground.
+let TERRAIN_SERVER_TILES = null;
+let TERRAIN_SERVER_MAXZOOM = null;  // its own max zoom (null: the demServer's)
 
-export async function configureDem({storagePrefix = "mapengine.", envUrl = ".env", localDemDir: dir = null} = {}) {
+export async function configureDem({storagePrefix = "mapengine.", envUrl = ".env", localDemDir: dir = null, demServer = null} = {}) {
     maptilerKeyStorageKey = `${storagePrefix}maptilerApiKey`;
     customDemStorageKey = `${storagePrefix}demSources`;
     localDemDir = dir;
+    DEM_SERVER = demServer;
     [envMaptilerApiKey, LOCAL_DEM] = await Promise.all([
         fetch(envUrl)
             .then(r => r.ok ? r.text() : "")
@@ -56,6 +67,7 @@ export function setCustomMaptilerApiKey(key) {
 //
 // "dem://{z}/{x}/{y}" (see demTile) resolves each tile from the first
 // source that has it, best first:
+//   0. (a demServer, after the local tiles: see configureDem)
 //   1. high-res LiDAR tiles baked by the app (localDemDir, listed in its
 //      index.json -- sterrario's scripts/build_dem.py)
 //   2. custom links added in the layer menu (settings > DEM sources)
@@ -110,6 +122,7 @@ export async function resolveDemLink(url, encoding) {
 export function demSourceList() {
     return [
         ...(LOCAL_DEM?.sources || []).map(s => ({...s, kind: "local"})),
+        ...(DEM_SERVER ? [{...DEM_SERVER, kind: "server"}] : []),
         ...getCustomDemSources().map((s, i) => ({...s, kind: "custom", index: i, color: CUSTOM_DEM_COLORS[i % CUSTOM_DEM_COLORS.length], global: !s.bounds})),
         {name: "MapTiler Terrain", resolution: "~30 m", kind: "maptiler", global: true},
     ];
@@ -120,7 +133,7 @@ const CUSTOM_DEM_COLORS = ["#e040fb", "#00bcd4", "#ff9800", "#8bc34a"];
 export function demCoverage() {
     const features = [...(LOCAL_DEM?.coverage.features || [])];
     for (const s of demSourceList()) {
-        if (s.kind !== "custom" || !s.bounds) continue;
+        if ((s.kind !== "custom" && s.kind !== "server") || !s.bounds) continue;
         const [w, s_, e, n] = s.bounds;
         features.push({type: "Feature", properties: {name: s.name, color: s.color},
             geometry: {type: "Polygon", coordinates: [[[w, s_], [e, s_], [e, n], [w, n], [w, s_]]]}});
@@ -133,12 +146,19 @@ const tileLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) *
 
 // Fetchable sources for one tile: {url(z,x,y), encoding, zoom} where `zoom`
 // is the zoom actually fetched (an ancestor when z is past the source's max).
-function demCandidates(z, x, y) {
+function demCandidates(z, x, y, serverTiles = null, serverMaxzoom = null) {
     const out = [];
     if (LOCAL_DEM && z >= LOCAL_DEM.minzoom) {
         const zz = Math.min(z, LOCAL_DEM.maxzoom), d = z - zz;
         if (LOCAL_DEM.tileSet.has(`${zz}/${x >> d}/${y >> d}`)) {
             out.push({tiles: `${localDemDir}/{z}/{x}/{y}.webp`, encoding: "mapbox", zoom: zz, basezoom: zz});
+        }
+    }
+    if (DEM_SERVER && z >= DEM_SERVER.minzoom && z <= (serverTiles && serverMaxzoom || DEM_SERVER.maxzoom)) {
+        const [w, so, e, n] = DEM_SERVER.bounds;
+        // Its 404 means "nothing here": no walk-down to ancestors (basezoom = z).
+        if (!(tileLon(x + 1, z) < w || tileLon(x, z) > e || tileLat(y, z) < so || tileLat(y + 1, z) > n)) {
+            out.push({tiles: serverTiles ?? DEM_SERVER.tiles, encoding: "mapbox", zoom: z, basezoom: z});
         }
     }
     for (const s of getCustomDemSources()) {
@@ -219,7 +239,7 @@ function pngChunk(type, data) {
 }
 
 // Minimal RGBA PNG: unfiltered rows, zlib via the native CompressionStream.
-async function encodePng(rgba, w, h) {
+export async function encodePng(rgba, w, h) {
     const raw = new Uint8Array(h * (w * 4 + 1));
     for (let y = 0; y < h; y++) raw.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1);
     const idat = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
@@ -231,8 +251,27 @@ async function encodePng(rgba, w, h) {
     return new Blob([signature, pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", new Uint8Array())]).arrayBuffer();
 }
 
-async function fetchHeights(url, encoding, signal) {
-    const res = await fetch(url, {signal});
+// Decoded tiles by URL, in-flight included: past a source's max zoom every
+// child tile on screen asks for the same ancestor (16 at a time at z17), so
+// it's fetched and decoded once. 404s stay cached too (the walk-down's
+// "nothing this deep"). Not aborted by any one caller, since it's shared.
+// Slope/shadow tiles also read their 8 neighbors, hence room for ~2 screens.
+// ponytail: fixed 96-tile LRU (~100 MB worst case of 512px Float32s).
+const heightCache = new Map();
+function fetchHeights(url, encoding) {
+    let p = heightCache.get(url);
+    if (p) heightCache.delete(url);
+    else p = decodeHeights(url, encoding).catch(err => {
+        if (err.status !== 404) heightCache.delete(url);
+        throw err;
+    });
+    heightCache.set(url, p);
+    if (heightCache.size > 96) heightCache.delete(heightCache.keys().next().value);
+    return p;
+}
+
+async function decodeHeights(url, encoding) {
+    const res = await fetch(url);
     if (!res.ok) throw Object.assign(new Error(`DEM ${res.status}`), {status: res.status});
     const img = await createImageBitmap(await res.blob(), {premultiplyAlpha: "none", colorSpaceConversion: "none"});
     const n = img.width;
@@ -264,12 +303,14 @@ function resampleHeights({h, n}, x, y, d) {
     return out;
 }
 
+// {h, up}: heights on this tile's DEM_DIM grid, and `up` = output px per
+// source px (> 1 where a coarser tile was enlarged).
 // First source that answers wins; a failing custom link (CORS, 404, dead
 // host) just falls through. MapTiler's error (with .status) is what's left
 // to surface when nothing answered -- see map.js's auth/quota flags.
-async function demHeights(z, x, y, signal) {
+export async function demHeights(z, x, y, signal, serverTiles = null, serverMaxzoom = null) {
     let lastErr;
-    for (const c of demCandidates(z, x, y)) {
+    for (const c of demCandidates(z, x, y, serverTiles, serverMaxzoom)) {
         // A 404 above the source's basezoom means "no data this deep here"
         // (Mapterhorn's max zoom varies by country): retry the parent.
         // ponytail: one 404 per zoom level per tile, no memo -- cache the
@@ -278,7 +319,9 @@ async function demHeights(z, x, y, signal) {
             const d = z - zoom;
             const url = c.tiles.replace("{z}", zoom).replace("{x}", x >> d).replace("{y}", y >> d);
             try {
-                return resampleHeights(await fetchHeights(url, c.encoding, signal), x, y, d);
+                const tile = await fetchHeights(url, c.encoding);
+                signal.throwIfAborted();
+                return {h: resampleHeights(tile, x, y, d), up: 2 ** d * DEM_DIM / tile.n};
             } catch (err) {
                 if (signal.aborted) throw err;
                 lastErr = err;
@@ -289,40 +332,151 @@ async function demHeights(z, x, y, signal) {
     throw lastErr;
 }
 
-const parseTileUrl = (url) => url.replace(/^\w+:\/\//, "").split("/").map(Number);
+const parseTileUrl = (url) => url.replace(/^[\w-]+:\/\//, "").split("/").map(Number);
 
-async function demTile({url}, abortController) {
-    const h = await demHeights(...parseTileUrl(url), abortController.signal);
+function encodeMapbox(h) {
     const rgba = new Uint8Array(DEM_DIM * DEM_DIM * 4);
     for (let i = 0; i < h.length; i++) {
         const v = Math.max(0, Math.round((h[i] + 10000) * 10));
         rgba.set([v >> 16 & 255, v >> 8 & 255, v & 255, 255], 4 * i);
     }
-    return {data: await encodePng(rgba, DEM_DIM, DEM_DIM)};
+    return encodePng(rgba, DEM_DIM, DEM_DIM);
+}
+
+async function demTile({url}, abortController, serverTiles = null, serverMaxzoom = null) {
+    const {h} = await demHeights(...parseTileUrl(url), abortController.signal, serverTiles, serverMaxzoom);
+    return {data: await encodeMapbox(h)};
+}
+
+// ---- Smoothed heights for slope and shadows ----
+//
+// Per-pixel gradients of LiDAR heights show every rock, bush and 0.1 m
+// encoding step, and bilinear-enlarged coarse tiles show their facets: both
+// read as noise. So heights get a Gaussian blur of SMOOTH_M ground meters
+// (more where a coarse tile was enlarged) first. The tile is padded with its
+// 8 neighbors' edges, so blur and gradient have no seams at tile borders.
+const SMOOTH_M = 2;
+
+const cellMeters = (z, y) => 40075016.686 * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / 2 ** z)))) / (DEM_DIM * 2 ** z);
+
+function gaussianBlur(g, m, sigma, rad) {
+    const k = Array.from({length: 2 * rad + 1}, (_, i) => Math.exp(-((i - rad) ** 2) / (2 * sigma * sigma)));
+    const sum = k.reduce((a, b) => a + b);
+    const tmp = new Float32Array(m * m), out = new Float32Array(m * m);
+    const clamp = (v) => Math.min(m - 1, Math.max(0, v));
+    for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) {
+        let v = 0;
+        for (let i = -rad; i <= rad; i++) v += k[i + rad] * g[r * m + clamp(c + i)];
+        tmp[r * m + c] = v / sum;
+    }
+    for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) {
+        let v = 0;
+        for (let i = -rad; i <= rad; i++) v += k[i + rad] * tmp[clamp(r + i) * m + c];
+        out[r * m + c] = v / sum;
+    }
+    return out;
+}
+
+// {g, m, pad, cell}: blurred heights on an m x m grid, this tile at offset
+// `pad`, plus `extra` px of valid border for a 3x3 kernel.
+async function smoothHeights(z, x, y, signal, extra) {
+    const n = DEM_DIM, N = 2 ** z, cell = cellMeters(z, y);
+    const center = await demHeights(z, x, y, signal);
+    const sigma = Math.min(5, Math.max(SMOOTH_M / cell, 0.6 * center.up));
+    const rad = sigma < 0.4 ? 0 : Math.ceil(3 * sigma);
+    const pad = rad + extra, m = n + 2 * pad;
+    // A missing neighbor (world edge, failed fetch) extends this tile's edge.
+    const tiles = pad === 0 ? [] : await Promise.all([-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => {
+        if (!dx && !dy) return center.h;
+        if (y + dy < 0 || y + dy >= N) return null;
+        return demHeights(z, (x + dx + N) % N, y + dy, signal).then(t => t.h, () => null);
+    })));
+    signal.throwIfAborted();
+    if (pad === 0) return {g: center.h, m, pad, cell};
+    const clamp = (v) => Math.min(n - 1, Math.max(0, v));
+    const g = new Float32Array(m * m);
+    for (let j = 0; j < m; j++) {
+        const r = j - pad, ty = r < 0 ? 0 : r >= n ? 2 : 1;
+        for (let i = 0; i < m; i++) {
+            const c = i - pad, tx = c < 0 ? 0 : c >= n ? 2 : 1, t = tiles[ty * 3 + tx];
+            g[j * m + i] = t ? t[(r - (ty - 1) * n) * n + c - (tx - 1) * n] : center.h[clamp(r) * n + clamp(c)];
+        }
+    }
+    return {g: rad ? gaussianBlur(g, m, sigma, rad) : g, m, pad, cell};
+}
+
+// "dem-smooth://": the composite DEM after that blur, for the hillshade.
+async function smoothDemTile({url}, abortController) {
+    const n = DEM_DIM, {g, m, pad} = await smoothHeights(...parseTileUrl(url), abortController.signal, 0);
+    const h = new Float32Array(n * n);
+    for (let r = 0; r < n; r++) h.set(g.subarray((r + pad) * m + pad, (r + pad) * m + pad + n), r * n);
+    return {data: await encodeMapbox(h)};
 }
 
 // Slope-angle classes, avalanche-map style; below the lowest is transparent.
 const SLOPE_CLASSES = [[45, [160, 0, 200]], [40, [230, 0, 30]], [35, [255, 155, 0]], [30, [255, 225, 0]]];
+const slopeClassColor = (deg) => SLOPE_CLASSES.find(([min]) => deg >= min)?.[1];
 
-// MapLibre has no slope layer, so "slope://{z}/{x}/{y}" tiles are computed
-// from the same composite heights: Horn 3x3 gradient, classified, PNG.
-// Edge pixels clamp to the tile (no neighbor tiles): the clamped side's
-// difference then spans one cell instead of two, so it's doubled back.
-async function slopeTile({url}, abortController) {
+// Continuous ramp for the gentle slopes the classes leave blank (e.g. for
+// picking flat ground): reversed viridis (perceptually uniform, CVD-safe),
+// yellow at 0 deg to dark purple at 50+ deg. Stops are denser at low angles,
+// where small differences matter most; 30 deg falls on a stop.
+const SLOPE_RAMP = [[0, [253, 231, 37]], [3, [181, 222, 43]], [6, [110, 206, 88]], [10, [53, 183, 121]], [15, [31, 158, 137]],
+    [20, [38, 130, 142]], [25, [49, 104, 142]], [30, [62, 73, 137]], [40, [72, 40, 120]], [50, [68, 1, 84]]];
+function slopeRampColor(deg) {
+    const i = Math.max(0, SLOPE_RAMP.findIndex(([d]) => d > deg) - 1);
+    const [d0, c0] = SLOPE_RAMP[i], [d1, c1] = SLOPE_RAMP[Math.min(i + 1, SLOPE_RAMP.length - 1)];
+    const f = d1 > d0 ? Math.min(1, (deg - d0) / (d1 - d0)) : 0;
+    return c0.map((v, k) => Math.round(v + f * (c1[k] - v)));
+}
+
+// MapLibre has no slope layer, so "slope://{z}/{x}/{y}" (classes) and
+// "slope-ramp://{z}/{x}/{y}" (continuous) tiles are computed from the
+// smoothed composite heights: Horn 3x3 gradient, colored, PNG.
+async function slopeTile({url}, abortController, colorFor) {
+    const n = DEM_DIM, {g, m, pad, cell} = await smoothHeights(...parseTileUrl(url), abortController.signal, 1);
+    const cell8 = 8 * cell;
+    const at = (c, r) => g[(r + pad) * m + c + pad];
+    const rgba = new Uint8Array(n * n * 4);
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+        const dx = (at(c + 1, r - 1) + 2 * at(c + 1, r) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c - 1, r) - at(c - 1, r + 1)) / cell8;
+        const dy = (at(c - 1, r + 1) + 2 * at(c, r + 1) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c, r - 1) - at(c + 1, r - 1)) / cell8;
+        const deg = Math.atan(Math.hypot(dx, dy)) * 180 / Math.PI;
+        const rgb = colorFor(deg);
+        if (rgb) rgba.set([...rgb, 255], 4 * (r * n + c));
+    }
+    return {data: await encodePng(rgba, n, n)};
+}
+
+// "contour://{z}/{x}/{y}": contour lines drawn straight off the composite
+// heights, so they're as sharp as the best DEM there (LiDAR, not MapTiler's
+// z14 vector contours). Each pixel's distance to the nearest isoline is
+// |h - level| / |grad h| (in px), which gives anti-aliased lines with no
+// tracing. Requested with tileSize DEM_DIM/2 (see catalog.js), so tile zoom
+// is display zoom + 1 and the image is 2x supersampled.
+const CONTOUR_RGB = [139, 90, 43];
+async function contourTile({url}, abortController) {
     const [z, x, y] = parseTileUrl(url);
-    const h = await demHeights(z, x, y, abortController.signal);
-    const n = DEM_DIM;
+    const {h} = await demHeights(z, x, y, abortController.signal);
+    const n = DEM_DIM, zoom = z - 1;
+    const interval = zoom >= 16 ? 5 : zoom >= 15 ? 10 : zoom >= 14 ? 20 : zoom >= 12 ? 50 : 100;
     const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / 2 ** z)));
-    const cell8 = 8 * 40075016.686 * Math.cos(lat) / (n * 2 ** z);
+    const cell = 40075016.686 * Math.cos(lat) / (n * 2 ** z);
     const at = (c, r) => h[Math.min(n - 1, Math.max(0, r)) * n + Math.min(n - 1, Math.max(0, c))];
     const rgba = new Uint8Array(n * n * 4);
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-        const fx = c === 0 || c === n - 1 ? 2 : 1, fy = r === 0 || r === n - 1 ? 2 : 1;
-        const dx = fx * (at(c + 1, r - 1) + 2 * at(c + 1, r) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c - 1, r) - at(c - 1, r + 1)) / cell8;
-        const dy = fy * (at(c - 1, r + 1) + 2 * at(c, r + 1) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c, r - 1) - at(c + 1, r - 1)) / cell8;
-        const deg = Math.atan(Math.hypot(dx, dy)) * 180 / Math.PI;
-        const rgb = SLOPE_CLASSES.find(([min]) => deg >= min)?.[1];
-        if (rgb) rgba.set([...rgb, 255], 4 * (r * n + c));
+        // Central differences; a clamped edge spans one cell, not two.
+        const gx = (at(c + 1, r) - at(c - 1, r)) / (c === 0 || c === n - 1 ? 1 : 2);
+        const gy = (at(c, r + 1) - at(c, r - 1)) / (r === 0 || r === n - 1 ? 1 : 2);
+        const grad = Math.hypot(gx, gy); // meters per px
+        if (grad < 1e-6) continue;
+        const v = at(c, r), k = Math.round(v / interval), index = k % 5 === 0;
+        const dist = Math.abs(v - k * interval) / grad;
+        const halfWidth = index ? 1.4 : 0.7;
+        // Fade lines that crowd closer than ~3px (cliffs) instead of a solid smear.
+        const spacing = (index ? 5 : 1) * interval / grad;
+        const a = Math.min(1, Math.max(0, halfWidth + 0.5 - dist)) * Math.min(1, Math.max(0, (spacing - 2) / 2));
+        if (a > 0) rgba.set([...CONTOUR_RGB, Math.round(a * 255)], 4 * (r * n + c));
     }
     return {data: await encodePng(rgba, n, n)};
 }
@@ -332,14 +486,18 @@ let demProtocolsReady = false;
 export function ensureDemProtocols() {
     if (demProtocolsReady) return;
     maplibregl.addProtocol("dem", demTile);
-    maplibregl.addProtocol("slope", slopeTile);
+    maplibregl.addProtocol("dem-alt", (req, ac) => demTile(req, ac, TERRAIN_SERVER_TILES, TERRAIN_SERVER_MAXZOOM));
+    maplibregl.addProtocol("dem-smooth", smoothDemTile);
+    maplibregl.addProtocol("slope", (req, ac) => slopeTile(req, ac, slopeClassColor));
+    maplibregl.addProtocol("slope-ramp", (req, ac) => slopeTile(req, ac, slopeRampColor));
+    maplibregl.addProtocol("contour", contourTile);
     demProtocolsReady = true;
 }
 
-export const demMaxZoom = () => Math.max(14, LOCAL_DEM?.maxzoom ?? 0, ...getCustomDemSources().map(s => s.maxzoom + (s.tileSize === 512 ? 1 : 0)));
+export const demMaxZoom = () => Math.max(14, LOCAL_DEM?.maxzoom ?? 0, DEM_SERVER?.maxzoom ?? 0, ...getCustomDemSources().map(s => s.maxzoom + (s.tileSize === 512 ? 1 : 0)));
 
 export function demAttribution() {
-    const credits = [...(LOCAL_DEM?.sources || []), ...getCustomDemSources()].map(s => s.attribution).filter(Boolean);
+    const credits = [...(LOCAL_DEM?.sources || []), ...(DEM_SERVER ? [DEM_SERVER] : []), ...getCustomDemSources()].map(s => s.attribution).filter(Boolean);
     return [...credits, MAPTILER_ATTRIBUTION].join(" &middot; ");
 }
 
@@ -348,13 +506,24 @@ export function demAttribution() {
 // its zoom range follows the current custom links (rebuilt on change, see
 // map.js's reloadTerrainSource).
 export const TERRAIN_DEM_SOURCE_ID = "terrain-dem";
-export function terrainDemSource() {
+
+// The 3D terrain's demServer tiles: a URL template like the demServer's (it
+// 404s where it has nothing, so the next DEM source fills in), or null for the
+// demServer itself. Only the terrain reads it -- see map.js's setTerrainServer.
+export function setTerrainServerTiles(tiles, maxzoom = null) {
+    TERRAIN_SERVER_TILES = tiles;
+    TERRAIN_SERVER_MAXZOOM = tiles ? maxzoom : null;
+}
+export const terrainScheme = () => (TERRAIN_SERVER_TILES ? "dem-alt" : "dem");
+export const currentTerrainTiles = () => TERRAIN_SERVER_TILES;
+
+export function terrainDemSource(scheme = terrainScheme()) {
     ensureDemProtocols();
     return {
         type: "raster-dem",
-        tiles: ["dem://{z}/{x}/{y}"],
+        tiles: [`${scheme}://{z}/{x}/{y}`],
         tileSize: DEM_DIM,
-        maxzoom: demMaxZoom(),
+        maxzoom: Math.max(demMaxZoom(), scheme === "dem-alt" && TERRAIN_SERVER_MAXZOOM || 0),
         encoding: "mapbox",
         attribution: demAttribution(),
     };

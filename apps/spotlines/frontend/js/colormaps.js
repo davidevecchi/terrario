@@ -6,26 +6,6 @@ export const PLASMA = [
     [1.00, [255, 0, 180]],
 ];
 
-export const JET = [ // YlOrRd: yellow (flat) → red (steep)
-    [0.000, [255, 255, 178]],
-    [0.250, [254, 204, 92]],
-    [0.500, [253, 141, 60]],
-    [0.750, [240, 59, 32]],
-    [1.000, [189, 0, 38]],
-];
-
-// gist_earth (land portion, t=0.22→1.0) — deep green valleys → olive → sandy tan → near-white peaks
-export const TERRAIN = [
-    [0.00, [37, 102, 124]],
-    [0.14, [53, 134, 112]],
-    [0.28, [66, 151, 78]],
-    [0.42, [120, 166, 82]],
-    [0.57, [169, 179, 91]],
-    [0.71, [191, 165, 100]],
-    [0.85, [220, 185, 164]],
-    [1.00, [253, 250, 250]],
-];
-
 export function _interp(cmap, t) {
     t = Math.max(0, Math.min(1, t));
     let i = 0;
@@ -38,5 +18,12 @@ export function _interp(cmap, t) {
 }
 
 export const cmapColor = t => _interp(PLASMA, t);
-export const slopeColor = t => _interp(JET, t);
-export const terrainColor = t => _interp(TERRAIN, t);
+
+document.getElementById('legend-bar').style.background = 'linear-gradient(to right, '
+    + PLASMA.map(([t, [r, g, b]]) => `rgb(${r} ${g} ${b}) ${t * 100}%`).join(', ') + ')';
+
+export function drawLegend(minM, maxM) {
+    document.getElementById('legend-wrap').style.display = 'block';
+    document.getElementById('leg-min').textContent = minM + ' m';
+    document.getElementById('leg-max').textContent = maxM + ' m';
+}

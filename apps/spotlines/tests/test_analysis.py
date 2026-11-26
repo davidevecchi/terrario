@@ -6,14 +6,14 @@ import math
 import numpy as np
 import pytest
 from shapely.strtree import STRtree
-from shapely.geometry import LineString, Polygon, Point
+from shapely.geometry import LineString, Point
 
 from backend.overpass import Anchor
 from backend.geometry import (
     haversine_m, anchor_buffer_deg, check_los, _clearance_deg,
-    OsmRecord, build_all_indices,
+    OsmRecord,
 )
-from backend.analysis import _candidates_numpy, enumerate_pairs
+from backend.analysis import _candidates_numpy, apply_los_buffer, get_distance_candidates
 from backend.overpass import parse_osm
 
 
@@ -30,13 +30,13 @@ def _empty_indices():
 
 def _blocker_indices(geom, anchor_id=None):
     """Return (element_tree, records) with a single blocking geometry (blocks both zones)."""
-    rec = OsmRecord(geom, True, True, False, anchor_id, None, None)
+    rec = OsmRecord(geom, True, True, False, anchor_id, None, None, None)
     return STRtree([rec.geom]), [rec]
 
 
 def _water_indices(geom):
     """Return (element_tree, records) with a single water geometry."""
-    rec = OsmRecord(geom, False, False, True, None, None, None)
+    rec = OsmRecord(geom, False, False, True, None, None, None, None)
     return STRtree([rec.geom]), [rec]
 
 
@@ -161,8 +161,8 @@ def test_check_los_endpoint_anchor_not_blocked():
     b = _make_anchor(2, 45.0, 11.0003)
     buf_a = Point(a.lon, a.lat).buffer(anchor_buffer_deg(a))
     buf_b = Point(b.lon, b.lat).buffer(anchor_buffer_deg(b))
-    rec_a = OsmRecord(buf_a, True, True, False, a.id, None, None)
-    rec_b = OsmRecord(buf_b, True, True, False, b.id, None, None)
+    rec_a = OsmRecord(buf_a, True, True, False, a.id, None, None, None)
+    rec_b = OsmRecord(buf_b, True, True, False, b.id, None, None, None)
     records = [rec_a, rec_b]
     element_tree = STRtree([r.geom for r in records])
     ok, over_water = check_los(a, b, element_tree, records, clearance_m=0)
@@ -174,7 +174,7 @@ def test_check_los_intermediate_anchor_blocks():
     mid = _make_anchor(99, 45.0, 11.00015)
     b = _make_anchor(2, 45.0, 11.0003)
     buf_mid = Point(mid.lon, mid.lat).buffer(0.001)
-    rec_mid = OsmRecord(buf_mid, True, True, False, mid.id, None, None)
+    rec_mid = OsmRecord(buf_mid, True, True, False, mid.id, None, None, None)
     records = [rec_mid]
     element_tree = STRtree([r.geom for r in records])
     ok, _ = check_los(a, b, element_tree, records, clearance_m=0)
@@ -225,77 +225,63 @@ def test_parse_osm_way_stored():
     assert 10 in ways
 
 
-# ── enumerate_pairs (unified API) ────────────────────────────────────────────
+# ── distance candidates + LOS ────────────────────────────────────────────
 
 def _anchor_records(anchors):
     """Build anchor-buffer OsmRecords (synthetic blockers) for a list of anchors."""
     records = []
     for a in anchors:
         buf = Point(a.lon, a.lat).buffer(anchor_buffer_deg(a))
-        records.append(OsmRecord(buf, True, True, False, a.id, None, None))
+        records.append(OsmRecord(buf, True, True, False, a.id, None, None, None))
     return records
 
 
-def test_enumerate_pairs_basic():
+def test_pairs_basic():
     dlon = 30 / (111_111 * math.cos(math.radians(45)))
     a = _make_anchor(1, 45.0, 11.0)
     b = _make_anchor(2, 45.0, 11.0 + dlon)
     records = _anchor_records([a, b])
     element_tree = STRtree([r.geom for r in records])
-    pairs = enumerate_pairs(
-        [a, b], min_m=15, max_m=50,
-        element_tree=element_tree, records=records,
-        clearance_m=0,
-    )
+    pairs = apply_los_buffer(get_distance_candidates([a, b], 15, 50), element_tree, records, 0)
     assert len(pairs) == 1
     assert abs(pairs[0].distance_m - 30) < 1.0
 
-def test_enumerate_pairs_ordering():
+def test_pairs_ordering():
     """Anchor A must always be the westernmost."""
     dlon = 30 / (111_111 * math.cos(math.radians(45)))
     west = _make_anchor(1, 45.0, 11.0)
     east = _make_anchor(2, 45.0, 11.0 + dlon)
     element_tree, records = _empty_indices()
-    pairs = enumerate_pairs(
-        [east, west], min_m=15, max_m=50,
-        element_tree=element_tree, records=records,
-        clearance_m=0,
-    )
+    pairs = apply_los_buffer(get_distance_candidates([east, west], 15, 50), element_tree, records, 0)
     assert len(pairs) == 1
     assert pairs[0].anchor_a.id == west.id, "A must be the western anchor"
     assert pairs[0].anchor_b.id == east.id
 
-def test_enumerate_pairs_outside_range():
+def test_pairs_outside_range():
     dlon = 200 / (111_111 * math.cos(math.radians(45)))
     a = _make_anchor(1, 45.0, 11.0)
     b = _make_anchor(2, 45.0, 11.0 + dlon)
     element_tree, records = _empty_indices()
-    pairs = enumerate_pairs(
-        [a, b], min_m=15, max_m=50,
-        element_tree=element_tree, records=records,
-        clearance_m=0,
-    )
+    pairs = apply_los_buffer(get_distance_candidates([a, b], 15, 50), element_tree, records, 0)
     assert len(pairs) == 0
 
 
 # ── _clearance_deg ───────────────────────────────────────────────────────────
 
 def test_clearance_deg_equator():
-    # At equator, lat and lon degrees are equal → geometric mean = 111111
+    # At the equator a longitude degree is 111 111 m
     deg = _clearance_deg(1.0, 0.0)
     assert abs(deg - 1.0 / 111_111) < 1e-8
 
 def test_clearance_deg_at_46n():
+    """Uses the shorter (longitude) m/degree, so the buffer is never undersized."""
     import math as _math
-    lat_mpd = 111_111.0
-    lon_mpd = 111_111.0 * _math.cos(_math.radians(46))
-    geom_mean = _math.sqrt(lat_mpd * lon_mpd)
-    expected = 1.0 / geom_mean
+    expected = 1.0 / (111_111.0 * _math.cos(_math.radians(46)))
     deg = _clearance_deg(1.0, 46.0)
     assert abs(deg - expected) < 1e-10
 
 def test_clearance_deg_larger_at_46n_than_equator():
-    # At 46°N longitude degrees are shorter → geometric mean < 111111 → result > 1/111111
+    # At 46°N longitude degrees are shorter → result > 1/111111
     equator = _clearance_deg(1.0, 0.0)
     north46 = _clearance_deg(1.0, 46.0)
     assert north46 > equator, "Clearance should be larger (looser) at higher latitudes"
@@ -308,8 +294,8 @@ from backend.elevation import _interpolate
 def test_interpolate_endpoints():
     pts = _interpolate(45.0, 11.0, 45.1, 11.1, 10)
     assert len(pts) == 10
-    assert pts[0] == (45.0, 11.0)
-    assert pts[-1] == (45.1, 11.1)
+    assert pts[0] == [45.0, 11.0]
+    assert pts[-1] == [45.1, 11.1]
 
 def test_interpolate_midpoint():
     pts = _interpolate(0.0, 0.0, 1.0, 1.0, 3)
@@ -353,23 +339,23 @@ def test_slope_calculation():
 
 # ── geometry: classification flags ───────────────────────────────────────────
 
-from backend.geometry import _classify_flags, _blocking_geom
+from backend.geometry import _classify, _blocking_geom
 
-def test_classify_flags_highway_major_both_blockers():
+def test_classify_highway_major_both_blockers():
     # motorway not listed in JSON → both zones blocked
-    is_los_b, is_buf_b, is_water, is_anchor = _classify_flags({"highway": "motorway"})
+    is_los_b, is_buf_b, is_water, is_anchor = _classify({"highway": "motorway"})[:4]
     assert is_los_b is True
     assert is_buf_b is True
 
-def test_classify_flags_highway_path_los_blocker_only():
+def test_classify_highway_path_los_blocker_only():
     # path: los=false, buffer=true → blocks LOS but not buffer
-    is_los_b, is_buf_b, is_water, is_anchor = _classify_flags({"highway": "path"})
+    is_los_b, is_buf_b, is_water, is_anchor = _classify({"highway": "path"})[:4]
     assert is_los_b is True
     assert is_buf_b is False
 
-def test_classify_flags_highway_node_blocks():
+def test_classify_highway_node_blocks():
     # bus_stop not listed in JSON → both blockers (physical presence)
-    is_los_b, is_buf_b, _, _ = _classify_flags({"highway": "bus_stop"})
+    is_los_b, is_buf_b, _, _ = _classify({"highway": "bus_stop"})[:4]
     assert is_los_b is True
     assert is_buf_b is True
 
@@ -378,72 +364,51 @@ def test_blocking_geom_highway_node_returns_buffer():
     g = _blocking_geom(el, "node", el["tags"], {}, {}, None, 45.0)
     assert g is not None
 
-def test_classify_flags_barrier_fence_both_blockers():
+def test_classify_barrier_fence_both_blockers():
     # barrier not in JSON → both blockers
-    is_los_b, is_buf_b, _, _ = _classify_flags({"barrier": "fence"})
+    is_los_b, is_buf_b, _, _ = _classify({"barrier": "fence"})[:4]
     assert is_los_b is True
     assert is_buf_b is True
 
-def test_classify_flags_leisure_park_not_blocking():
+def test_classify_leisure_park_not_blocking():
     # park: los=true, buffer=true → neither zone blocked
-    is_los_b, is_buf_b, is_water, _ = _classify_flags({"leisure": "park"})
+    is_los_b, is_buf_b, is_water, _ = _classify({"leisure": "park"})[:4]
     assert is_los_b is False
     assert is_buf_b is False
     assert is_water is False
 
-def test_classify_flags_railway_active_both_blockers():
+def test_classify_railway_active_both_blockers():
     # rail not listed in JSON (only abandoned/disused are) → both blockers
-    is_los_b, is_buf_b, _, _ = _classify_flags({"railway": "rail"})
+    is_los_b, is_buf_b, _, _ = _classify({"railway": "rail"})[:4]
     assert is_los_b is True
     assert is_buf_b is True
 
-def test_classify_flags_railway_abandoned_not_blocking():
+def test_classify_railway_abandoned_not_blocking():
     # abandoned: los=true → not blocking
-    is_los_b, is_buf_b, _, _ = _classify_flags({"railway": "abandoned"})
+    is_los_b, is_buf_b, _, _ = _classify({"railway": "abandoned"})[:4]
     assert is_los_b is False
     assert is_buf_b is False
 
-def test_classify_flags_waterway_river_is_water():
-    is_los_b, is_buf_b, is_water, _ = _classify_flags({"waterway": "river"})
+def test_classify_waterway_river_is_water():
+    is_los_b, is_buf_b, is_water, _ = _classify({"waterway": "river"})[:4]
     assert is_water is True
     assert is_los_b is False
     assert is_buf_b is False
 
-def test_classify_flags_waterway_dock_not_water():
+def test_classify_waterway_dock_not_water():
     # dock not listed in JSON → both blockers, not water
-    is_los_b, is_buf_b, is_water, _ = _classify_flags({"waterway": "dock"})
+    is_los_b, is_buf_b, is_water, _ = _classify({"waterway": "dock"})[:4]
     assert is_water is False
     assert is_los_b is True
 
-def test_classify_flags_natural_water_is_water():
-    is_los_b, _, is_water, _ = _classify_flags({"natural": "water"})
+def test_classify_natural_water_is_water():
+    is_los_b, _, is_water, _ = _classify({"natural": "water"})[:4]
     assert is_water is True
     assert is_los_b is False
 
-def test_classify_flags_natural_tree_is_anchor():
-    _, _, _, is_anchor = _classify_flags({"natural": "tree"})
+def test_classify_natural_tree_is_anchor():
+    _, _, _, is_anchor = _classify({"natural": "tree"})[:4]
     assert is_anchor is True
-
-
-# ── tile_bbox ─────────────────────────────────────────────────────────────────
-
-from backend.dem import tile_bbox
-
-def test_tile_bbox_zoom0():
-    west, south, east, north = tile_bbox(0, 0, 0)
-    assert abs(west - (-180)) < 0.001
-    assert abs(east - 180) < 0.001
-
-def test_tile_bbox_zoom1():
-    west, south, east, north = tile_bbox(1, 0, 0)
-    assert west == -180.0
-    assert abs(east) < 0.001
-    assert north > 80
-
-def test_tile_bbox_ordering():
-    west, south, east, north = tile_bbox(10, 500, 300)
-    assert west < east
-    assert south < north
 
 
 # ── OSM cache key uniqueness (regression for node/way ID collision) ───────────
@@ -468,3 +433,55 @@ def test_osm_cache_key_collision_prevention():
 if __name__ == "__main__":
     import pytest
     pytest.main([__file__, "-v"])
+
+
+# ── landuse sampling ─────────────────────────────────────────────────────────
+
+def test_sample_landuse_runs_tile_the_line():
+    """West half forest, east half urban: two runs that meet and tile [0, 1]."""
+    from PIL import Image
+    from backend.landuse import labels, sample_landuse_along_line, type_at
+    img = Image.new("RGBA", (100, 10), (77, 255, 0, 255))           # forest
+    img.paste((230, 0, 77, 255), (50, 0, 100, 10))                  # urban
+    img = labels(img)
+    bbox = (45.0, 11.0, 45.001, 11.01)
+    assert type_at(img, bbox, 45.0005, 11.001) == "forest"
+    feats = sample_landuse_along_line(img, bbox, 45.0005, 11.0, 45.0005, 11.01)
+    assert [f["label"] for f in feats] == ["Forest", "Urban"]
+    assert [f["is_blocker"] for f in feats] == [False, True]
+    a, b = (f["segments"][0] for f in feats)
+    assert a["t_start"] == 0 and a["t_end"] == b["t_start"] and b["t_end"] == 1
+
+
+# ── /spot/pair end snapping ──────────────────────────────────────────────────
+
+def test_snap_takes_nearest_anchor_within_3m():
+    from backend.main import _snap
+    trees = [_make_anchor(1, 46.0, 11.0), _make_anchor(2, 46.0, 11.00002)]   # ~1.5 m apart
+    assert _snap(46.0, 11.000016, trees, -1).id == 2                      # nearest wins
+    assert _snap(46.00002, 11.0, trees, -1).id == 1                       # 2.2 m off: snaps
+    far = _snap(46.0001, 11.0, trees, -1)                                 # 11 m off: custom
+    assert (far.id, far.kind, far.lat) == (-1, "custom", 46.0001)
+
+
+def test_filter_low_blockers():
+    """A blocker counts only where the walker is lower than min_height_m."""
+    from backend.analysis import Pair, filter_low_blockers
+    from backend.catenary import rig
+
+    # 100 m span over a 30 m deep, 60 m wide gorge between two 1.5 m rigs.
+    t = np.linspace(0, 1, 51)
+    ground = np.where((t > 0.2) & (t < 0.8), 70.0, 100.0)[None, :]
+    r = rig(np.array([100.0]), ground, 1.5, 0.3, 8000, 0.7, 150e3, 785)
+    gap = r["gap"][0]
+    assert gap[0] == pytest.approx(1.5) and gap[25] > 20
+    assert 0.5 < np.mean(gap >= 10) < 0.7
+
+    def pair(t0, t1):
+        p = Pair(_make_anchor(1, 0, 0), _make_anchor(2, 0, 0.001), 100, False)
+        p.gap = gap
+        p.corridor_features = [{"is_blocker": True, "segments": [{"t_start": t0, "t_end": t1}]}]
+        return p
+
+    road_in_gorge, road_at_rim = pair(0.45, 0.47), pair(0.10, 0.12)
+    assert filter_low_blockers([road_in_gorge, road_at_rim], 10) == [road_in_gorge]

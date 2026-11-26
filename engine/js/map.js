@@ -4,6 +4,7 @@
 // once, then adds its own layers on top and calls setMapLayerFloor() with the
 // id of its bottom-most layer so basemaps/overlays always stay below it.
 // The map fires "terraintoggle" ({active}) whenever 3D terrain is switched.
+// It fires "basemapchange" once a newly picked basemap's layers are on the map.
 
 import {icoHtml} from "./icons.js";
 import {setLang, t, tr} from "./i18n.js";
@@ -18,12 +19,20 @@ import {
     setCustomDemSources,
     setCustomMaptilerApiKey,
     terrainDemSource,
+    setTerrainServerTiles,
+    terrainScheme,
+    currentTerrainTiles,
     TERRAIN_DEM_SOURCE_ID,
 } from "./dem.js";
 
 // The one map this engine drives, plus its two view toggles.
 let engineMap = null;
 let terrainActive = false;
+// Optional 3D surfaces (initMap's terrainModes: [{label, tiles, maxzoom?}], tiles as for
+// setTerrainServer, null = the shared DEM): the 3D button then cycles off ->
+// each mode -> off, the first mode being the default. terrainMode: the index.
+let TERRAIN_MODES = null;
+let terrainMode = 0;
 let globeActive = true;
 export const getMap = () => engineMap;
 export const isTerrainActive = () => terrainActive;
@@ -75,6 +84,17 @@ export function setTerrainActive(map, active) {
     map.fire("terraintoggle", {active});
 }
 
+// Points the 3D terrain at another demServer URL template (or back to the
+// demServer itself with null) -- e.g. a surface model with tree tops and roofs.
+// Only the terrain mesh switches: slope, contours, shadows and demHeights()
+// callers keep the shared DEM. The terrain tiles are fetched again.
+export function setTerrainServer(map, tiles, maxzoom = null) {
+    if (tiles === currentTerrainTiles()) return;
+    setTerrainServerTiles(tiles, maxzoom);
+    // setTiles() alone does not refresh the terrain mesh: rebuild the source.
+    if (map.getSource(TERRAIN_DEM_SOURCE_ID)) reloadTerrainSource(map);
+}
+
 // Re-fetches the terrain-DEM source from scratch, against whichever
 // MapTiler key is current (see dem.js's setCustomMaptilerApiKey)
 // -- called right after a visitor saves their own key in the layer
@@ -105,7 +125,7 @@ function reloadTerrainSource(map) {
 // of that shared stack). Giving the two groups distinct, stable anchors
 // keeps overlays above the basemap no matter which one is (re)activated
 // more recently.
-const BASEMAP_CEILING_ID = "layer-switcher-basemap-ceiling";
+export const BASEMAP_CEILING_ID = "layer-switcher-basemap-ceiling";
 // Sits permanently below every basemap layer -- raster tiles that haven't
 // loaded yet (e.g. while panning/zooming the globe) are transparent, which
 // would otherwise let the #map background (space/milky-way image) show
@@ -238,18 +258,21 @@ function applyMapPadding() {
 //                   opens already framed on it with no visible gliding.
 //   center, zoom    initial view when there are no bounds
 //   defaultBasemap  catalog name picked on load
+//   defaultOverlays overlay catalog names turned on after it
 //   paddingEl       bottom panel overlapping the map (see mapPadding)
 //   toggles         element with the app's own display toggle buttons, shown
 //                   in the switcher's "Display" section before globe/terrain
-//   storagePrefix, envUrl, localDemDir -- see dem.js's configureDem
+//   storagePrefix, envUrl, localDemDir, demServer -- see dem.js's configureDem
 export function initMap(container, {
-    lang = "it", bounds = null, center = [11, 46], zoom = 10, defaultBasemap = "OpenStreetMap",
-    paddingEl: padEl = null, toggles = null, storagePrefix, envUrl, localDemDir,
+    lang = "it", bounds = null, center = [11, 46], zoom = 10, defaultBasemap = "OpenStreetMap", defaultOverlays = [],
+    paddingEl: padEl = null, toggles = null, storagePrefix, envUrl, localDemDir, demServer, terrainModes = null,
 } = {}) {
+    TERRAIN_MODES = terrainModes?.length ? terrainModes : null;
+    if (TERRAIN_MODES) setTerrainServerTiles(TERRAIN_MODES[0].tiles, TERRAIN_MODES[0].maxzoom);  // the default 3D surface
     setLang(lang);
     paddingEl = padEl;
     containerEl = typeof container === "string" ? document.getElementById(container) : container;
-    const demReady = configureDem({storagePrefix, envUrl, localDemDir});
+    const demReady = configureDem({storagePrefix, envUrl, localDemDir, demServer});
     const map = new maplibregl.Map({
         container,
         style: {version: 8, sources: {}, layers: []},
@@ -408,7 +431,7 @@ export function initMap(container, {
             userToggling = false;
         }).observe(attrib, {attributes: true, attributeFilter: ["class"]});
     }
-    buildLayerSwitcher(map, ACTIVE_BASEMAPS, ACTIVE_OVERLAYS, defaultBasemap, toggles);
+    buildLayerSwitcher(map, ACTIVE_BASEMAPS, ACTIVE_OVERLAYS, defaultBasemap, defaultOverlays, toggles);
     // Unlike Leaflet, MapLibre's WebGL canvas measures its container's size
     // once (at construction, and again on `window.resize`) and caches it for
     // every project()/unproject() call -- if #map's *actual* laid-out size
@@ -537,7 +560,7 @@ async function renderThumb(desc, center) {
 // sources). Built as a plain DOM node appended to the map container's
 // parent rather than a MapLibre control, so it can be positioned freely by
 // the app's CSS (.layer-switcher).
-function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, toggles) {
+function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, defaultOverlays, toggles) {
     const root = document.createElement("div");
     root.className = "layer-switcher";
 
@@ -649,15 +672,35 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, to
         map.setProjection({type: globeActive ? "globe" : "mercator"});
         return globeActive;
     });
+    // With terrainModes: off -> mode 0 -> mode 1 ... -> off; the label names the mode.
     const terrainToggle = makeToggle("3d_2", t("terrain3d"), t("terrain3d"), terrainActive, () => {
-        setTerrainActive(map, !terrainActive);
+        if (!TERRAIN_MODES) {
+            setTerrainActive(map, !terrainActive);
+            return terrainActive;
+        }
+        const next = terrainActive ? terrainMode + 1 : 0;
+        if (next >= TERRAIN_MODES.length) {
+            setTerrainActive(map, false);
+        } else {
+            terrainMode = next;
+            setTerrainServer(map, TERRAIN_MODES[next].tiles, TERRAIN_MODES[next].maxzoom);
+            if (!terrainActive) setTerrainActive(map, true);
+            showTerrainMode();
+        }
         return terrainActive;
     });
     const terrainBtn = terrainToggle.button;
+    const terrainLabel = terrainBtn.querySelector(".topbar-toggle-label");
+    function showTerrainMode() {
+        terrainLabel.textContent = t("terrain3d") + (TERRAIN_MODES && terrainActive ? ` · ${TERRAIN_MODES[terrainMode].label}` : "");
+    }
     // Same "needs an API key" lotus as the MapTiler rows in the layer list.
     terrainBtn.insertAdjacentHTML("beforeend",
         `<span class="layer-switcher-row-keyicon" title="${t("needsApiKey")}">${icoHtml("spa")}</span>`);
-    map.on("terraintoggle", ({active}) => terrainToggle.show(active));
+    map.on("terraintoggle", ({active}) => {
+        terrainToggle.show(active);
+        showTerrainMode();
+    });
     panel.append(vizHeading, vizRow);
 
     // --- Maps (basemap, radio) ---
@@ -910,6 +953,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, to
         // "idle", which also waits on terrain/overlays/camera moves and left
         // old basemaps fetching and peeking through on every zoom meanwhile.
         await addDescriptorToMap(map, desc, BASEMAP_CEILING_ID);
+        map.fire("basemapchange");
         activeBaseName = name;
         activeBaseDesc = desc;
         renderLists();
@@ -1058,7 +1102,8 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, to
             map.addLayer({id: BASEMAP_CEILING_ID, type: "background", paint: {"background-opacity": 0}}, mapLayerFloor || undefined);
         }
         return activateBasemap(defaultBase);
-    }).catch(err => console.error("initial basemap load failed", err));
+    }).catch(err => console.error("initial basemap load failed", err))
+        .then(() => Promise.all(defaultOverlays.map(n => activateOverlay(n).catch(err => flagLayerError(n, err.status)))));
 }
 
 // Every trip/track/marker hover tooltip on the map shares one Popup instead

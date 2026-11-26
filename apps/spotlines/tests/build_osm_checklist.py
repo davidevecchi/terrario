@@ -8,10 +8,9 @@ Handles both:
 """
 
 import re
-import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
-from bs4 import BeautifulSoup, NavigableString
+from bs4 import BeautifulSoup
 
 BASE    = "https://wiki.openstreetmap.org"
 URL     = f"{BASE}/wiki/Map_features"
@@ -89,7 +88,7 @@ def _fetch_file_thumb_urls(filenames, width=20):
         try:
             r = _ti_session.get(WIKI_API, params={
                 "action": "query", "prop": "imageinfo",
-                "iiprop": "url", f"iiurlwidth": width,
+                "iiprop": "url", "iiurlwidth": width,
                 "format": "json",
                 "titles": "|".join(f"File:{fn}" for fn in batch),
             }, timeout=30)

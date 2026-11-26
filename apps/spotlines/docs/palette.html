@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Highline Palette</title>
+<style>
+  :root {
+    --pink:        #c65f8d; /* shirt */
+    --pink-dark:   #9c4570;
+    --khaki:       #beb682; /* logo oval */
+    --khaki-light: #f1edd8;
+    --coral:       #f2a285; /* cap */
+    --coral-light: #fbe0d5; /* islands */
+    --teal:        #759299; /* lettering */
+    --teal-dark:   #55696b;
+    --cream:       #f0eee3; /* background */
+  }
+  body { margin: 0; padding: 24px 16px; background: var(--cream); color: #3a3229;
+         font: 15px/1.4 system-ui, sans-serif; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; max-width: 760px; }
+  .sw { border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px rgba(58,50,41,.15); background: #fff; }
+  .sw div { height: 90px; }
+  .sw p { margin: 0; padding: 8px 10px; font-family: ui-monospace, monospace; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="grid">
+  <div class="sw"><div style="background:var(--pink)"></div><p>--pink #c65f8d</p></div>
+  <div class="sw"><div style="background:var(--pink-dark)"></div><p>--pink-dark #9c4570</p></div>
+  <div class="sw"><div style="background:var(--khaki)"></div><p>--khaki #beb682</p></div>
+  <div class="sw"><div style="background:var(--khaki-light)"></div><p>--khaki-light #f1edd8</p></div>
+  <div class="sw"><div style="background:var(--coral)"></div><p>--coral #f2a285</p></div>
+  <div class="sw"><div style="background:var(--coral-light)"></div><p>--coral-light #fbe0d5</p></div>
+  <div class="sw"><div style="background:var(--teal)"></div><p>--teal #759299</p></div>
+  <div class="sw"><div style="background:var(--teal-dark)"></div><p>--teal-dark #55696b</p></div>
+</div>
+</body>
+</html>

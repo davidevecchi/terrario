@@ -1,15 +1,4 @@
-import { meta } from './state.js';
-
 export const _PLACE_CATS = new Set(['place', 'boundary']);
-
-export function featureColor(f, fallback = '#64748b') {
-    if (!f) return fallback;
-    if (f.category === 'osmlanduse') {
-        const key = (f.label || '').toLowerCase().replace(/\s+/g, '_');
-        return meta.landuseTypes[key]?.color || fallback;
-    }
-    return meta.overpasFeatures[`${f.category}:${f.label}`.toLowerCase()]?.color || fallback;
-}
 
 export function _formatTag(val) {
     if (!val) return val;
@@ -61,40 +50,14 @@ export function compassSvg(deg) {
     const bx = (cx - R * 0.42 * Math.cos(a)).toFixed(1);
     const by = (cy - R * 0.42 * Math.sin(a)).toFixed(1);
     const ticks = [[0, 0, -R + 1.5], [90, R - 1.5, 0], [180, 0, R - 1.5], [270, -R + 1.5, 0]].map(([d, dx, dy]) =>
-        `<text x="${(cx + dx).toFixed(1)}" y="${(cy + dy + 2).toFixed(1)}" font-size="5" fill="#a8a29e" text-anchor="middle" dominant-baseline="middle" font-family="system-ui">${['N', 'E', 'S', 'W'][d / 90]}</text>`
+        `<text x="${(cx + dx).toFixed(1)}" y="${(cy + dy + 2).toFixed(1)}" font-size="5" fill="#a8a29e" text-anchor="middle" dominant-baseline="middle" >${['N', 'E', 'S', 'W'][d / 90]}</text>`
     ).join('');
     return `<svg width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}" style="vertical-align:middle;flex-shrink:0">
-    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(180,140,90,0.3)" stroke-width="1"/>
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(190, 182, 130,0.3)" stroke-width="1"/>
     ${ticks}
-    <line x1="${bx}" y1="${by}" x2="${tx}" y2="${ty}" stroke="#b45309" stroke-width="2" stroke-linecap="round"/>
-    <circle cx="${tx}" cy="${ty}" r="2.5" fill="#b45309"/>
+    <line x1="${bx}" y1="${by}" x2="${tx}" y2="${ty}" stroke="#c65f8d" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="${tx}" cy="${ty}" r="2.5" fill="#c65f8d"/>
   </svg>`;
-}
-
-export function anchorCard(label, id, kind, tags, copyBtn, terrain) {
-    tags = tags || {};
-    const rows = [];
-    const add = (k, ...keys) => {
-        for (const key of keys) if (tags[key]) {
-            rows.push(`<div class="ac-row">${k}: ${tags[key]}</div>`);
-            return;
-        }
-    };
-    if (terrain) rows.push(`<div class="ac-row">Terrain: ${terrain.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</div>`);
-    add('Species', 'species', 'species:en');
-    add('Name', 'name');
-    add('Circumference', 'circumference');
-    add('Height', 'height');
-    const osmLink = id > 0
-        ? `<a href="https://www.openstreetmap.org/node/${id}" target="_blank">View on OSM ↗</a>`
-        : '';
-    return `<div class="anchor-card">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:4px">
-      <div class="ac-title">${label}: ${kindLabel(kind)}</div>
-      ${copyBtn || ''}
-    </div>
-    ${rows.join('')}${osmLink}
-  </div>`;
 }
 
 // ── Anchor Material Symbol icon ───────────────────────────────────────────────
@@ -121,7 +84,7 @@ export function anchorIcon(kind, tags) {
 export function _normalizeLanduseSegs(landuseFeats) {
     const segs = [];
     for (const f of landuseFeats) {
-        const col = featureColor(f);
+        const col = f.color;
         const label = _formatTag(f.label || f.category || '');
         for (const s of (f.segments || []))
             segs.push({t_start: s.t_start, t_end: s.t_end, col, label});
@@ -155,7 +118,7 @@ export function _buildLanduseStrip(landuseFeats) {
         return `<div title="${_escXml(s.label)}" style="position:absolute;left:${leftVal};right:${rightVal};height:100%;background:${s.col}"></div>`;
     }).join('');
 
-    const strip = `<div style="position:relative;height:7px;background:rgba(180,140,90,0.13);border-radius:3px;overflow:hidden;margin:3px 0 4px">${fills}</div>`;
+    const strip = `<div style="position:relative;height:7px;background:rgba(190, 182, 130,0.13);border-radius:3px;overflow:hidden;margin:3px 0 4px">${fills}</div>`;
 
     const legendItems = legendOrder.map(([label, col]) =>
         `<span style="display:inline-flex;align-items:center;gap:3px;margin-right:7px;white-space:nowrap">` +
@@ -165,7 +128,7 @@ export function _buildLanduseStrip(landuseFeats) {
     const legend = `<div style="display:flex;flex-wrap:wrap;gap:1px 0;margin-top:1px">${legendItems}</div>`;
 
     return `<div style="margin-bottom:5px">` +
-        `<div style="font-size:9px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#a8a29e;margin-bottom:2px">Land use</div>` +
+        `<div class="title" style="font-size:11px;color:#a8a29e;margin-bottom:2px">Land Use</div>` +
         strip + legend + `</div>`;
 }
 
@@ -176,26 +139,12 @@ export function buildCorridorFeatureList(feats) {
     const landuseRaw = feats.filter(f => f.category === 'osmlanduse');
     const overpassRaw = feats.filter(f => f.category !== 'osmlanduse');
 
-    // ── Overpass: aggregate duplicates by (category, label), render one row each ──
+    // ── Overpass: one row per feature (the backend already merged duplicates) ──
     let overpassHtml = '';
     if (overpassRaw.length) {
-        const merged = [];
-        const mergeKey = f => `${f.category}|${featureLabel(f)}`;
-        const seen = new Map();
-        for (const f of overpassRaw) {
-            const k = mergeKey(f);
-            if (seen.has(k)) {
-                const m = merged[seen.get(k)];
-                for (const s of (f.segments || [])) m.segments.push(s);
-            } else {
-                seen.set(k, merged.length);
-                merged.push({...f, segments: [...(f.segments || [])]});
-            }
-        }
-
         let rows = '';
-        for (const f of merged) {
-            const col = featureColor(f);
+        for (const f of overpassRaw) {
+            const col = f.color;
             const segsArr = (f.segments || []).slice().sort((a, b) => a.t_start - b.t_start);
             const flagBlocker = f.is_blocker ? '<span style="color:#dc2626;font-size:9px;margin-left:4px">blocker</span>' : '';
             const flagWater = f.is_water ? '<span style="color:#0369a1;font-size:9px;margin-left:4px">water</span>' : '';
@@ -211,14 +160,14 @@ export function buildCorridorFeatureList(feats) {
                     const wVal = wAdj > 0 ? `calc(${barW}% - ${wAdj}px)` : `${barW}%`;
                     return `<div style="position:absolute;left:${xVal};width:${wVal};height:100%;background:${col};border-radius:2px"></div>`;
                 }).join('');
-                barHtml = `<div style="margin-top:2px;position:relative;height:5px;background:rgba(180,140,90,0.15);border-radius:2px;overflow:hidden">${fills}</div>`;
+                barHtml = `<div style="margin-top:2px;position:relative;height:5px;background:rgba(190, 182, 130,0.15);border-radius:2px;overflow:hidden">${fills}</div>`;
             }
 
             const valuePart = f.label ? _escXml(_formatTag(f.label)) : _escXml(f.category || '');
-            const namePart = f.label && f.name ? `<span style="font-weight:300">: ${_escXml(f.name)}</span>` : '';
-            const keyPart = f.label ? `<span style="color:#a8a29e;font-weight:300;font-size:9px;margin-left:4px">${_escXml(f.category || '')}</span>` : '';
+            const namePart = f.label && f.name ? `<span>: ${_escXml(f.name)}</span>` : '';
+            const keyPart = f.label ? `<span style="color:#a8a29e;font-size:9px;margin-left:4px">${_escXml(f.category || '')}</span>` : '';
             rows += `<div style="margin-bottom:5px">` +
-                `<div style="font-size:10px;font-weight:500;color:${col}">${valuePart}${namePart}${keyPart}` +
+                `<div style="font-size:10px;font-weight:600;color:${col}">${valuePart}${namePart}${keyPart}` +
                 flagBlocker + flagWater + `</div>` +
                 barHtml + `</div>`;
         }
@@ -231,5 +180,5 @@ export function buildCorridorFeatureList(feats) {
     const inner = (overpassHtml ? `<div style="margin-bottom:${landuseHtml ? 7 : 0}px">${overpassHtml}</div>` : '') +
         landuseHtml;
 
-    return `<div style="margin-top:4px;padding:7px 8px;background:rgba(0,0,0,0.03);border-radius:5px;border:1px solid rgba(180,140,90,0.15)">${inner}</div>`;
+    return `<div style="margin-top:4px;padding:7px 8px;background:rgba(0,0,0,0.03);border-radius:5px;border:1px solid rgba(190, 182, 130,0.15)">${inner}</div>`;
 }

@@ -8,7 +8,7 @@ from typing import Optional
 import numpy as np
 import shapely as _shapely_ufuncs
 from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import polygonize, unary_union
+from shapely.ops import polygonize, substring, unary_union
 from shapely.strtree import STRtree
 from shapely.validation import make_valid
 
@@ -48,14 +48,9 @@ _LANE_W = 3.25
 
 def infer_width(tags: dict) -> float:
     """Return total physical width in metres inferred from OSM tags."""
-    return infer_width_with_note(tags)[0]
-
-
-def infer_width_with_note(tags: dict) -> tuple[float, str]:
-    """Return (width_m, source_note) inferred from OSM tags."""
     if "width" in tags:
         try:
-            return float(tags["width"]), f"width={tags['width']}"
+            return float(tags["width"])
         except ValueError:
             pass
     hw = tags.get("highway", "")
@@ -63,19 +58,17 @@ def infer_width_with_note(tags: dict) -> tuple[float, str]:
         try:
             w = float(tags["lanes"]) * _LANE_W
             if hw not in ("footway", "path", "cycleway", "steps", "crossing"):
-                w += 2.0
-            return w, f"lanes={tags['lanes']}x{_LANE_W}+shoulders"
+                w += 2.0  # shoulders
+            return w
         except ValueError:
             pass
     if hw in HIGHWAY_W:
-        return HIGHWAY_W[hw], f"highway={hw}"
-    r = tags.get("railway", "")
-    if r in RAILWAY_W:
-        return RAILWAY_W[r], f"railway={r}"
-    p = tags.get("power", "")
-    if p in POWER_W:
-        return POWER_W[p], f"power={p}"
-    return 0.2, "default"
+        return HIGHWAY_W[hw]
+    if tags.get("railway") in RAILWAY_W:
+        return RAILWAY_W[tags["railway"]]
+    if tags.get("power") in POWER_W:
+        return POWER_W[tags["power"]]
+    return 0.2
 
 
 # ---------------------------------------------------------------------------
@@ -217,21 +210,21 @@ def _element_geom(el: dict, etype: str, nodes_by_id: dict, ways_by_id: dict,
 _JSON_LABEL_KEYS: list[str] = sorted(_fm.KEYS)
 
 
-def _classify_flags(tags: dict) -> tuple[bool, bool, bool, bool]:
-    """Return (is_los_blocker, is_buf_blocker, is_water, is_anchor).
+def _classify(tags: dict) -> tuple[bool, bool, bool, bool, str | None, str | None]:
+    """Return (is_los_blocker, is_buf_blocker, is_water, is_anchor, label, category).
 
-    Looks up the first matching key present in the feature map.  Tags whose key
-    is not covered by the CSV at all are silently ignored (not treated as blockers).
+    Uses the first feature-map key present in tags (label = its value, category
+    = the key). Tags whose key is not covered by the CSV at all are ignored
+    (not treated as blockers): all False, label/category None.
     """
-    for jkey in _JSON_LABEL_KEYS:
-        val = tags.get(jkey)
-        if val is not None and _fm.covered(jkey, val):
-            p = _fm.props(jkey, val)
+    for key in _JSON_LABEL_KEYS:
+        val = tags.get(key)
+        p = _fm.props(key, val) if val is not None else None
+        if p:
             if p.get("anchor"):
-                return False, False, False, True
-            is_water = bool(p.get("water"))
-            return not bool(p.get("los")), not bool(p.get("buffer")), is_water, False
-    return False, False, False, False
+                return False, False, False, True, None, None
+            return not p.get("los"), not p.get("buffer"), bool(p.get("water")), False, val, key
+    return False, False, False, False, None, None
 
 
 def _blocking_geom(el: dict, etype: str, tags: dict,
@@ -254,19 +247,6 @@ def _blocking_geom(el: dict, etype: str, tags: dict,
     return geom
 
 
-def _feature_label_category(tags: dict) -> tuple:
-    """Return (label, category) for corridor display, or (None, None)."""
-    name = tags.get("name")
-    for jkey in _JSON_LABEL_KEYS:
-        val = tags.get(jkey)
-        if val is not None and _fm.covered(jkey, val):
-            p = _fm.props(jkey, val)
-            if p.get("anchor"):
-                return None, None, None
-            return val, name, jkey
-    return None, None, None
-
-
 # ---------------------------------------------------------------------------
 # Unified spatial index
 # ---------------------------------------------------------------------------
@@ -276,7 +256,6 @@ def build_all_indices(
     nodes_by_id: dict,
     ways_by_id: dict,
     anchors: list[Anchor],
-    geom_cache: dict[tuple[str, int], object] | None = None,
     mid_lat: float = 45.0,
 ) -> tuple:
     """Single classification pass over all OSM elements.
@@ -284,11 +263,9 @@ def build_all_indices(
     Returns:
         element_tree : STRtree over all OsmRecord geometries
         records      : list[OsmRecord], indexed parallel to element_tree
-        anchor_tree  : STRtree over anchor trunk buffers
-        anchor_geoms : list of Shapely geometries
-        anchor_ids   : list[int] parallel to anchor_geoms
     """
     records: list[OsmRecord] = []
+    geom_cache: dict = {}  # (type, id) -> geometry: a way used by several relations is built once
 
     for el in elements:
         raw_tags = el.get("tags") or {}
@@ -297,14 +274,9 @@ def build_all_indices(
         etype = el["type"]
         eid = el["id"]
 
-        is_los_b, is_buf_b, is_water, is_anchor = _classify_flags(raw_tags)
-        if is_anchor:
-            continue  # handled as trunk buffers below
-
-        label, osm_name, category = _feature_label_category(raw_tags)
-
-        if not is_los_b and not is_buf_b and not is_water and label is None:
-            continue  # no classification, no display — skip
+        is_los_b, is_buf_b, is_water, is_anchor, label, category = _classify(raw_tags)
+        if is_anchor or label is None:
+            continue  # anchors: trunk buffers below; unclassified: skip
 
         if is_los_b or is_buf_b:
             geom = _blocking_geom(el, etype, raw_tags, nodes_by_id, ways_by_id, geom_cache, mid_lat)
@@ -318,38 +290,21 @@ def build_all_indices(
             continue
 
         records.append(OsmRecord(
-            geom, is_los_b, is_buf_b, is_water, None, label, osm_name, category,
+            geom, is_los_b, is_buf_b, is_water, None, label, raw_tags.get("name"), category,
             tags=raw_tags, osm_id=eid, osm_type=etype,
         ))
 
     # Anchor trunk buffers — synthetic blockers for both zones, no tags
-    anchor_geoms: list = []
-    anchor_ids: list[int] = []
     for a in anchors:
         buf = Point(a.lon, a.lat).buffer(anchor_buffer_deg(a))
-        anchor_geoms.append(buf)
-        anchor_ids.append(a.id)
         records.append(OsmRecord(buf, True, True, False, a.id, None, None, None))
 
-    element_tree = STRtree([r.geom for r in records])
-    anchor_tree = STRtree(anchor_geoms) if anchor_geoms else STRtree([])
-
-    return element_tree, records, anchor_tree, anchor_geoms, anchor_ids
+    return STRtree([r.geom for r in records]), records
 
 
 # ---------------------------------------------------------------------------
 # Line-of-sight
 # ---------------------------------------------------------------------------
-
-def _shrink_line_frac(lon1: float, lat1: float, lon2: float, lat2: float,
-                      frac: float) -> LineString:
-    """Shrink line by `frac` of its length from each endpoint."""
-    nlon1 = lon1 + (lon2 - lon1) * frac
-    nlat1 = lat1 + (lat2 - lat1) * frac
-    nlon2 = lon2 - (lon2 - lon1) * frac
-    nlat2 = lat2 - (lat2 - lat1) * frac
-    return LineString([(nlon1, nlat1), (nlon2, nlat2)])
-
 
 def _clearance_deg(clearance_m: float, mid_lat: float) -> float:
     """Convert a clearance distance in metres to degrees.
@@ -375,7 +330,7 @@ def _buffer_rect(a: Anchor, b: Anchor, mid_lat: float, clearance_m: float):
     """
     if clearance_m <= 0.0:
         return None
-    center = _shrink_line_frac(a.lon, a.lat, b.lon, b.lat, 0.1)
+    center = substring(LineString([(a.lon, a.lat), (b.lon, b.lat)]), 0.1, 0.9, normalized=True)
     return center.buffer(_clearance_deg(clearance_m, mid_lat), cap_style=2)
 
 
@@ -418,6 +373,17 @@ def check_los(
 # Corridor feature extraction
 # ---------------------------------------------------------------------------
 
+def _merge_intervals(intervals) -> list[list[float]]:
+    """Sort [start, end] intervals and merge those that overlap or touch (1e-4)."""
+    merged: list[list[float]] = []
+    for s, e in sorted(intervals):
+        if merged and s <= merged[-1][1] + 1e-4:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    return merged
+
+
 def _intersection_to_t_segments(intersection, baseline: LineString) -> list[dict]:
     """Project an intersection geometry onto the normalized baseline → [{t_start, t_end}]."""
     if intersection is None or intersection.is_empty:
@@ -439,18 +405,7 @@ def _intersection_to_t_segments(intersection, baseline: LineString) -> list[dict
     else:
         _add(intersection)
 
-    if not sub:
-        return []
-
-    sub.sort()
-    merged: list[list[float]] = [list(sub[0])]
-    for s, e in sub[1:]:
-        if s <= merged[-1][1] + 1e-4:
-            merged[-1][1] = max(merged[-1][1], e)
-        else:
-            merged.append([s, e])
-
-    return [{"t_start": round(s, 3), "t_end": round(e, 3)} for s, e in merged]
+    return [{"t_start": round(s, 3), "t_end": round(e, 3)} for s, e in _merge_intervals(sub)]
 
 
 def get_corridor_features(
@@ -503,20 +458,15 @@ def get_corridor_features(
                 "name": rec.name,
                 "is_blocker": rec.is_los_blocker or rec.is_buf_blocker,
                 "is_water": rec.is_water,
+                "color": _fm.props(rec.category, rec.label).get("color") or "#64748b",
                 "tags": rec.tags or {},
                 "segments": segments,
             })
 
     # Merge overlapping segments within each feature and sort by first appearance
     for f in features:
-        segs = sorted(f["segments"], key=lambda s: s["t_start"])
-        merged: list[dict] = []
-        for s in segs:
-            if merged and s["t_start"] <= merged[-1]["t_end"] + 1e-4:
-                merged[-1]["t_end"] = max(merged[-1]["t_end"], s["t_end"])
-            else:
-                merged.append(dict(s))
-        f["segments"] = merged
+        f["segments"] = [{"t_start": s, "t_end": e}
+                         for s, e in _merge_intervals((s["t_start"], s["t_end"]) for s in f["segments"])]
 
     features.sort(key=lambda f: f["segments"][0]["t_start"] if f["segments"] else 2.0)
     return features

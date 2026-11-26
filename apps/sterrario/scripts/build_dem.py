@@ -20,7 +20,7 @@ Source files are downloaded once into the shared engine cache
 ($MAPENGINE_CACHE_DIR, default ~/.cache/mapengine/dem/).
 
 Usage:
-    python3 build_dem.py [--buffer 1500] [--maxzoom 17] [--only NAME] [path/to/file.gpx ...]
+    python3 build_dem.py [--buffer 1500] [--maxzoom 17] [--only NAME] [--resume] [path/to/file.gpx ...]
 """
 import math
 import argparse
@@ -65,13 +65,14 @@ def main():
     ap.add_argument("--maxzoom", type=int, default=17)
     ap.add_argument("--only", help="build just this source (by name) for a quick test")
     ap.add_argument("--out", type=Path, default=OUT_DIR, help="output dir (the viewer reads data/.generated/dem)")
+    ap.add_argument("--resume", action="store_true", help="keep the maxzoom tiles already baked (after an interrupted run)")
     args = ap.parse_args()
 
     gpx_paths = args.gpx or sorted(p for p in (PROJECT_DIR / "data").glob("*.gpx") if not p.name.startswith("."))
     sources = [s for s in SOURCES if not args.only or s["name"] == args.only]
     area = corridor(gpx_paths, args.buffer)
     print(f"{len(gpx_paths)} GPX file(s), corridor {area.area / 1e6:.0f} km² (mercator), sources: {', '.join(s['name'] for s in sources)}")
-    bake_area(area, args.out, args.maxzoom, sources)
+    bake_area(area, args.out, args.maxzoom, sources, resume=args.resume)
 
 
 if __name__ == "__main__":

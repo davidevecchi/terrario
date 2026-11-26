@@ -1,19 +1,13 @@
 """OSM data for a bbox (via the shared map engine) and parsing into anchors/elements."""
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
-from threading import Lock
+from functools import lru_cache
 
 from mapengine import osm
 
 from . import feature_map as _fm
 from . import osm_local
-
-_CACHE: dict = {}
-_CACHE_LOCK = Lock()
-_CACHE_TTL = 300  # seconds, merged result per bbox
-
 
 @dataclass
 class Anchor:
@@ -28,23 +22,16 @@ class Anchor:
 def fetch_osm(south: float, west: float, north: float, east: float) -> dict:
     """Overpass-shaped {"elements", "bbox"} with every feature_map key: from the
     local Geofabrik extract when its region is downloaded (python -m
-    backend.osm_local), else Overpass tiles -- see mapengine.osm.fetch_bbox."""
-    key = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
-    now = time.time()
+    backend.osm_local), else Overpass tiles -- see mapengine.osm.fetch_bbox.
+    Callers must not change the result: it is cached."""
+    return _fetch(round(south, 5), round(west, 5), round(north, 5), round(east, 5))
 
-    with _CACHE_LOCK:
-        # Prune expired entries on every call (hit or miss) to prevent unbounded growth
-        for k in [k for k, v in _CACHE.items() if now - v["ts"] >= _CACHE_TTL]:
-            del _CACHE[k]
-        cached = _CACHE.get(key)
-        if cached and now - cached["ts"] < _CACHE_TTL:
-            return cached["data"]
 
-    data = osm.fetch_bbox(south, west, north, east, _fm.ALL_KEYS)
+@lru_cache(maxsize=4)  # the merged result per bbox; the tiles under it are cached on disk
+def _fetch(south: float, west: float, north: float, east: float) -> dict:
+    data = osm.fetch_bbox(south, west, north, east, _fm.KEYS)
     if data["regions"]:  # Overpass selects by geometry already; local extracts select by node
         osm_local.add_long_spans(data["elements"], data["regions"], (south, west, north, east))
-    with _CACHE_LOCK:
-        _CACHE[key] = {"ts": time.time(), "data": data}
     return data
 
 

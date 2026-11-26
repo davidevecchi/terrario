@@ -47,6 +47,7 @@ export const ICO_CODEPOINT = {
 
   // Map layer-switcher pictograms (js/map-layers.js's LAYER_ICON/buildLayerSwitcher).
   satellite_alt: "\ueb3a",
+  cell_tower: "\uebba",
   terrain: "\ue564",
   hiking: "\ue50a",
   map: "\ue55b",

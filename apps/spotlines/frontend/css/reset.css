@@ -6,8 +6,38 @@
 
 body {
     overflow: hidden;
-    font-family: 'Geologica', system-ui, sans-serif;
-    font-weight: 300;
+}
+
+/* ── Typography: every font-family in the app is set here, by role ──
+   Weights:  text 400, emphasis 600 · titles 700 · data 400, key values 700
+   (Courier Prime has 400 and 700 only) */
+/* Text: everything, unless a role below applies */
+body, input, select, button {
+    font-family: var(--font-body);
+    font-weight: 400;
+}
+
+b, strong {
+    font-weight: 600;
+}
+
+/* Titles: every collapsible header, dialog headings and .title */
+summary, .title, h3 {
+    font-family: var(--font-display);
+    color: var(--pink);
+    font-weight: 700;
+}
+
+/* Data: elements that show only values (numbers with units) */
+.mini-input, .input-unit, .field-label strong,
+.rig-row, .metrics-pill, .anc-elev, .sl-detail .dist,
+.tip-dist, #elev-tip, .sl-label, #legend-labels, .dd-table td:last-child, svg text {
+    font-family: var(--font-data);
+}
+
+/* Words inside a data element */
+.data-note {
+    font-family: var(--font-body);
 }
 
 #map {

@@ -1,42 +1,104 @@
 /* ── Filter panel internals ── */
-.panel-title {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-    color: var(--text-label);
-    margin-bottom: 11px;
-}
-
 /* App header inside filter panel */
 .app-header {
     display: flex;
     align-items: center;
     gap: 8px;
     margin-bottom: 0;
+    padding: 6px 0;
 }
 
-.app-logo {
-    width: 28px;
-    height: 22px;
-    flex-shrink: 0;
-    color: var(--color-primary);
+/* Header logo: the line length range control (js/len-logo.js) */
+@font-face {
+    font-family: 'Fraunces Logo';
+    font-weight: 900;
+    src: url(../fraunces-logo.woff2) format('woff2');
+}
+.len-logo {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    touch-action: none;
+    user-select: none;
+}
+.len-logo .word {
+    font: 900 22px 'Fraunces Logo', Fraunces, serif;
+    font-variation-settings: 'opsz' 9, 'SOFT' 0, 'WONK' 1;
+    font-kerning: none;
+    fill: var(--mode);
+    transition: fill 0.3s;
+}
+/* Title in the mode colour, the lines in the other one (so they stay apart) */
+.len-logo .web { fill: var(--mode-alt); transition: fill 0.3s; }
+.len-logo .sim-walker { stroke: #ec7d57; stroke-width: 1.6; stroke-linecap: round; }  /* the pin's coral */
+.len-logo .sim-line { fill: none; stroke: var(--mode-alt); stroke-width: 1.1; stroke-linejoin: round; transition: stroke 0.3s; }
+.len-logo .sim-ghost { fill: none; stroke: var(--mode-alt); stroke-width: 1.1; stroke-dasharray: 2 1.5; transition: stroke 0.3s; }  /* the line up to the walker */
+/* The ground in the shirt's colours: solid khaki earth (the oval), teal grass (the lettering); highline soil brown */
+.len-logo .earth { fill: var(--khaki); }
+.len-logo.high .earth { fill: var(--soil); }
+.len-logo.high .ground { stroke: var(--soil-dark); }
+.len-logo .ground { fill: none; stroke: var(--khaki-dark); stroke-width: 1; stroke-linejoin: round; }
+.len-logo .grass { fill: none; stroke: var(--teal); stroke-width: 0.7; stroke-linecap: round; }
+.len-logo .post { stroke: var(--mode-dark); stroke-width: 1.3; stroke-linecap: round; }
+.len-logo .bolt { fill: var(--mode-dark); }
+.len-logo .pin { fill: #ec7d57; }
+.len-logo .hit { fill: transparent; }
+.len-logo .lines, .len-logo .hit { cursor: ew-resize; }
+.len-logo .ping .hit, .len-logo .pin { cursor: ew-resize; }
+.len-logo .sim .hit { cursor: pointer; }
+.len-logo .lines:hover, .len-logo .linesg:focus-visible .lines, .len-logo.dragging .lines { fill: var(--mode-dark); }
+.len-logo .len-val.num:hover, .len-logo .len-val.num:focus-visible { fill: var(--mode); }
+.len-logo .ping:hover .pin, .len-logo .ping:focus-visible .pin, .len-logo.dragging .pin { fill: #d9663f; }
+.len-logo [tabindex]:focus { outline: none; }  /* SVG groups draw no outline: the rules above mark focus */
+.len-logo .len-val { font: 700 10px var(--font-data); fill: var(--mode-dark); transition: fill 0.3s; pointer-events: none; }
+.len-logo .len-val.num { pointer-events: auto; cursor: ew-resize; }
+.len-logo.dragging, .len-logo.dragging * { cursor: grabbing; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Park line / Highline tabs (#panel-filters[data-tab]) */
+/* Mode colour: teal for park lines, pink for highlines (tabs, length slider, map outline) */
+#panel-filters { --mode: var(--teal); --mode-dark: var(--teal-dark); --mode-alt: var(--pink); }
+#panel-filters[data-tab="high"] { --mode: var(--pink); --mode-dark: var(--pink-dark); --mode-alt: var(--teal); }
+
+/* Thin segmented control: one track, the selected tab a pill in the mode colour */
+.mode-tabs {
+    display: flex;
+    gap: 2px;
+    margin-top: 6px;
+    padding: 2px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.55);
+    border: 1px solid var(--surface-border-input);
 }
 
-.app-name {
-    font-family: 'Geologica', system-ui, sans-serif;
-    font-size: 15px;
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    color: var(--text-dark);
-    line-height: 1;
-}
-
-/* Section separator */
-.section-sep {
+.mode-tabs button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 2px 0;
     border: none;
-    border-top: 1px solid var(--surface-border-light);
-    margin: 12px 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--text-label);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+}
+
+.mode-tabs button .material-symbols-rounded { font-size: 16px; }
+.mode-tabs button:hover { color: var(--mode-dark); }
+
+.mode-tabs button[aria-selected="true"] {
+    background: var(--mode);
+    color: #fff;
+}
+
+#panel-filters[data-tab="park"] [data-only="high"] {
+    display: none;
 }
 
 /* Panel sections with hairline dividers */
@@ -48,13 +110,14 @@
     border-top: 1px solid var(--surface-border);
 }
 
-.section-hint {
-    margin-left: auto;
-    font-size: 12px;
-    font-weight: 300;
-    letter-spacing: 0;
-    text-transform: none;
+.rig-row {
+    margin: 4px 0 2px;
+    font-size: 11px;
     color: var(--text-muted);
+}
+
+.rig-row.bad {
+    color: #b91c1c;
 }
 
 /* Status chip */
@@ -63,7 +126,7 @@
     font-size: 11px;
     line-height: 1.4;
     min-height: 22px;
-    padding: 3px 9px;
+    padding: 3px 9px 3px 7px;
     border-radius: 20px;
     display: inline-flex;
     align-items: center;
@@ -138,18 +201,19 @@
 }
 
 .section-details summary {
-    font-size: 10px;
+    font-family: var(--font-display);
+    font-size: 15px;
     font-weight: 600;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-    color: var(--text-label);
+    letter-spacing: 0.01em;
+    color: var(--mode);
+    transition: color 0.3s;
     cursor: pointer;
     list-style: none;
     display: flex;
     align-items: center;
     gap: 5px;
     user-select: none;
-    height: 18px;
+    height: 20px;
 }
 
 .section-details summary::-webkit-details-marker {
@@ -157,11 +221,15 @@
 }
 
 .section-details summary::before {
-    content: '▸';
-    font-size: 8px;
+    content: 'chevron_right';
+    font-family: 'Material Symbols Rounded';
+    font-size: 16px;
+    font-weight: 400;
     color: var(--text-subtle);
-    transition: transform 0.18s;
+    transition: transform 0.18s, color 0.15s;
     display: inline-block;
+    order: -1;
+    margin-right: -2px;
 }
 
 .section-details[open] summary::before {
@@ -169,7 +237,7 @@
 }
 
 .section-details summary:hover {
-    color: var(--text-base);
+    color: var(--mode-dark);
 }
 
 .section-details summary:hover::before {
@@ -183,6 +251,28 @@
     margin: 6px 0 2px 0;
 }
 
+.section-details[open] .section-body {
+    animation: section-in 0.18s ease-out;
+}
+
+@keyframes section-in {
+    from { opacity: 0; transform: translateY(-3px); }
+    to   { opacity: 1; transform: none; }
+}
+
+.sub-head {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--text-subtle);
+    margin: 6px 0 -3px;
+}
+
+.sub-head:first-child {
+    margin-top: 0;
+}
+
 .section-row {
     display:flex;
     gap:12px;
@@ -190,8 +280,11 @@
 }
 
 .field-label {
-    font-size: 11px;
-    color: var(--text-med);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--text-subtle);
     margin-bottom: 5px;
     display: flex;
     justify-content: space-between;
@@ -201,46 +294,7 @@
 .field-label strong {
     color: var(--text-dark);
     font-size: 12px;
-    font-weight: 500;
-}
-
-/* noUiSlider skin */
-.noUi-target {
-    background: var(--surface-border-light);
-    border: 1px solid rgba(180, 140, 90, 0.28);
-    box-shadow: none;
-    height: 4px;
-    border-radius: 2px;
-}
-
-.noUi-connect {
-    background: var(--color-primary);
-}
-
-.noUi-handle {
-    background: #fff;
-    border: 2px solid var(--color-primary);
-    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.18);
-    width: 14px !important;
-    height: 14px !important;
-    right: -7px !important;
-    top: -6px !important;
-    border-radius: 50%;
-    cursor: pointer;
-}
-
-.noUi-handle::before, .noUi-handle::after {
-    display: none;
-}
-
-.noUi-tooltip {
-    font-size: 10px;
-    padding: 1px 5px;
-    background: var(--text-base);
-    border: none;
-    color: #fff;
-    border-radius: 3px;
-    bottom: 130%;
+    font-weight: 700;
 }
 
 /* Mini inputs */
@@ -270,11 +324,14 @@
     height: 28px;
     padding: 0 7px;
     border: 1px solid var(--surface-border-input);
-    border-radius: var(--radius-input);
+    border-radius: var(--radius-btn);
+    font-family: var(--font-data);
     font-size: 13px;
     color: var(--text-base);
     background: rgba(255, 255, 255, 0.7);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
     box-sizing: border-box;
+    transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .mini-input::-webkit-inner-spin-button {
@@ -283,8 +340,8 @@
 
 .mini-input:focus {
     outline: none;
-    border-color: var(--color-primary);
-    box-shadow: 0 0 0 2px rgba(180, 83, 9, 0.12);
+    border-color: var(--mode);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--mode) 28%, transparent);
 }
 
 .mini-input:disabled {
@@ -296,14 +353,9 @@
 }
 
 .input-unit {
+    font-family: var(--font-data);
     font-size: 12px;
     color: var(--text-med);
-}
-
-.input-row {
-    display: flex;
-    align-items: center;
-    gap: 5px;
 }
 
 
@@ -312,18 +364,22 @@ select.mini-select {
     height: 28px;
     padding: 0 7px;
     border: 1px solid var(--surface-border-input);
-    border-radius: var(--radius-input);
+    border-radius: var(--radius-btn);
+    font-family: var(--font-data);
     font-size: 13px;
     color: var(--text-base);
     background: rgba(255, 255, 255, 0.7);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
     cursor: pointer;
     appearance: auto;
     box-sizing: border-box;
+    transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 select.mini-select:focus {
     outline: none;
-    border-color: var(--color-primary);
+    border-color: var(--mode);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--mode) 28%, transparent);
 }
 
 /* Buttons */
@@ -337,11 +393,10 @@ select.mini-select:focus {
     flex: 1;
     padding: 7px 0;
     background: rgba(255, 255, 255, 0.65);
-    border: 1px solid rgba(180, 140, 90, 0.35);
+    border: 1px solid rgba(190, 182, 130, 0.35);
     border-radius: var(--radius-btn);
     font-size: 12px;
-    font-weight: 500;
-    color: var(--text-muted);
+    color: var(--teal-dark);
     cursor: pointer;
     transition: background 0.15s, border-color 0.15s;
 }
@@ -351,15 +406,15 @@ select.mini-select:focus {
 }
 
 .btn-secondary.active {
-    background: var(--color-primary-amber);
-    border-color: var(--color-primary);
-    color: var(--color-primary-dark);
+    background: color-mix(in srgb, var(--mode) 16%, transparent);
+    border-color: var(--mode);
+    color: var(--mode-dark);
 }
 
 .btn-primary {
     flex: 1;
     padding: 7px 0;
-    background: var(--color-primary);
+    background: var(--mode);
     border: none;
     border-radius: var(--radius-btn);
     font-size: 12px;
@@ -370,7 +425,7 @@ select.mini-select:focus {
 }
 
 .btn-primary:hover:not(:disabled) {
-    background: var(--color-primary-dark);
+    background: var(--mode-dark);
 }
 
 .btn-primary:disabled {
@@ -378,3 +433,46 @@ select.mini-select:focus {
     cursor: not-allowed;
     color: var(--text-subtle);
 }
+
+/* Anchor data download dialog (index.html #dataDialog): not modal, so it floats
+   over the map (top right) and the map stays usable for the pin and the drawing. */
+.data-dialog {
+    position: fixed;
+    inset: 12px 64px auto auto;  /* clear of the map controls on the right edge */
+    margin: 0;
+    z-index: 1000;
+    width: min(380px, calc(100vw - 32px));
+    max-height: calc(100vh - 24px);
+    overflow: auto;
+    padding: 14px 16px;
+    border: 1px solid var(--surface-border);
+    border-radius: var(--radius-panel);
+    background: var(--surface-bg-solid);
+    color: var(--text-base);
+    box-shadow: var(--shadow-island);
+    font-size: 12px;
+}
+@media (max-width: 600px) {
+    .data-dialog { inset: auto 16px 16px 16px; width: auto; max-height: 60vh; }
+}
+.dd-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.dd-head h3 { margin: 0; font-size: 14px; }
+.dd-x { border: none; background: none; font-size: 20px; line-height: 1; color: var(--text-muted); cursor: pointer; padding: 0 4px; }
+.dd-x:hover { color: var(--text-dark); }
+.dd-note { margin: 0 0 10px; color: var(--text-muted); line-height: 1.4; }
+.dd-modes { margin-bottom: 8px; }
+.dd-row { margin-bottom: 8px; }
+.dd-row .btn-secondary { flex: none; padding: 5px 10px; margin-top: 4px; }
+.dd-hint { color: var(--teal-dark); margin-bottom: 4px; }
+.dd-radius { display: flex; align-items: center; gap: 8px; color: var(--text-label); }
+.dd-radius input { flex: 1; accent-color: var(--teal); }
+.dd-radius output { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.dd-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+.dd-table td { padding: 3px 0; border-bottom: 1px solid var(--surface-border-light); }
+.dd-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.dd-table tr.dd-total td { font-weight: 600; border-bottom: none; }
+.dd-check { display: block; margin-bottom: 10px; color: var(--text-label); }
+.dd-noask { margin: 10px 0 0; color: var(--text-subtle); }
+.dd-progress { margin-bottom: 10px; }
+.dd-progress progress { width: 100%; accent-color: var(--teal); }
+.dd-progress div { color: var(--text-muted); margin-top: 2px; }

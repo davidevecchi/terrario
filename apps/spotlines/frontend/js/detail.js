@@ -1,57 +1,49 @@
 import { detailState, selectionState } from './state.js';
-import { map } from './map.js';
-import { elevSvg, elevProfileSvgCompact, _smoothElevs } from './elev-profile.js';
-import { _updateCatenaryAt } from './catenary-ui.js';
+import { map, setData, pointFeature, hideTip } from './map.js';
+import { elevSvg, elevProfileSvgCompact, _smoothElevs, _svgDims } from './elev-profile.js';
+import { _updateCatenaryAt, lineQuery } from './catenary-ui.js';
 import {
-    _PLACE_CATS, featureColor, featureLabel, _escXml, _formatTag,
+    _PLACE_CATS, featureLabel, _escXml,
     featuresAtT, kindLabel, computeBearing, cardinal, compassSvg,
     anchorIcon, buildCorridorFeatureList
 } from './corridor.js';
 import { _dimOthers, _restoreAll } from './selection.js';
+import { isTerrainActive } from '../engine/js/map.js';
+import { pickSelected3d } from './lines-3d.js';
+
+// "↗4.2°" rising A→B, "↘" falling, "→" flat; '' without a slope.
+function _slopeTxt(p) {
+    if (p.slope_deg == null) return '';
+    const rise = (p.elev_b != null && p.elev_a != null) ? (p.elev_b - p.elev_a) : 0;
+    return (rise > 0.5 ? '↗' : rise < -0.5 ? '↘' : '→') + p.slope_deg + '°';
+}
+
+// Line height at each anchor: ground + the backend's rig height (0 when unknown).
+const _lineEnds = p => [p.elev_a, p.elev_b].map((e, i) => e == null ? null : e + ((i ? p.rig_b_m : p.rig_a_m) ?? 0));
 
 export function buildTooltip(p) {
-    const rise = (p.elev_b != null && p.elev_a != null) ? (p.elev_b - p.elev_a) : 0;
-    const dir = p.slope_deg != null ? (rise > 0.5 ? '↗' : rise < -0.5 ? '↘' : '→') : '';
-    const sdeg = p.slope_deg != null ? ` <span style="font-size:10px;font-weight:300;color:#78716c">${dir}${p.slope_deg}°</span>` : '';
-    const svg = elevProfileSvgCompact(p.terrain_elevs, p.elev_a, p.elev_b);
+    const sdeg = p.slope_deg != null ? ` <span style="font-size:10px;font-weight:400;color:#78716c">${_slopeTxt(p)}</span>` : '';
+    const svg = elevProfileSvgCompact(p.terrain_elevs, ..._lineEnds(p));
     return `<div class="tip-dist">${p.distance_m} m${sdeg}</div>${svg ? svg : ''}`;
 }
 
 export function buildSelectedTooltip(p, t) {
     const distFromA = Math.round(p.distance_m * t);
     const total = Math.round(p.distance_m);
-    const distPart = `${distFromA}m <span style="font-weight:300">/ ${total}m</span>`;
+    const distPart = `${distFromA}m <span style="font-weight:400">/ ${total}m</span>`;
     const at = featuresAtT(p.corridor_features, t);
     const terrainPart = at.length
-        ? `<span style="font-weight:300;color:#78716c">&ensp;${_escXml(featureLabel(at[0]))}</span>`
+        ? `<span class="data-note" style="color:#78716c">&ensp;${_escXml(featureLabel(at[0]))}</span>`
         : '';
     return `<div class="tip-dist">${distPart}${terrainPart}</div>`;
 }
 
-function _svgDims(svg) {
-    return {
-        padLeft: +svg.dataset.pl, innerW: +svg.dataset.iw,
-        padTop: +svg.dataset.pt, innerH: +svg.dataset.ih,
-        minElev: +svg.dataset.mn, maxElev: +svg.dataset.mx,
-    };
-}
-
 function _updateElevMarker(lat, lon) {
-    if (!detailState.elevMarker) {
-        detailState.elevMarker = L.circleMarker([lat, lon], {
-            radius: 7, color: '#f97316', fillColor: '#f97316',
-            fillOpacity: 0.85, weight: 2.5, pane: 'markerPane',
-        }).addTo(map);
-    } else {
-        detailState.elevMarker.setLatLng([lat, lon]);
-    }
+    setData('cursor', [pointFeature([lon, lat])]);
 }
 
 function _removeElevMarker() {
-    if (detailState.elevMarker) {
-        map.removeLayer(detailState.elevMarker);
-        detailState.elevMarker = null;
-    }
+    setData('cursor', []);
 }
 
 function _updateElevCursorAt(t, tooltipClientX, tooltipClientY) {
@@ -98,39 +90,34 @@ function _hideCursor() {
     if (detailState.svgCursorState) detailState.svgCursorState.cursorG.setAttribute('display', 'none');
     document.getElementById('elev-tip').style.display = 'none';
     _removeElevMarker();
-    if (selectionState.selectedLayer && selectionState.selectedLayer.getTooltip() && detailState.currentPair) {
-        selectionState.selectedLayer.setTooltipContent(buildTooltip(detailState.currentPair.p));
-    }
 }
 
 const _MAP_HOVER_PX = 12; // pixel snap distance
+
+// Fraction along the flat (draped) line under a screen point, or null if farther than _MAP_HOVER_PX.
+function _flatHoverT(pM, [[lonA, latA], [lonB, latB]]) {
+    const pA = map.project([lonA, latA]);
+    const pB = map.project([lonB, latB]);
+    const dx = pB.x - pA.x, dy = pB.y - pA.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((pM.x - pA.x) * dx + (pM.y - pA.y) * dy) / len2));
+    return Math.hypot(pM.x - pA.x - t * dx, pM.y - pA.y - t * dy) > _MAP_HOVER_PX ? null : t;
+}
 
 function _onMapHover(e) {
     if (!detailState.svgCursorState || !detailState.currentPair) return;
     const {coords} = detailState.currentPair;
     if (!coords || coords.length < 2) return;
     const [[lonA, latA], [lonB, latB]] = coords;
-
-    // Work in pixel space for threshold check and t computation
-    const pA = map.latLngToContainerPoint([latA, lonA]);
-    const pB = map.latLngToContainerPoint([latB, lonB]);
-    const pM = e.containerPoint;
-    const dx = pB.x - pA.x, dy = pB.y - pA.y;
-    const len2 = dx * dx + dy * dy;
-    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((pM.x - pA.x) * dx + (pM.y - pA.y) * dy) / len2));
-    const nearX = pA.x + t * dx, nearY = pA.y + t * dy;
-    const dist = Math.hypot(pM.x - nearX, pM.y - nearY);
-
-    if (dist > _MAP_HOVER_PX) {
+    const t = isTerrainActive() ? pickSelected3d(e.point) : _flatHoverT(e.point, coords);
+    if (t == null) {
         _hideCursor();
         return;
     }
 
+    hideTip();  // #elev-tip (positioned at the cursor) shows the distance along the line instead
     _updateElevCursorAt(t, e.originalEvent.clientX, e.originalEvent.clientY);
     _updateElevMarker(latA + t * (latB - latA), lonA + t * (lonB - lonA));
-    if (selectionState.selectedLayer && selectionState.selectedLayer.getTooltip()) {
-        selectionState.selectedLayer.setTooltipContent(buildSelectedTooltip(detailState.currentPair.p, t));
-    }
 }
 
 export function _attachElevHover() {
@@ -149,7 +136,8 @@ export function _attachElevHover() {
     const overlay = svg.querySelector('.elev-overlay');
     if (!overlay) return;
 
-    const smoothed = _smoothElevs(detailState.currentPair.p.terrain_elevs || []);
+    const {p} = detailState.currentPair;
+    const smoothed = _smoothElevs(p.terrain_profile || p.terrain_elevs || []);
     detailState.svgCursorState = {cursorG, cLine, cDot, padLeft, innerW, padTop, innerH, minElev, maxElev, n, smoothed};
 
     overlay.addEventListener('mousemove', e => {
@@ -189,9 +177,7 @@ export function buildDetailHtml(p, coords) {
     }
 
     // ── Slope direction ──────────────────────────────────────────────────────
-    const rise = (p.elev_b != null && p.elev_a != null) ? (p.elev_b - p.elev_a) : 0;
-    const sDir = p.slope_deg != null ? (rise > 0.5 ? '↗' : rise < -0.5 ? '↘' : '→') : '';
-    const slopeTxt = p.slope_deg != null ? ` <span class="slope-suf">${sDir}${p.slope_deg}°</span>` : '';
+    const slopeTxt = p.slope_deg != null ? ` <span class="slope-suf">${_slopeTxt(p)}</span>` : '';
 
     // ── Anchor summary line ──────────────────────────────────────────────────
     const iconA = anchorIcon(p.anchor_a_kind, p.anchor_a_tags);
@@ -202,10 +188,14 @@ export function buildDetailHtml(p, coords) {
         ? `<button class="compass-btn" onclick="focusLine()" title="Focus · ${Math.round(deg)}° ${cardinal(deg)}">${compassSvg(deg)}</button>`
         : '';
     const waterBadge = p.over_water ? `<div style="margin-bottom:5px">${'<span class="water-tag">Water crossing</span>'}</div>` : '';
-    const blockedBadge = p._custom_blocked_label
-        ? `<div style="margin-bottom:5px"><span style="display:inline-block;background:#fee2e2;color:#991b1b;border:1px solid #fecaca;border-radius:3px;padding:1px 7px;font-size:11px;font-weight:500">⚠ ${_escXml(p._custom_blocked_label)}</span></div>`
-        : (p.custom_pair && !p.los_blocked ? `<div style="margin-bottom:5px"><span style="display:inline-block;background:#d1fae5;color:#065f46;border:1px solid #a7f3d0;border-radius:3px;padding:1px 7px;font-size:11px;font-weight:500">✓ Clear</span></div>` : '');
+    const block = _blockLabel(p);
+    const blockedBadge = block
+        ? `<div style="margin-bottom:5px"><span style="display:inline-block;background:#fee2e2;color:#991b1b;border:1px solid #fecaca;border-radius:3px;padding:1px 7px;font-size:11px;font-weight:600">⚠ ${block}</span></div>`
+        : (p.custom_pair ? `<div style="margin-bottom:5px"><span style="display:inline-block;background:#d1fae5;color:#065f46;border:1px solid #a7f3d0;border-radius:3px;padding:1px 7px;font-size:11px;font-weight:600">✓ Clear</span></div>` : '');
 
+    const rigRow = p.rig_a_m != null
+        ? `<div class="rig-row${p.rig_ok === false ? ' bad' : ''}">Rig A ${p.rig_a_m} m · B ${p.rig_b_m} m · clearance ${p.clearance_m} m · peak anchor ${(p.anchor_load_n / 1000).toFixed(1)} kN${p.high_frac != null ? ` · ${Math.round(p.high_frac * 100)} % high` : ''}</div>`
+        : '';
     const summaryLine = `<div class="anchor-summary-line">
       <i class="anc-icon material-symbols-rounded">${iconA}</i>
       ${elevA}
@@ -231,7 +221,7 @@ export function buildDetailHtml(p, coords) {
         addT('Height', 'height');
         const kindStr = kindLabel(kind);
         const tagsHtml = parts.length
-            ? `<span class="at-tags"><b>${kindStr}</b><span style="color:rgba(120,90,50,0.4)"> · </span>${parts.join('<span style="color:rgba(120,90,50,0.4)"> · </span>')}</span>`
+            ? `<span class="at-tags"><b>${kindStr}</b><span style="color:rgba(58, 50, 41,0.4)"> · </span>${parts.join('<span style="color:rgba(58, 50, 41,0.4)"> · </span>')}</span>`
             : `<span class="at-tags"><b>${kindStr || '—'}</b></span>`;
         const osmLink = id > 0
             ? `<a href="https://www.openstreetmap.org/node/${id}" target="_blank">OSM↗</a>`
@@ -255,62 +245,107 @@ export function buildDetailHtml(p, coords) {
     const _collapseCard = (title, list, open) => {
         if (!list.length) return '';
         const openAttr = open ? ' open' : '';
-        return `<details${openAttr} style="margin-top:8px;border-top:1px solid rgba(180,140,90,0.15);padding-top:7px">` +
-            `<summary style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.07em;color:#a8a29e;margin-bottom:4px;cursor:pointer;list-style:none;-webkit-appearance:none">` +
+        return `<details${openAttr} style="margin-top:8px;border-top:1px solid rgba(190, 182, 130,0.15);padding-top:7px">` +
+            `<summary style="font-size:12px;color:#a8a29e;margin-bottom:4px;cursor:pointer;list-style:none;-webkit-appearance:none">` +
             `<i class="sl-chev">›</i>` + title + `</summary>` +
             buildCorridorFeatureList(list) + `</details>`;
     };
-    const corridorSection = _collapseCard('In corridor', corridorFeats, true) +
+    const corridorSection = _collapseCard('In Corridor', corridorFeats, true) +
         _collapseCard('Places', placeFeats, false);
 
     return `<div class="sl-detail">
     ${blockedBadge}${waterBadge}${summaryLine}
     ${anchorTagsSection}
-    ${elevSvg(p.terrain_elevs, p.elev_a, p.elev_b, p.corridor_features, p.distance_m)}
+    ${rigRow}
+    ${p.dem_lowres ? '<div class="rig-row data-note">⚠ No LiDAR here: heights and clearance come from a coarser DEM</div>' : ''}
+    ${elevSvg(p.terrain_profile || p.terrain_elevs, ..._lineEnds(p), p.corridor_features, p.distance_m)}
     ${corridorSection}
   </div>`;
 }
 
-export function showDetail(p, coords, lyr) {
-    // If reopening the same pair after collapse, just restore the panel
-    if (detailState.collapsedPair && detailState.collapsedPair.p === p) {
-        detailState.collapsedPair = null;
-        selectionState.selectedLayer = lyr;
-        if (lyr) _dimOthers(lyr);
-        _showDetailWrap();
-        map.on('mousemove', _onMapHover);
-        map.on('mouseout', _hideCursor);
-        return;
-    }
-    detailState.collapsedPair = null;
-    if (selectionState.selectedLayer) _restoreAll();
-    map.off('mousemove', _onMapHover);
-    map.off('mouseout', _hideCursor);
-    selectionState.selectedLayer = lyr;
-    detailState.currentDetailCoords = coords || null;
-    detailState.currentPair = {p, coords: coords || null};
-    detailState.currentPairIdx = detailState.currentFeatures.findIndex(f => f.properties === p);
-    if (lyr) _dimOthers(lyr);
-    detailState.catState = null;
-    detailState.lastCatT = 0.5;
+function _mapHover(on) {
+    const f = on ? 'on' : 'off';
+    map[f]('mousemove', _onMapHover);
+    map[f]('mouseout', _hideCursor);
+}
+
+// The line carries only 10 ground samples; fetch the high-res profile once,
+// then redraw the chart if the same line is still shown.
+async function _loadProfile(p, [[lonA, latA], [lonB, latB]]) {
+    const qs = new URLSearchParams({lat_a: latA, lon_a: lonA, lat_b: latB, lon_b: lonB});
+    const r = await fetch('/profile?' + qs).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!r?.elevs?.some(e => e != null)) return;
+    p.terrain_profile = r.elevs;
+    if (detailState.currentPair?.p === p) _redraw(p);
+}
+
+// Re-render the open panel's content after p changed (same line still shown).
+function _redraw(p) {
+    document.getElementById('detail-content').innerHTML = buildDetailHtml(p, detailState.currentPair.coords);
+    _attachElevHover();
+    detailState.catState = null;  // new SVG: redraw the walker locus as well
+    _updateCatenaryAt(detailState.lastCatT);
+}
+
+// Why the line can't be used, or null: blocked by OSM/landuse, or the rig fails.
+function _blockLabel(p) {
+    if (p.los_blocked || p.blocked_by_landuse) return 'Blocked';
+    if (p.rig_ok === false) return p.clearance_m < lineQuery().min_clearance_m ? 'Too low' : 'Anchor overload';
+    return null;
+}
+
+// Line inputs changed: re-rig the open line (a search re-filters every line).
+let _rigTimer = null;
+export function refreshRig() {
+    clearTimeout(_rigTimer);
+    _rigTimer = setTimeout(async () => {
+        const cur = detailState.currentPair;
+        if (!cur?.coords) return;
+        const [[lonA, latA], [lonB, latB]] = cur.coords;
+        const qs = new URLSearchParams({lat_a: latA, lon_a: lonA, lat_b: latB, lon_b: lonB, ...lineQuery()});
+        const r = await fetch('/rig?' + qs).then(r => r.ok ? r.json() : null).catch(() => null);
+        if (!r || detailState.currentPair !== cur) return;
+        Object.assign(cur.p, r);
+        _redraw(cur.p);
+    }, 300);
+}
+
+function _render(p, coords) {
+    if (!p.terrain_profile && coords?.length >= 2) _loadProfile(p, coords);
     document.getElementById('detail-content').innerHTML = buildDetailHtml(p, coords);
     _showDetailWrap();
     _attachElevHover();
     _updateCatenaryAt(0.5);
-    map.on('mousemove', _onMapHover);
-    map.on('mouseout', _hideCursor);
+    _mapHover(true);
+}
+
+// ref: the line's key in lines.js's registry.
+export function showDetail(p, coords, ref) {
+    // If reopening the same pair after collapse, just restore the panel
+    if (detailState.collapsedPair && detailState.collapsedPair.p === p) {
+        detailState.collapsedPair = null;
+        if (ref != null) _dimOthers(ref);
+        _showDetailWrap();
+        _mapHover(true);
+        return;
+    }
+    detailState.collapsedPair = null;
+    if (selectionState.selectedRef != null) _restoreAll();
+    _mapHover(false);
+    detailState.currentDetailCoords = coords || null;
+    detailState.currentPair = {p, coords: coords || null};
+    if (ref != null) _dimOthers(ref);
+    detailState.catState = null;
+    detailState.lastCatT = 0.5;
+    _render(p, coords);
 }
 
 // Collapse (< tab): deselects line but saves state; shows > reopen tab
 export function collapseDetail() {
-    map.off('mousemove', _onMapHover);
-    map.off('mouseout', _hideCursor);
+    _mapHover(false);
     detailState.collapsedPair = detailState.currentPair;
     _restoreAll();
-    if (detailState.elevMarker) {
-        map.removeLayer(detailState.elevMarker);
-        detailState.elevMarker = null;
-    }
+    _removeElevMarker();
     document.getElementById('elev-tip').style.display = 'none';
     _hideDetailWrap(true);
 }
@@ -320,28 +355,18 @@ export function reopenDetail() {
     if (!detailState.collapsedPair) return;
     const {p, coords} = detailState.collapsedPair;
     detailState.collapsedPair = null;
-    document.getElementById('detail-content').innerHTML = buildDetailHtml(p, coords);
-    _showDetailWrap();
-    _attachElevHover();
-    _updateCatenaryAt(0.5);
-    map.on('mousemove', _onMapHover);
-    map.on('mouseout', _hideCursor);
+    _render(p, coords);
 }
 
 export function closeDetail() {
-    map.off('mousemove', _onMapHover);
-    map.off('mouseout', _hideCursor);
+    _mapHover(false);
     _restoreAll();
     detailState.collapsedPair = null;
     detailState.currentDetailCoords = null;
     detailState.currentPair = null;
-    detailState.currentPairIdx = -1;
     detailState.svgCursorState = null;
     detailState.catState = null;
-    if (detailState.elevMarker) {
-        map.removeLayer(detailState.elevMarker);
-        detailState.elevMarker = null;
-    }
+    _removeElevMarker();
     document.getElementById('elev-tip').style.display = 'none';
     _hideDetailWrap(false);
     document.getElementById('detail-content').innerHTML = '';

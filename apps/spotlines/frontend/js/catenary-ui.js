@@ -1,6 +1,8 @@
 import { detailState } from './state.js';
 import { _solveUnloaded, _solveLoaded } from './catenary.js';
 import { GRAVITY, LINE_PRESETS } from './constants.js';
+import { setSag3d } from './lines-3d.js';
+import { _svgDims } from './elev-profile.js';
 
 // Read current line params from toolbar inputs.
 export function _getLineParams() {
@@ -13,14 +15,23 @@ export function _getLineParams() {
         : (LINE_PRESETS[preset] || LINE_PRESETS.tubular25);
     const H0 = (+(document.getElementById('preTension')?.value) || 8) * 1000;
     const W = (+(document.getElementById('walkerKg')?.value) || 80) * GRAVITY;
-    return {EA, w, H0, W};
+    // The backup hangs on the main (rings/tape): its weight loads the main, its
+    // stiffness does not (it is slack). ponytail: backup length taken as the span.
+    const backup = document.getElementById('backupPreset')?.value || 'none';
+    const wBackup = backup === 'none' ? 0 : backup === 'same' ? w : (LINE_PRESETS[backup]?.w ?? 0);
+    return {EA, w: w + wBackup, H0, W};
 }
 
-function _svgDims(svg) {
+// Line + rigging limits for /spots and /spot/pair (SI, as the backend's LineParams).
+export function lineQuery() {
+    const {EA, w, H0, W} = _getLineParams();
+    const num = (id, fallback) => {
+        const v = parseFloat(document.getElementById(id)?.value);
+        return Number.isFinite(v) ? v : fallback;
+    };
     return {
-        padLeft: +svg.dataset.pl, innerW: +svg.dataset.iw,
-        padTop: +svg.dataset.pt, innerH: +svg.dataset.ih,
-        minElev: +svg.dataset.mn, maxElev: +svg.dataset.mx,
+        ea_n: EA, w_npm: w, pretension_n: H0, walker_n: W, dyn_factor: num('bounce', 2),
+        max_rig_m: num('maxRig', 1.5), min_clearance_m: num('minClear', 0.3), max_load_kn: num('maxLoad', 15),
     };
 }
 
@@ -62,8 +73,9 @@ export function _updateCatenaryAt(t) {
 
     const p = detailState.currentPair.p;
     const d = p.distance_m;
-    const h = (p.elev_b != null && p.elev_a != null) ? p.elev_b - p.elev_a : 0;
-    const elevA = p.elev_a ?? 0;
+    // Line ends: ground + the rig height the backend chose (0 when unknown).
+    const elevA = (p.elev_a ?? 0) + (p.rig_a_m ?? 0);
+    const h = (p.elev_b != null && p.elev_a != null) ? p.elev_b + (p.rig_b_m ?? 0) - elevA : 0;
     const xw = Math.max(0.02, Math.min(0.98, t)) * d;
 
     const {padLeft, innerW, padTop, innerH, minElev, maxElev} = _svgDims(svg);
@@ -85,6 +97,7 @@ export function _updateCatenaryAt(t) {
         const r = _solveUnloaded(d, h, H0, w, EA);
         if (!r) {
             _clearCatenary(svg);
+            setSag3d(null);
             return;
         }
         detailState.catState = {d, h, H0, w, EA, L0: r.L0};
@@ -96,16 +109,18 @@ export function _updateCatenaryAt(t) {
     const catWalker = svg.querySelector('#cat-walker');
     const catTension = svg.querySelector('#cat-tension');
     if (!result) {
+        setSag3d(null);
         catLine?.setAttribute('points', '');
         catWalker && (catWalker.setAttribute('cx', '-100'), catWalker.setAttribute('cy', '-100'));
         return;
     }
 
     const {pts, walkerPt, TA, TB} = result;
+    setSag3d({coords: detailState.currentPair.coords, d, h, pts, walkerPt, rigA: p.rig_a_m, rigB: p.rig_b_m});
 
     catLine.setAttribute('points', pts.map(({x, y}) => toSvg(x, y).join(',')).join(' '));
     const [wx, wy] = toSvg(walkerPt.x, walkerPt.y);
     catWalker.setAttribute('cx', wx);
     catWalker.setAttribute('cy', wy);
-    catTension.textContent = `T_A ${(TA / 1000).toFixed(2)} kN  ·  T_B ${(TB / 1000).toFixed(2)} kN`;
+    catTension.textContent = `T_A ${(TA / 1000).toFixed(2)} kN  ·  T_B ${(TB / 1000).toFixed(2)} kN  (static)`;
 }

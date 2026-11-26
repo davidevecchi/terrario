@@ -20,7 +20,7 @@ from shapely.strtree import STRtree
 
 from . import feature_map as _fm
 
-_KEYS = sorted(_fm.ALL_KEYS)
+_KEYS = sorted(_fm.KEYS)
 
 # osmium picks ways by their nodes; Overpass by geometry. A cable car or power line can cross a
 # tile with both ends outside it, so ways with long segments are added by geometric intersection.

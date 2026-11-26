@@ -9,3 +9,4 @@ __pycache__/
 /*.html
 .claude/
 /OSM Map Features Checklist_files/
+.env

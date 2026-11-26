@@ -5,6 +5,13 @@
    --text-muted, --accent, --accent-2, --accent-ink, --shadow-color,
    --sign-white, --sign-red, --font-body, --font-display. */
 
+/* Space behind the globe. Sky/atmosphere/light are set in js/map.js
+   (initMap); this image shows through wherever the sky layer is
+   transparent. MapLibre puts .maplibregl-map on every map container. */
+.maplibregl-map {
+  background: #000 url("../res/images/milky-way.jpg") center / cover no-repeat;
+}
+
 /* Material Symbols Outlined variable font, self-hosted (no Google Fonts
    fetch at runtime) -- vendored from google/material-design-icons. Icons
    are addressed by PUA codepoint (see
