@@ -70,7 +70,7 @@ mapLayersReady.then(() => {
     applyDots();
     map.on('mousemove', 'anchors', (e) => showTip(e.lngLat, tooltip(props[e.features[0].properties.i])));
     map.on('mouseleave', 'anchors', hideTip);
-    // The hull round each cluster of anchors at the end of a line (anchors within 20 m in the plan and 10 m in height, chained).
+    // The hull round each cluster of anchors at the end of a line (anchors within 20 m in the plan and 2 m in height, chained).
     // The two hulls of the clicked line are highlighted (`hl`).
     const hl = (on, off) => ['case', ['==', ['get', 'hl'], 1], on, off];
     map.addLayer({id: 'anchor-hulls', type: 'fill', source: 'anchor-hulls', paint: {

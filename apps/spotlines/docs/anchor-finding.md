@@ -502,9 +502,16 @@ A → B with length `L` passes when:
 1. `L_min ≤ L ≤ L_max` (the length slider);
 2. the line's angle `atan(|b − a| / L)` is in the Filters' Min slope … Max slope;
 3. **the take-offs fit**: `t_A(toward B) + t_B(toward A) ≤ fail_frac × L`, from
-   each anchor's take-off per direction (`t_dirs`). This is approximate: the
-   anchor stage used the mean length and a level line. It replaces the old
-   sector test;
+   a lower bound of each anchor's take-off per direction (`t_dirs`,
+   `takeoff(bound=True)`): the start of the last failing bin, also where the
+   line has not taken off by `x_end` (a real line can take off past `MARCH_M`);
+   inf only for a touch or a blocker. Each end takes the least of the nearest
+   ray and its two neighbours: a line runs up to half a ray step off its
+   nearest ray (3 m at 32 m). This is still approximate (the anchor stage's
+   mean length and level line). On 16 real tiles it drops 2.6 % of the
+   30–100 m lines and 7.6 % of the 100–400 m lines (the take-off itself, not
+   a bound, dropped 18 % and 50 %), and makes `find_pairs` 5–8× faster
+   (100–400 m: 8.5 s against 64 s). It replaces the old sector test;
 4. the chord stays at least 0.3 m (`CLEAR_MIN`) above the surface everywhere
    outside each anchor's own crown (`_crown`: `max(3 m, h_A − 1.5 m)` for a tree
    or forest, else 3 m). A touch rejects the line:
@@ -562,8 +569,9 @@ pass ⇔ s_A + s_B ≤ fail_frac × L
    metre with the backup, pre-tension, walker) give `S` by the catenary. `GET /isa`
    runs the same test on one line, the selected or a line by hand, over the DSM,
    and reports it even when it fails (`main._isa_verdict`): the same fail zones
-   rule with `fail_pct` (0–45, default 30), the touch test outside 3 m
-   (`CROWN_R`) of each end, no sideways cylinder. It returns `isa_need_m`,
+   rule with `fail_pct` (0–45, default 30), the touch test outside each end's
+   own crown (`max(3 m, rig − 1.5 m)` = `max(3 m, CHM / 4)`, as `_crown`), no
+   sideways cylinder. It returns `isa_need_m`,
    `isa_free_m` (the least free height on the passing part), `isa_ok`,
    `isa_surface` (`dsm`, or `ground` where no DSM sheet is cached) and
    `isa_fail_m` ([at A, at B]); without a Max drop also `isa_std_need_m` and
@@ -620,9 +628,9 @@ minimum clearance outside the own crowns, the fail zones `s_A`, `s_B`, the
 mean height `mean_h`, `isa_std_ok`, the two anchor types, the joined warnings,
 and a score (the mean of the two anchor scores).
 
-**Clusters instead of thinning** (`cluster_lines`, `CLUSTER_H` = 20 m, `CLUSTER_V` = 10 m). The anchors that end a line are
+**Clusters instead of thinning** (`cluster_lines`, `CLUSTER_H` = 20 m, `CLUSTER_V` = 2 m). The anchors that end a line are
 clustered by single linkage on their rig points (an anchor with no line links nothing): if any two anchors of two clusters are at most 20 m apart in the plan
-and 10 m in height, the clusters merge (chains link, so a row of anchors along an edge is one cluster). Each anchor is
+and 2 m in height, the clusters merge (chains link, so a row of anchors along an edge is one cluster). Each anchor is
 in one cluster, so the hulls do not overlap. Of all the lines between two clusters, one is shown: the line with
 the highest mean height over the surface `S` on the whole line, the ends included (`mean_h` of
 `find_pairs`: the area between the chord and `S`, divided by L). Thus the shown line has the most room under it, whatever its length.
@@ -684,7 +692,7 @@ costly step left). `analyse()` = `evaluate(prepare(), fall_rules(isa, lengths))`
 Measured on two real tiles (Trentino, DSM, corridor ±1.5 m): prepare 8–10 s per
 tile; ~21k candidates kept of ~42–51k; the profile arrays ~23 MB per tile in
 memory (about 1.5 × the old edge-test arrays), 1.5–2.6 MB per tile on disk;
-evaluate 0.2–0.5 s, heat only ~0.1 s per tile. Anchors: lines of 15–50 m →
+evaluate 0.2–0.5 s, heat only ~7 ms per tile (~0.1 s before `takeoff()` computed only the live directions). Anchors: lines of 15–50 m →
 648 and 925 anchors (median take-off 4 m and 0 m); lines of 100–400 m → 1503
 and 1408 (median take-off 12 m).
 
@@ -772,8 +780,10 @@ The fall rules are arithmetic on the cached march (the reach is a scan setting,
 above): the length range, Fall fail %, Max drop, Sag % and the backup rig
 (`isaQuery()`). A change gives new heat tiles and reloads the view. The heat
 tiles use `evaluate(heat_only=True)`: the take-off and the heat raster,
-without the anchors' loop (sector, score, hazards), ~0.1 s per 500 m tile (the
-old edge test took ~9 ms). The UI applies the line tilt while typing (after a
+without the anchors' loop (sector, score, hazards), ~7 ms per 500 m tile:
+`takeoff()` computes only the directions free out to `x_end` (2–5 % of them)
+and the blockers only where a direction holds one. A z15 heat tile: ~200 ms
+with its tiles read from disk, ~60 ms after a rule change, ~18 ms cached. The UI applies the line tilt while typing (after a
 400 ms pause, valid values only), the fall rules on `change` (the length range
 on its 'set'); the corridor and the reach start a new march of every tile.
 
@@ -800,7 +810,7 @@ time is downloaded once (`mapengine.dem.pat05_sheet`: a lock per sheet, and a
 
 **Server time.** `POST /anchors/data` (the same ring) gives what the area
 misses and the time for it: OSM region (3 min), DTM and DSM sheets (4 per
-min), tiles to prepare (0.6 s each), as `parts` in minutes. The area bar shows
+min), tiles to prepare (`TILE_S` = 1.4 s each: 16 tiles in 22 s with 6 processes), as `parts` in minutes. The area bar shows
 the total next to the size (Park line: the DTM sheets only, as `/spots` fetches
 those), and the breakdown in its drop-down; during a search, the time left and
 the tiles ready. **Server data overlay:**

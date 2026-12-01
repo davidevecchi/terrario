@@ -61,6 +61,18 @@ def test_takeoff_allows_an_anchor_set_back_from_the_rim():
     assert east(20, (100, 300))[0]["takeoff_m"] == 24
 
 
+def test_takeoff_bound_stays_finite_where_the_line_has_not_taken_off_yet():
+    """A tree 20 m back from the rim, 15-50 m lines (x_end 16.2 m): eastward the line is still over the
+    plateau at x_end, so no take-off (inf); find_pairs' lower bound is the last failing bin's start (16 m)."""
+    from backend.anchors import ISA_DEFAULT, fall_rules, prepare, takeoff
+    grid, z, lidar, lu = _terrain()
+    tree = ({"tree"}, {"natural": "tree", "height": "20"}, Point(RIM - 20, YTOP - 60), "node/1")
+    k_ = prepare(grid, INNER, z, lidar, [tree], lu, reach=None)
+    i = next(n for n, c in enumerate(k_.cand) if c[2] == "tree")
+    fall = fall_rules(ISA_DEFAULT, (15, 50))
+    assert np.isinf(takeoff(k_, fall)[i, 8]) and takeoff(k_, fall, bound=True)[i, 8] == 16  # direction 8 of 32: east
+
+
 def test_flat_ground_has_no_anchors():
     grid, _, lidar, lu = _terrain()
     z = np.full((N, N), 100.0, np.float32)
@@ -182,7 +194,9 @@ def _gorge(floor=100.0, east=130.0):
 
 
 def _pairs(z_floor=100.0, east=130.0, angles=(0, 90), isa=None):
-    from backend.anchors import find_pairs
+    """The gorge's lines; isa None: the UI's default fall rules (with no fall test a line along a plateau passes)."""
+    from backend.anchors import ISA_DEFAULT, find_pairs
+    isa = ISA_DEFAULT if isa is None else isa
     grid, z, lidar, lu, cliffs = _gorge(z_floor, east)
     found, _ = _analyse(grid, INNER, z, lidar, cliffs, lu)
     return found, find_pairs(grid, z, found, (25, 60), angles, isa=isa)
@@ -801,10 +815,11 @@ def test_isa_verdict_sees_the_tree_tops(monkeypatch):
     v = isa()
     assert not v["isa_ok"] and v["isa_surface"] == "dsm" and v["isa_free_m"] < 5
     near = np.zeros(201)
-    near[:5] = 13  # trees through the line in its first 2 m: within the anchor's own crown (CROWN_R, 3 m)
-    monkeypatch.setattr(main.anchors, "dsm_along", lambda la, lo: near)
+    near[:12] = 13  # trees through the line in its first 6 m: within the anchor's own crown (12 m up = 1.5 m + CHM / 4:
+    monkeypatch.setattr(main.anchors, "dsm_along", lambda la, lo: near)  # CHM 42 m, crown max(3 m, CHM / 4) = 10.5 m)
     assert isa()["isa_ok"]
-    near[:12] = 13  # out to 6 m: the line touches them past its own crown
+    assert not isa(top_a=4.0)["isa_ok"]  # end A 4 m up (CHM 10 m): crown 3 m, the same trees out to 6 m touch
+    near[:25] = 13  # out to 12 m: the line touches them past its own crown
     assert not isa()["isa_ok"]
     low = np.zeros(201)
     low[20:36] = 10  # 2 m free at 10-18 m: under the 6 m needed, but a fail zone at the end within FAIL_FRAC (20 m)

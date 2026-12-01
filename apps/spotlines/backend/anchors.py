@@ -807,12 +807,15 @@ def best_per_block(ids, xs, ys, rig, score, b, zs=None):
     return out, extra
 
 
-def takeoff(k_: Core, fall: Fall):
+def takeoff(k_: Core, fall: Fall, bound=False):
     """(P, N_DIRS) take-off distances [m] of a prepare() result: the start of the
     first distance bin from which the level line passes the fall test (surface and
     blockers) in every bin out to fall.x_end; inf: never (the last bin before x_end
     fails), the line touches before x_end, or a blocker where the fall test fails over it.
-    Only the directions free out to x_end are computed (a few %), and the blockers only
+    bound: a lower bound instead, for find_pairs' prefilter (a real line's take-off can lie
+    past MARCH_M, and a bin holds its worst sample): the start of the last failing bin,
+    also when it is the last bin (no inf for "not yet taken off"); still inf for a touch or
+    a blocker. Only the directions free out to x_end are computed (a few %), and the blockers only
     where a direction holds one (bprof is -inf almost everywhere): ~15x the full arrays."""
     t = np.full(k_.touch.shape, np.inf, np.float32)
     pi, di = np.nonzero(k_.touch.astype(np.float32) >= fall.x_end)
@@ -823,7 +826,10 @@ def takeoff(k_: Core, fall: Fall):
     thr = k_.hc[pi, None].astype(np.float32) - (fall.need0 + fall.smid * 4 * x * (1 - x)).astype(np.float32)  # surface at most this
     fail = k_.sprof[pi, di, :nl].astype(np.float32) > thr
     last = nl - 1 - fail[:, ::-1].argmax(axis=1)  # the last failing bin: the take-off is at its end
-    tv = np.where(fail.any(axis=1), np.where(last == nl - 1, np.inf, BINS[last]), 0.0)
+    if bound:
+        tv = np.where(fail.any(axis=1), BIN0[last], 0.0)
+    else:
+        tv = np.where(fail.any(axis=1), np.where(last == nl - 1, np.inf, BINS[last]), 0.0)
     b16 = k_.bprof[pi, di, :nl]
     has_b = (b16.view(np.uint16) != np.uint16(0xFC00)).any(axis=1)  # 0xFC00: float16 -inf, no blocker
     if has_b.any():
@@ -865,6 +871,7 @@ def evaluate(k_: Core, fall: Fall | None = None, stats=None, thin_r=2.0, heat_on
     np.maximum.at(heat, (k_.rr, k_.cc), (ramp.max(axis=1) * stand_t).astype(np.float32))
     if heat_only:
         return [], heat
+    t_lb = takeoff(k_, fall, bound=True)  # find_pairs' prefilter (t_dirs)
     is_anchor = okd.any(axis=1) & (exempt | (st < STAND_OK))
     tally("takeoff", (k[2] for k, ok in zip(cand, okd.any(axis=1)) if ok))
     tally("standing", (k[2] for k, ok in zip(cand, is_anchor) if ok))
@@ -942,7 +949,7 @@ def evaluate(k_: Core, fall: Fall | None = None, stats=None, thin_r=2.0, heat_on
             "sector_width_deg": round(width, 1), "takeoff_m": round(t_best, 1),
             "score": round(score, 3), "score_terms": {t: round(v, 2) for t, v in terms.items()},
             "warnings": warns, "info": info, "dem_lowres": not bool(k_.lidar[i]),
-            "t_dirs": tuple(float(v) for v in t[i]),  # the take-off per direction: find_pairs
+            "t_dirs": tuple(float(v) for v in t_lb[i]),  # a lower bound of the take-off per direction: find_pairs
             "osm_refs": [ref] if ref else [],
             "dot_only": i in extra,
         })
@@ -1011,7 +1018,7 @@ def backup_sag(L, rise, isa):
 
 HULL_SMOOTH_M = 8.0  # m: the outline's closing radius (notches narrower than twice this fill in)
 HULL_PAD_M = 3.0  # m: the outline's half-width round the anchors and along the chains between them (cluster_outline)
-CLUSTER_H, CLUSTER_V = 20.0, 10.0  # m: two anchors at most this far apart in the plan and in height (rig points) are one cluster; chains link
+CLUSTER_H, CLUSTER_V = 20.0, 2.0  # m: two anchors at most this far apart in the plan and in height (rig points) are one cluster; chains link
 CHAIN_MIN_M = 10.0  # m: the clusters chain on the anchors of the lines from this length up (the Highline scale's start), whatever the min length
 
 
@@ -1085,8 +1092,9 @@ def find_pairs(grid: Grid, z, found, lengths=(15.0, 50.0), angles=(0.0, 90.0), s
     lengths at each end where the fall test fails; mean_h: the mean height of the chord
     over the surface on the whole line (its area over L). A pair passes when
       - its length is in `lengths` and its angle (between the rig points) in `angles`;
-      - the two take-off distances toward each other (t_dirs: the anchor stage's
-        level line and mean length) together are at most fail_frac x L;
+      - the two take-off lower bounds toward each other (t_dirs: takeoff(bound=True), the
+        anchor stage's level line and mean length; the least of the nearest ray and its two
+        neighbours) together are at most fail_frac x L;
       - the straight line between the rig points stays CLEAR_MIN above the surface
         (z) everywhere but within each anchor's own crown (_crown);
       - the fall test fails only at the ends, on sa + sb <= fail_frac x L in all
@@ -1115,7 +1123,10 @@ def find_pairs(grid: Grid, z, found, lengths=(15.0, 50.0), angles=(0.0, 90.0), s
     T = np.array([a.get("t_dirs", (0.0,) * N_DIRS) for a in found], float)  # (n, N_DIRS)
     CR = np.array([_crown(a) for a in found])
     lo, hi = lengths
-    t_at = lambda k, brg: T[k, np.round(brg / (360 / N_DIRS)).astype(np.int64) % N_DIRS]
+    # The take-off toward a bearing: the least of the nearest ray and its two neighbours (a line runs
+    # up to half a ray step off its nearest ray: 1.6 m at 16 m, 3 m at 32 m).
+    Tn = np.minimum(np.minimum(np.roll(T, 1, axis=1), np.roll(T, -1, axis=1)), T)
+    t_at = lambda k, brg: Tn[k, np.round(brg / (360 / N_DIRS)).astype(np.int64) % N_DIRS]
     # All pairs in the length range whose take-offs fit, without ever holding
     # the pairs that do not: sorted by x, each chunk of rows meets only the columns
     # within hi in x, and the take-off and angle tests run inside the chunk.

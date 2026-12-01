@@ -20,7 +20,7 @@ from . import anchors, areas, osm_local
 
 SHEET_MB = 8          # one PAT sheet download (ASCII grid); ~1 MB on disk after conversion
 SHEETS_PER_MIN = 4    # measured 1-5 min per sheet on the PAT server, 8 connections at a time
-TILE_S = 0.6          # s per prepared tile with the process pool
+TILE_S = 1.4          # s per prepared tile with the process pool (take-off march, 6 processes: 16 tiles in 22 s, 2026-12-01)
 REGION_MIN = 3        # min to download and filter one OSM region (~600 MB)
 SHEETS = {"dtm": (dem.PAT05_URL, "pat05"), "dsm": (dem.PAT05_DSM_URL, "pat05_dsm")}
 MAX_KM2 = 100         # largest area of one job (~400 tiles, ~800 sheets with the DSM)

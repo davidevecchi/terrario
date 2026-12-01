@@ -350,7 +350,8 @@ def _isa_verdict(line: LineParams, e, leash_m: float, max_drop_m: float | None,
     """The fall test along one line (the finder's `find_pairs` rule along the chord): the line
     must hang `need` above the surface, need = max_drop_m, else 2 leash + sag(t), sag(t) =
     mid-span sag 4 t (1 - t); it may fail only at the ends, on fail_frac of the line in all,
-    and it must stay CLEAR_MIN above the surface outside CROWN_R of each end. The surface is
+    and it must stay CLEAR_MIN above the surface outside each end's own crown (max(CROWN_R, rig - RIG_BASE):
+    max(3 m, CHM / 4), as find_pairs' _crown). The surface is
     the DSM (tree tops, roofs) where its sheets are cached, else the ground; the sideways
     cylinder is not checked (the finder does).
     The ends are at top_a / top_b (absolute heights: a finder line's anchors), else the ground + anchors.rig_height.
@@ -382,7 +383,9 @@ def _isa_verdict(line: LineParams, e, leash_m: float, max_drop_m: float | None,
     t, step, half = f * d, d / (len(g) - 1), d / 2
     sag = S * 4 * f * (1 - f)
     need = np.full_like(f, max_drop_m) if max_drop_m is not None else 2 * leash_m + sag
-    inner = (t > anchors.CROWN_R) & (t < d - anchors.CROWN_R)
+    # Each end's own crown, as find_pairs' _crown: max(CROWN_R, rig - RIG_BASE) = max(3 m, CHM / 4)
+    ca, cb = (max(anchors.CROWN_R, float(np.nan_to_num(top - g0 - anchors.RIG_BASE))) for top, g0 in ((top_a, g[0]), (top_b, g[-1])))
+    inner = (t > ca) & (t < d - cb)
     if not np.isfinite(free[inner]).any():
         return {}
     touch = bool(((free < anchors.CLEAR_MIN) & inner).any())
