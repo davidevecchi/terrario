@@ -306,7 +306,7 @@
   margin-left: -5px;
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
-  border-bottom: 8px solid var(--sign-red);
+  border-bottom: 8px solid var(--accent);
 }
 .maplibregl-ctrl-scale {
   background: var(--bg-panel);
@@ -388,8 +388,9 @@
   box-shadow: 2px 2px 0 var(--shadow-color);
 }
 /* The single "Mappe" panel (map.js's buildLayerSwitcher) is wider
-   than the old per-list flyouts -- it stacks a category quick-pick row, the
-   basemap list, a 2-col overlay grid, and the relocated visibility toggles. */
+   than the old per-list flyouts -- it stacks a category quick-pick row (hover
+   one for a popup of its basemap cards), a 2-col overlay grid, and the
+   relocated visibility toggles. */
 .layer-switcher-panel.ls-panel { width: 400px; max-width: min(90vw, 400px); padding: 12px 14px; }
 
 /* Category quick-pick row -- fixed set of 7 (Standard/Topo/Satellite/
@@ -467,9 +468,7 @@
 .ls-overlay-grid .layer-switcher-row-label { line-height: 1; position: relative; top: -1px; } /* font sits low in its line box */
 .ls-overlay-grid .layer-switcher-row.selected .layer-switcher-row-label { top: -0.5px; }
 .ls-overlay-grid .layer-switcher-row-icon,
-.ls-overlay-grid .layer-switcher-row-keyicon { align-items: center; justify-content: center; }
 .ls-overlay-grid .layer-switcher-row-flag,
-.ls-overlay-grid .layer-switcher-row-keyicon { margin-left: 0; }
 
 /* Visualizzazione: the relocated topbar toggles, now with labels
    ("better UI with labels" in res/original/ui.svg) -- an even grid of
@@ -526,11 +525,7 @@
   box-shadow: none;
 }
 .layer-switcher-panel .topbar-toggle .msym { font-size: 24px; --msym-opsz: 24; margin-bottom: 2px; }
-/* Lotus "needs an API key" badge in the button's top-right corner (Rilievo 3D),
-   kept at the layer rows' size and color over the toggle's own .msym rules. */
 .layer-switcher-panel .topbar-toggle { position: relative; }
-.layer-switcher-panel .topbar-toggle .layer-switcher-row-keyicon { position: absolute; top: 3px; right: 3px; }
-.layer-switcher-panel .topbar-toggle .layer-switcher-row-keyicon .msym { font-size: 14px; margin: 0; color: var(--accent-2); }
 .topbar-toggle-label { font-size: 9px; font-weight: 600; white-space: nowrap; text-align: center; }
 .layer-switcher-group.open .layer-switcher-panel {
   display: block;
@@ -559,17 +554,21 @@
   white-space: nowrap;
 }
 
-/* Mappe: collapsed per-category basemap list, summary = active basemap. */
-.ls-base-more > summary {
-  padding: 6px 4px;
-  border-radius: 4px;
-  font-size: 13px;
-  color: var(--text-muted);
+/* Mappe: hovering a category pops up its basemap cards. */
+.ls-base-more { position: relative; }
+.ls-base-more .layer-switcher-list[hidden] { display: none; }
+.ls-base-more .layer-switcher-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  padding: 6px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 2px 2px 0 var(--shadow-color);
 }
-.ls-base-more > summary:hover { background: var(--bg-alt); color: var(--text); }
-.ls-base-current { flex: 1; font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ls-base-count { font-size: 11px; }
-.ls-base-more[open] > summary { margin-bottom: 2px; }
 
 /* Expanded basemap list as a 3-column card grid: thumbnail (see
    map.js's basemapThumb) over the name, with the flag and API-key
@@ -607,21 +606,14 @@
   color: var(--text-muted);
 }
 .ls-thumb .msym { font-size: 24px; }
-.ls-base-more .layer-switcher-row-flag,
-.ls-base-more .layer-switcher-row-keyicon {
+.ls-base-more .layer-switcher-row-flag {
   position: absolute;
   top: 8px;
   margin: 0;
 }
 .ls-base-more .layer-switcher-row-flag { right: 8px; box-shadow: 0 0 0 1px var(--shadow-color); }
-.ls-base-more .layer-switcher-row-keyicon {
-  left: 8px;
-  padding: 2px;
-  border-radius: 50%;
-  background: var(--bg-panel);
-}
 
-/* Impostazioni: a visitor's own MapTiler key override, in a collapsed
+/* Impostazioni: the DEM sources, in a collapsed
    <details> -- styled as a plain labeled field rather than a row/card
    (unlike everything else in the panel, this isn't a pick-one-of-many
    list). */
@@ -656,7 +648,6 @@
   border-color: var(--accent);
 }
 .ls-settings-hint { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
-.ls-settings-hint .layer-switcher-row-keyicon { display: inline-flex; vertical-align: middle; }
 .ls-settings-hint a { color: var(--accent); }
 .ls-settings-actions { display: flex; align-items: center; gap: 6px; }
 .ls-settings-status { flex: 1; font-size: 11px; color: var(--text-muted); }
@@ -718,21 +709,6 @@ select.ls-settings-input { flex: 0 0 auto; }
   border-radius: 3px;
   object-fit: contain;
 }
-.layer-switcher-row-keyicon {
-  display: flex;
-  flex-shrink: 0;
-  margin-left: auto;
-  color: var(--accent-2);
-}
-.layer-switcher-row-keyicon .msym {
-  font-size: 14px;
-  --msym-opsz: 20;
-  font-variation-settings:
-    "FILL" 1,
-    "wght" 300,
-    "GRAD" 200,
-    "opsz" 20;
-}
 
 /* Shared hover/pinned tooltip popup (map.js's showHoverTooltip/
    showPinnedTooltip): a MapLibre Popup restyled as a sign. */
@@ -753,3 +729,17 @@ select.ls-settings-input { flex: 0 0 auto; }
 .layer-switcher-row.error,
 .layer-switcher-panel .topbar-toggle.error { color: var(--sign-red); }
 .ls-overlay-grid .layer-switcher-row.error { border-color: var(--sign-red); }
+
+/* Colour keys of the active overlays (js/map.js renderLegends), right of the switcher button */
+.ls-legends { position: absolute; left: 68px; bottom: 16px; z-index: 400; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; pointer-events: none; }
+.ls-legend { display: grid; gap: 3px; min-width: 120px; padding: 6px 9px; font-size: 11px; color: var(--text-muted); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 10px; }
+.ls-legend b { color: var(--text); font-size: 11px; }
+.ls-legend span { display: flex; align-items: center; gap: 6px; }
+.ls-legend i { width: 12px; height: 12px; border-radius: 3px; }
+.ls-legend input, .ls-legend button { pointer-events: auto; font: inherit; color: var(--text); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 6px; padding: 2px 6px; }
+.ls-legend button { margin-left: 4px; cursor: pointer; }
+.ls-legend-bar { height: 8px; border-radius: 3px; }
+.ls-legend-labels { display: flex; justify-content: space-between; }
+
+/* Info button (attribution) left of the scale, on one row */
+.maplibregl-ctrl-bottom-right { display: flex; flex-direction: row; align-items: flex-end; }

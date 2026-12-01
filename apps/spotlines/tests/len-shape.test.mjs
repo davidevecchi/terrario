@@ -28,7 +28,7 @@ for (const [w, EA, H0] of [[1.4, 150000, 3000], [0.7, 150000, 8000], [0.07, 1.5e
             const eff = solve(L, u, H0 / E, w, EA);
             let err = 0;
             for (let x = 0; x <= 1; x += 0.01) err = Math.max(err, Math.abs(dropAt(real, x) / real.max - dropAt(eff, x) / eff.max));
-            assert.ok(err < 0.05, `${L} m, u ${u}, ${H0} N: form off by ${(err * 100).toFixed(1)} % of the sag`);
+            assert.ok(err < 0.05, `${L} m, u ${u}, ${H0} N: form off by ${(err * 100).toFixed(1)}% of the sag`);
             // (2) the code's scale: k = SAG / (mid drop / L), drawn = (drop / L) k, so drawn / SAG = drop / mid drop
             const k = SAG / (dropAt(mid, 0.5) / L), walker = dropAt(real, u);
             assert.ok(Math.abs((walker / L) * k / SAG - walker / dropAt(mid, 0.5)) < 1e-9);

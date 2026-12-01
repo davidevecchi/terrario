@@ -9,7 +9,7 @@ Spotlines has two search modes:
 | Mode | Endpoint | Finds |
 |---|---|---|
 | **Park lines** | `/spots` | Pairs of OSM anchors (trees, poles, masts) with a clear corridor between them |
-| **Highline anchors** | `/anchors/*` | Anchors at an edge with a drop of at least `D` metres, and lines between them |
+| **Highline anchors** | `/anchors/*` | Anchors from which a line takes off with room for a fall under it, and lines between them |
 
 Spotlines gives hints, not approvals. Always check an anchor and a line on
 site before you rig.
@@ -23,7 +23,11 @@ site before you rig.
   warnings and a score, and lines between anchors. Refer to
   [docs/README.md](docs/README.md) for how it works.
 - **Line physics:** an elastic catenary model gives the rig heights, the
-  clearance under a walker and the peak anchor load of each line.
+  clearance under a walker and the peak anchor load of each line. You set the
+  sag as a % of the span and the webbing from its datasheet (elongation at a
+  load); the app solves the pre-tension, the anchor loads, the cut length and
+  the stretch. On Highline, a selected line also shows the ISA free-height
+  check over the tree tops.
 - **Custom lines:** draw a line between two points. Each end snaps to an
   anchor within 3 m.
 - **Map overlays:** slope, elevation, contours, hillshade, land use, aerial
@@ -49,7 +53,6 @@ and the detail panel shows a warning.
 - Python 3.11 or later
 - `osmium-tool`, for the local OSM extract (`dnf install osmium-tool` or
   `apt install osmium-tool`)
-- A MapTiler API key (optional), for the MapTiler layers
 
 ## Setup
 
@@ -70,13 +73,6 @@ Do these steps in `apps/spotlines`.
    ```
 
    To update the extract later, add `--refresh`.
-
-3. Optional: add a MapTiler key. The browser receives this key, thus restrict
-   it to your origins in the MapTiler dashboard:
-
-   ```bash
-   echo "MAPTILER_API_KEY=..." > frontend/.env
-   ```
 
 ## Run
 
@@ -141,11 +137,18 @@ Main query parameters of `/anchors/*`:
 
 | Parameter | Default | Description |
 |---|---|---|
-| `d` | 15 | Minimum drop below the rig point (m) |
-| `w` | 10 | Horizontal distance at which the drop must exist (m) |
-| `h_max` | 2 | Highest sling point on a tree (m) |
-| `reach_m`, `reach_dz` | 100, 20 | Maximum distance and height difference to the nearest path (m) |
-| `surface` | `dsm` | Top surface: `dsm` (tree tops, roofs) or `dtm` (bare ground) |
+| `clearance_m` | 1.5 | Corridor half-width of the take-off march (m). A change prepares the tiles again |
+| `reach_m`, `reach_dz` | 500, 50 | Maximum distance and height difference to the nearest path (m). A change prepares the tiles again |
+| `area` | — | The searched area: a box `west,south,east,north` or a ring `lon,lat;lon,lat;...` |
+| `min_m`, `max_m` | 15, 50 | Length range of a line (m). The anchors use its mean |
+| `leash_m` | 2 | Leash length: the fall test needs 2 × leash + sag free under the line (m) |
+| `max_drop_m` | — | A fixed free height under the line in place of 2 × leash + sag (m) |
+| `fail_pct` | 30 | Share of a line, at its ends only (both ends together), where the fall test can fail (%, 0–45) |
+| `min_slope`, `max_slope` | 0, 90 | Angle range of a line (°, `/anchors/view` only) |
+
+The surface is always the DSM (tree tops, roofs). `/anchors/heat` and
+`/anchors/view` also take the line parameters of `/rig` (`sag_pct`, `backup`…)
+for the sag.
 
 ## Tests
 

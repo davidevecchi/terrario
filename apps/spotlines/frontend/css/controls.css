@@ -1,31 +1,6 @@
-/* Draw line button */
-#draw-line-btn {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    background: rgba(255, 255, 255, 0.65);
-    border: 1px solid rgba(190, 182, 130, 0.35);
-    border-radius: var(--radius-btn);
-    cursor: pointer;
-    color: var(--teal-dark);
-    transition: color 0.15s, background 0.15s, border-color 0.15s;
-}
-
-#draw-line-btn:hover {
-    background: rgba(255, 255, 255, 0.95);
-    color: var(--teal-dark);
-}
-
-#draw-line-btn.active {
-    background: color-mix(in srgb, var(--mode) 16%, transparent);
-    border-color: var(--mode);
-    color: var(--mode-dark);
-}
-
 /* Draw mode cursor */
 .draw-mode #map .maplibregl-canvas-container {
     cursor: crosshair !important;
 }
+
+.rig-info { font-size: 12px; line-height: 1.5; white-space: pre-line; opacity: .8; margin: 2px 0 8px; }

@@ -17,7 +17,6 @@ The user sets these values in the "Anchors" panel.
 |---|---|---|
 | `D` (Drop) | The minimum height of the line above the ground below it | 15 m |
 | `W` (Within) | The horizontal distance from the anchor at which the drop must exist | 10 m |
-| `H_max` (Sling max) | The highest point where you can attach a sling on a tree | 2 m |
 
 In short: from an anchor, the ground must fall at least `D` metres in the
 first `W` metres. With the defaults, that is a 15 m drop within 10 m: a cliff
@@ -26,8 +25,8 @@ or a very steep slope.
 The **rig point** is the point where the line attaches. It is the ground
 height plus the rig height `h_A`:
 
-- **Bolts** (rock, cliffs, climbing route tops, guard rails): `h_A` = 0 m.
-- **Slings** (trees, forest): `h_A` is up to `H_max`.
+- Every anchor type: `h_A` = 1.5 m + CHM / 4. The CHM (canopy height model) is
+  DSM − DTM at the anchor. Where there is no DSM, the CHM is 0, thus `h_A` = 1.5 m.
 
 ## Where the data comes from
 
@@ -66,13 +65,13 @@ types:
 
 | Type | How the search finds it | Rig height | Confidence |
 |---|---|---|---|
-| Climbing route top | OSM `climbing=route_top`, or a bolted crag | 0 m (bolts) | 1.0 |
-| Tree | OSM `natural=tree`; trees thinner than 60 cm (circumference) or lower than 8 m are not used. Also OSM tree rows, a point every 3 m | Half the tree height, at most `H_max` | 0.8 |
-| Cliff | OSM `natural=cliff`, a point every 3 m along the line | 0 m | 0.6 |
-| Guard rail | OSM `barrier=guard_rail`, a point every 3 m | 0 m | 0.6 |
-| Rock surface | A grid point with a rock signal of 0.5 or more | 0 m | 0.4 |
-| Rock wall | A rock surface point with no flat ground near it (see step 6) | 0 m | 0.4 |
-| Forest | A grid point in a forest that is not rock | `H_max` | 0.3 |
+| Climbing route top | OSM `climbing=route_top`, or a bolted crag | 1.5 m + CHM/4 | 1.0 |
+| Tree | OSM `natural=tree`; trees thinner than 60 cm (circumference) or lower than 8 m are not used. Also OSM tree rows, a point every 3 m | 1.5 m + CHM/4 | 0.8 |
+| Cliff | OSM `natural=cliff`, a point every 3 m along the line | 1.5 m + CHM/4 | 0.6 |
+| Guard rail | OSM `barrier=guard_rail`, a point every 3 m | 1.5 m + CHM/4 | 0.6 |
+| Rock surface | A grid point with a rock signal of 0.5 or more | 1.5 m + CHM/4 | 0.4 |
+| Rock wall | A rock surface point with no flat ground near it (see step 6) | 1.5 m + CHM/4 | 0.4 |
+| Forest | A grid point in a forest that is not rock | 1.5 m + CHM/4 | 0.3 |
 
 The grid points (rock and forest) are on a 2 m lattice.
 
@@ -207,8 +206,11 @@ The heatmap helps you to see good areas that are just below your limits.
 
 ## Part 2: How pairs are filtered into lines
 
-A line connects two anchors, A and B. The search treats the line as a
-straight line between the two rig points. It does not calculate the sag.
+A line connects two anchors, A and B. The ground checks use the straight line
+between the two rig points. The sag only sets how much room the line needs
+below it (2 × a fixed 2 m leash + the sag on the backup, from the Sag % and the
+Backup in the Rig section; see
+[anchor-finding.md](anchor-finding.md)).
 
 The search starts with all pairs of anchors and removes pairs in four steps.
 Again, the cheap tests come first.

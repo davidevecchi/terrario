@@ -8,7 +8,8 @@ export const drawLineState = {
 
 export const searchState = {
     areaMode: false,
-    currentBbox: null,
+    currentBbox: null,  // the area's bounding box
+    currentArea: null,  // {shape: 'view' | 'rect' | 'pin' | 'free', ring, radius_m} (draw.js)
 };
 
 export const detailState = {
@@ -26,4 +27,6 @@ export const selectionState = {
     lastRealMax: 1,
     anchorLabelA: null,
     anchorLabelB: null,
+    pair: null,  // the open finder line: {key, coords, color} (anchors.openPair)
+    cluster: null,  // the clicked cluster's key (a hull's id): its lines lit, the others dimmed (anchors.js)
 };

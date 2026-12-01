@@ -10,11 +10,12 @@ import { showDetail, buildTooltip } from './detail.js';
 import { isTerrainActive } from '../engine/js/map.js';
 import { pickLine3d } from './lines-3d.js';
 
-const entries = new Map(); // ref -> {feature, custom}
+const entries = new Map(); // ref -> {feature, custom, pair}; pair: the open finder line (anchors.openPair), drawn as its ribbon
 let nextRef = 0;
 
 export const entry = (ref) => entries.get(ref);
 export const allFeatures = () => [...entries.values()].map(e => e.feature);
+export const allEntries = () => [...entries];  // [ref, {feature, custom}]
 
 // Replace the search results (custom lines stay).
 export function setResults(features) {
@@ -23,9 +24,9 @@ export function setResults(features) {
     redraw();
 }
 
-export function addCustom(feature) {
+export function addCustom(feature, pair = null) {
     const ref = nextRef++;
-    entries.set(ref, {feature, custom: true});
+    entries.set(ref, {feature, custom: true, pair});
     redraw();
     return ref;
 }
@@ -44,12 +45,13 @@ export function lineColor(e) {
 
 // Colour scale spans every line on screen (results + custom). Returns [min, max] or null.
 export function redraw() {
-    const dists = allFeatures().map(f => f.properties.distance_m);
+    const shown = [...entries].filter(([, e]) => !e.pair);
+    const dists = shown.map(([, e]) => e.feature.properties.distance_m);
     if (dists.length) {
         selectionState.lastRealMin = Math.min(...dists);
         selectionState.lastRealMax = Math.max(...dists);
     }
-    setData('lines', [...entries].map(([ref, e]) => ({
+    setData('lines', shown.map(([ref, e]) => ({
         ...e.feature,
         properties: {ref, color: lineColor(e), dash: e.custom ? 'custom' : e.feature.properties.over_water ? 'water' : 'none'},
     })));

@@ -1,38 +1,157 @@
 import { detailState } from './state.js';
-import { _solveUnloaded, _solveLoaded } from './catenary.js';
-import { GRAVITY, LINE_PRESETS } from './constants.js';
+import { _catAt, _solveUnloaded, _solveLoaded, _solveH0ForSag, _stretchOf, _secant } from './catenary.js';
+import { GRAVITY, strainFn } from './constants.js';
+import { lengthRange } from './length.js';
 import { setSag3d } from './lines-3d.js';
 import { _svgDims } from './elev-profile.js';
 
-// Read current line params from toolbar inputs.
+const $ = (id) => document.getElementById(id);
+const num = (id, fallback) => { const v = parseFloat($(id)?.value); return v > 0 ? v : fallback; };
+const UNITS = {kN: [1000, 2], kgf: [GRAVITY, 0]};
+// Walker's force × this = the peak anchor load when bouncing. Rule of thumb 1.5–2 for tight
+// jump/trick lines (Bergfreunde slackline forces calculator); 2 is the conservative end.
+const BOUNCE = 2;
+const LEASH_M = 2;
+const BACKUP_SLACK = 0.01;  // the backup past the main's length under the bounce (backend anchors.BACKUP_SLACK)  // the free-height test's leash (backend main.LEASH_M): 2 leash + S
+const PARK_DROP_M = 0.3;  // Max drop's default on a Park line (Highline: the ISA formula)
+const gpm = (npm) => Math.round(npm * 1000 / GRAVITY);  // N/m -> g/m
+const fmtF = (N) => {
+    const u = $('forceUnit')?.value in UNITS ? $('forceUnit').value : 'kN';
+    return `${(N / UNITS[u][0]).toFixed(UNITS[u][1])} ${u}`;
+};
+
+// The elongation graph's points (controls.js setElRows) as [[kN, %], ...], in their order.
+export const elPts = () => [...document.querySelectorAll('#lineEl .e-pt')].map(c => [+c.dataset.kn, +c.dataset.pct]);
+// The webbing's elongation points, sorted by kN: the chart's points + a preset's hidden ones above 15 kN (data-tail).
+function elTable() {
+    const pts = [...elPts(), ...JSON.parse($('lineEl')?.dataset.tail || '[]')].filter(([kn, pct]) => kn > 0 && pct > 0).sort((a, b) => a[0] - b[0]);
+    return pts.length ? pts : [[5, 3.33]];
+}
+
+// Read current line params from toolbar inputs. The pre-tension is solved from the sag
+// for the open line's span (else the middle of the length range); the result is memoised.
+// The stiffness is the webbing's strain(T) from its elongation table (constants.js strainFn).
+// ponytail: the search's pre-tension is solved per line by the backend; this one is for the open line.
+let memo = {key: '', H0: 0, EA: null, info: null};
+// The Rig section's fields (the line, the backup, the walker, the sag), in SI.
+function rigInputs() {
+    const line = {w: num('lineW', 70) * GRAVITY / 1000, mbs: num('lineMbs', 0), el: elTable()};  // the fields: any Type fills them
+    const W = num('walkerKg', 70) * GRAVITY;
+    // The backup hangs on the main (rings/tape): its weight loads the main, its stiffness does not
+    // (it is slack). Its g/m per metre of the main's natural length: × (1 + its extra length).
+    // ponytail: per metre of the main, not × the backup's few % extra length (< 1 g/m off).
+    const backupGpm = Math.max(0, parseFloat($('backupW')?.value) || 0);
+    const wBackup = backupGpm * GRAVITY / 1000;
+    return {line, W, backupGpm, wBackup, w: line.w + wBackup, sag: num('sagPct', 3) / 100};
+}
+
+// The webbing on its own weight (nobody on it) over span d, rise h (B above A), at the
+// pre-tension that gives the Sag % with the walker at mid-span (as the search's rig()):
+// HANG_N + 1 points [{x, y}], x along the span, y the drop below A (at x = d, y = -h).
+// Memoised per 1 m of span and 0.5 m of rise; the caller spreads the rounding along the span.
+// ponytail: ~2 ms per new (d, h); hundreds of new lines at once take a fraction of a second.
+const HANG_N = 16;
+let hang = {key: '', EA: null, curves: new Map()};
+export function hangCurve(d, h) {
+    const {line, W, w, sag} = rigInputs();
+    const key = [w, W, sag, JSON.stringify(line.el)].join('|');
+    if (key !== hang.key) hang = {key, EA: strainFn(line.el), curves: new Map()};
+    const dr = Math.max(1, Math.round(d)), hr = Math.round(h * 2) / 2, ck = `${dr}|${hr}`;
+    if (!hang.curves.has(ck)) {
+        const {EA} = hang;
+        const H0 = _solveH0ForSag(dr, hr, w, EA, W, sag) ?? 8000;
+        // _catAt's y points down, so the end at y = -hr is hr above A (the length L0 is the same either way)
+        const un = _solveUnloaded(dr, -hr, H0, w, EA);
+        hang.curves.set(ck, un && Array.from({length: HANG_N + 1}, (_, i) => {
+            const {x, y} = _catAt(H0, un.V0, i / HANG_N * un.L0, w, EA);
+            return {x: x * d / dr, y};
+        }));
+    }
+    return hang.curves.get(ck);
+}
+
 export function _getLineParams() {
-    const preset = document.getElementById('linePreset')?.value || 'tubular25';
-    const {EA, w} = preset === 'custom'
-        ? {
-            EA: (+(document.getElementById('lineEA')?.value) || LINE_PRESETS.tubular25.EA / 1000) * 1000,
-            w: (+(document.getElementById('lineW')?.value) || LINE_PRESETS.tubular25.w * 1000 / GRAVITY) * GRAVITY / 1000
+    const {line, W, backupGpm, wBackup, w, sag} = rigInputs();
+    const p = detailState.currentPair?.p;
+    const d = p?.distance_m ?? (lengthRange.get().reduce((a, b) => a + b, 0) / 2 || 50);
+    const h = p && p.elev_b != null && p.elev_a != null
+        ? p.elev_b + (p.rig_b_m ?? 0) - (p.elev_a + (p.rig_a_m ?? 0)) : 0;
+    const key = [d, h, w, line.w, W, sag, JSON.stringify(line.el)].join('|');
+    if (key !== memo.key) {
+        const EA = strainFn(line.el);
+        const H0 = _solveH0ForSag(d, h, w, EA, W, sag);
+        const solved = H0 != null, T0 = solved ? H0 : 8000;
+        const un = _solveUnloaded(d, h, T0, w, EA);
+        const ld = un && _solveLoaded(d, h, un.L0, w, EA, d / 2, W, T0);
+        // Peak anchor load: the walker's force × BOUNCE, the worst of a few positions (as the backend's rig())
+        const peakN = ld && Math.max(...[0.1, 0.3, 0.5, 0.7, 0.9].map(t => {
+            const b = _solveLoaded(d, h, un.L0, w, EA, t * d, W * BOUNCE, T0);
+            return b ? Math.max(b.TA, b.TB) : 0;
+        }));
+        // The backup (as the backend's anchors.backup_sag): as long as the main stretched under the walker's
+        // bounce (× BOUNCE at mid-span: it takes no load while walking) + BACKUP_SLACK of the main's natural length.
+        // The ISA's S is the walker's sag on it after the main fails: one line of that natural length, the
+        // main + backup weight spread over it, the main's stiffness.
+        let sagB = null, bkPct = null;
+        const lb = ld && backupGpm > 0 && _solveLoaded(d, h, un.L0, w, EA, d / 2, W * BOUNCE, T0);
+        if (lb) {
+            const p = [...lb.pts.filter(q => q.x < lb.walkerPt.x), lb.walkerPt, ...lb.pts.filter(q => q.x > lb.walkerPt.x)];
+            const L0b = p.slice(1).reduce((s, q, k) => s + Math.hypot(q.x - p[k].x, q.y - p[k].y), 0) + BACKUP_SLACK * un.L0;
+            bkPct = (L0b / un.L0 - 1) * 100;
+            const vee = 0.5 * Math.sqrt(Math.max(L0b * L0b - d * d - h * h, 0));  // the V of its length: the fallback
+            const b = _solveLoaded(d, h, L0b, w * un.L0 / L0b, EA, d / 2, W, (W + w * L0b / 2) * d / (4 * Math.max(vee, sag * d)));
+            sagB = Math.max(b ? b.walkerPt.y + h / 2 : vee, ld.walkerPt.y + h / 2);
         }
-        : (LINE_PRESETS[preset] || LINE_PRESETS.tubular25);
-    const H0 = (+(document.getElementById('preTension')?.value) || 8) * 1000;
-    const W = (+(document.getElementById('walkerKg')?.value) || 80) * GRAVITY;
-    // The backup hangs on the main (rings/tape): its weight loads the main, its
-    // stiffness does not (it is slack). ponytail: backup length taken as the span.
-    const backup = document.getElementById('backupPreset')?.value || 'none';
-    const wBackup = backup === 'none' ? 0 : backup === 'same' ? w : (LINE_PRESETS[backup]?.w ?? 0);
-    return {EA, w: w + wBackup, H0, W};
+        memo = {key, H0: T0, EA, info: ld && {
+            d, H0: T0, solved, L0: un.L0, stretch: _stretchOf(T0, un.V0, un.L0, w, EA), sagM: ld.walkerPt.y + h / 2, sagB, bkPct,
+            anchorN: Math.max(ld.TA, ld.TB), peakN, wMain: line.w, wBackup, backupGpm, el: line.el},
+        };
+    }
+    paintInfo(memo.info, line.mbs);
+    return {EA: memo.EA, el: line.el, w, H0: memo.H0, W, mbs: line.mbs};
+}
+
+// The Rig section's read-outs: the solved pre-tension (Sag % mode), tensions, tensioner pull, cut length.
+function paintInfo(i, mbs) {
+    const box = $('rigInfo');
+    if (!box) return;
+    // Max drop's placeholder (its default): Park line 0.3 m; Highline 2 leash + sag (on the backup) for this line
+    const drop = $('maxDropM');
+    if (drop) drop.placeholder = $('panel-filters').dataset.tab === 'park' ? String(PARK_DROP_M) : i ? `2L+S=${(2 * LEASH_M + (i.sagB ?? i.sagM)).toFixed(0)}` : '2L+S';
+    const ma = num('tensionMA', 3);
+    const text = !i ? 'No solution for these values' : [
+        `${Math.round(i.d)} m line${!i.solved ? ' (this sag is out of reach)' : ''}`,
+        `Pre-tension ${fmtF(i.H0)} · sag ${(i.sagM / i.d * 100).toFixed(1)}% (${i.sagM.toFixed(1)} m)${i.sagB != null ? ` · on the backup ${i.sagB.toFixed(1)} m` : ''}`,
+        `Anchor ${fmtF(i.anchorN)} static · ${fmtF(i.peakN)} peak (bounce ×${BOUNCE})${mbs ? ` · ${(i.peakN / 10 / mbs).toFixed(0)}% of MBS` : ''}`,
+        `Weight ${gpm(i.wMain)} g/m${i.backupGpm ? ` + ${i.backupGpm} backup` : ''} · ${((i.wMain + i.wBackup) * i.L0 / GRAVITY).toFixed(1)} kg on the ${i.L0.toFixed(1)} m cut`,
+        ...(i.bkPct != null ? [`Backup ${i.bkPct.toFixed(1)}% longer (${(i.L0 * (1 + i.bkPct / 100)).toFixed(1)} m: the main under the bounce + ${BACKUP_SLACK * 100}%)`] : []),
+        `Pull ${fmtF(i.H0 / ma)} at ${ma}:1`,
+        `Cut ${i.L0.toFixed(1)} m · stretch ${i.stretch.toFixed(2)} m`,
+    ].join('\n');
+    if (box.textContent !== text) box.textContent = text;
 }
 
 // Line + rigging limits for /spots and /spot/pair (SI, as the backend's LineParams).
 export function lineQuery() {
-    const {EA, w, H0, W} = _getLineParams();
+    const {EA, el, w, H0, W} = _getLineParams();
     const num = (id, fallback) => {
         const v = parseFloat(document.getElementById(id)?.value);
         return Number.isFinite(v) ? v : fallback;
     };
     return {
-        ea_n: EA, w_npm: w, pretension_n: H0, walker_n: W, dyn_factor: num('bounce', 2),
-        max_rig_m: num('maxRig', 1.5), min_clearance_m: num('minClear', 0.3), max_load_kn: num('maxLoad', 15),
+        ea_n: _secant(EA), el: el.map(p => p.join(':')).join(';'), w_npm: w, pretension_n: H0, walker_n: W, dyn_factor: BOUNCE,
+        // each end rigs at 1.5 m + CHM / 4 (server). Park line: the Max drop is the walker's least gap over the DSM; Highline's test is /isa
+        min_clearance_m: $('panel-filters').dataset.tab === 'park' ? num('maxDropM', PARK_DROP_M) : PARK_DROP_M,
+        ...isaQuery(),
     };
+}
+
+// The ISA test's rig (/anchors/view, /isa): the main's sag as given, per line (not from the one pre-tension);
+// with a backup (Weight > 0) its loaded sag is S, from the webbing, the weights, the walker and Longer by %.
+export function isaQuery() {
+    const {line, W, backupGpm, w} = rigInputs();
+    return {sag_pct: num('sagPct', 3), ...(backupGpm > 0 && {backup: true, dyn_factor: BOUNCE,
+        el: line.el.map(p => p.join(':')).join(';'), w_npm: w, walker_n: W})};
 }
 
 // Clear catenary overlay elements in the open SVG.

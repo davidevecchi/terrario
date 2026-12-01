@@ -18,7 +18,7 @@ Still missing -- would need an API key or self-hosted infra we don't have:
   a satellite variant.
 - **OpenMapTiles OSM** / **OpenMapTiles OSM Topo** -- the "OSM
   OpenMapTiles" family of styles listed at https://openmaptiles.org/styles/.
-  Normally served via MapTiler Cloud, which needs an API key; a
+  Normally served via a hosted provider with an API key; a
   self-hosted `tileserver-gl` instance could serve these keylessly, but
   none is currently vendored/found.
 
@@ -29,8 +29,6 @@ only uses keyless tile services, so none of these are vendored):
 - **Copernicus Data Space Ecosystem** -- successor to the old Copernicus
   Open Access Hub, free but requires account registration + API
   credentials.
-- **MapTiler Satellite** (`api.maptiler.com/tiles/satellite`) -- global
-  high-res satellite mosaic, free tier exists but needs an API key.
 - **Bing Maps Aerial** (`ecn.t{s}.tiles.virtualearth.net`) -- global
   satellite/aerial imagery, requires a Bing Maps API key (and a
   commercial-use ToS review).

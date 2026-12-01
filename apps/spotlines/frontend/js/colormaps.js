@@ -6,6 +6,15 @@ export const PLASMA = [
     [1.00, [255, 0, 180]],
 ];
 
+// Wistia-like, balanced: lime → yellow → orange, a third each
+export const WISTIA = [
+    [0.00, [170, 230, 30]],
+    [0.25, [215, 235, 10]],
+    [0.50, [255, 225, 0]],
+    [0.75, [255, 180, 0]],
+    [1.00, [255, 130, 0]],
+];
+
 export function _interp(cmap, t) {
     t = Math.max(0, Math.min(1, t));
     let i = 0;
@@ -23,7 +32,7 @@ document.getElementById('legend-bar').style.background = 'linear-gradient(to rig
     + PLASMA.map(([t, [r, g, b]]) => `rgb(${r} ${g} ${b}) ${t * 100}%`).join(', ') + ')';
 
 export function drawLegend(minM, maxM) {
-    document.getElementById('legend-wrap').style.display = 'block';
+    document.getElementById('legend').hidden = false;
     document.getElementById('leg-min').textContent = minM + ' m';
     document.getElementById('leg-max').textContent = maxM + ' m';
 }

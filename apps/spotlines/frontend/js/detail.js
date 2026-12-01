@@ -1,4 +1,5 @@
 import { detailState, selectionState } from './state.js';
+import { setStep, currentStep, stepBeforeLine } from './status.js';
 import { map, setData, pointFeature, hideTip } from './map.js';
 import { elevSvg, elevProfileSvgCompact, _smoothElevs, _svgDims } from './elev-profile.js';
 import { _updateCatenaryAt, lineQuery } from './catenary-ui.js';
@@ -157,13 +158,11 @@ export function _attachElevHover() {
 }
 
 function _showDetailWrap() {
-    document.getElementById('panel-detail-wrap').style.display = 'block';
-    document.getElementById('detail-reopen-tab').style.display = 'none';
+    setStep('line');
 }
 
-function _hideDetailWrap(keepReopen = false) {
-    document.getElementById('panel-detail-wrap').style.display = 'none';
-    document.getElementById('detail-reopen-tab').style.display = keepReopen ? 'flex' : 'none';
+function _hideDetailWrap() {
+    if (currentStep() === 'line') setStep(stepBeforeLine());
 }
 
 export function buildDetailHtml(p, coords) {
@@ -194,7 +193,11 @@ export function buildDetailHtml(p, coords) {
         : (p.custom_pair ? `<div style="margin-bottom:5px"><span style="display:inline-block;background:#d1fae5;color:#065f46;border:1px solid #a7f3d0;border-radius:3px;padding:1px 7px;font-size:11px;font-weight:600">✓ Clear</span></div>` : '');
 
     const rigRow = p.rig_a_m != null
-        ? `<div class="rig-row${p.rig_ok === false ? ' bad' : ''}">Rig A ${p.rig_a_m} m · B ${p.rig_b_m} m · clearance ${p.clearance_m} m · peak anchor ${(p.anchor_load_n / 1000).toFixed(1)} kN${p.high_frac != null ? ` · ${Math.round(p.high_frac * 100)} % high` : ''}</div>`
+        ? `<div class="rig-row${p.rig_ok === false ? ' bad' : ''}">Rig A ${p.rig_a_m} m · B ${p.rig_b_m} m · clearance ${p.clearance_m} m · peak anchor ${(p.anchor_load_n / 1000).toFixed(1)} kN${p.high_frac != null ? ` · ${Math.round(p.high_frac * 100)}% high` : ''}</div>`
+        : '';
+    const isaRow = p.isa_ok != null
+        ? `<div class="rig-row${p.isa_ok ? '' : ' bad'}">ISA: needs ${p.isa_need_m} m free under the line · has ${p.isa_free_m} m ${p.isa_surface === 'dsm' ? '(tree tops)' : '(ground only: no DSM here)'}${p.isa_fail_m && (p.isa_fail_m[0] || p.isa_fail_m[1]) ? ` · fails ${p.isa_fail_m.join(' / ')} m at the ends` : ''}</div>`
+            + (p.isa_std_ok === false ? `<div class="rig-row bad">⚠ Not ISA: the ISA's 2 (leash + sag), 1.5 m leash, needs ${p.isa_std_need_m} m</div>` : '')
         : '';
     const summaryLine = `<div class="anchor-summary-line">
       <i class="anc-icon material-symbols-rounded">${iconA}</i>
@@ -290,7 +293,8 @@ function _redraw(p) {
 // Why the line can't be used, or null: blocked by OSM/landuse, or the rig fails.
 function _blockLabel(p) {
     if (p.los_blocked || p.blocked_by_landuse) return 'Blocked';
-    if (p.rig_ok === false) return p.clearance_m < lineQuery().min_clearance_m ? 'Too low' : 'Anchor overload';
+    if (p.isa_ok === false) return 'Not enough free height (2 × leash + sag)';
+    if (p.rig_ok === false) return 'Too low';  // the only rig limit left: clearance (no load limit)
     return null;
 }
 
@@ -303,12 +307,32 @@ export function refreshRig() {
         if (!cur?.coords) return;
         const [[lonA, latA], [lonB, latB]] = cur.coords;
         const qs = new URLSearchParams({lat_a: latA, lon_a: lonA, lat_b: latB, lon_b: lonB, ...lineQuery()});
-        const r = await fetch('/rig?' + qs).then(r => r.ok ? r.json() : null).catch(() => null);
-        if (!r || detailState.currentPair !== cur) return;
-        Object.assign(cur.p, r);
+        const [r, isa] = await Promise.all([_get('/rig?' + qs), _fetchIsa(cur, qs)]);
+        if ((!r && !isa) || detailState.currentPair !== cur) return;
+        Object.assign(cur.p, r, isa);
         _redraw(cur.p);
     }, 300);
 }
+
+const _get = (url) => fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
+
+// Highline: the open line's ISA verdict (tree tops included). The selected line stays whatever it says;
+// a search drops the failing lines. A finder line's anchors are at z + h (else the server rigs it on the ground).
+function _fetchIsa(cur, qs) {
+    if (!_highTab()) return null;
+    const {p, coords: [[lonA, latA], [lonB, latB]]} = cur;
+    const q = new URLSearchParams(qs ?? {lat_a: latA, lon_a: lonA, lat_b: latB, lon_b: lonB, ...lineQuery()});
+    q.set('fail_pct', document.getElementById('failPct').value || 0);  // the fall test may fail on this % of the line, at the ends
+    const drop = document.getElementById('maxDropM').value;
+    if (drop !== '') q.set('max_drop_m', drop);
+    if (p.z_a != null && p.h_a != null && p.z_b != null && p.h_b != null) {
+        q.set('top_a_m', p.z_a + p.h_a);
+        q.set('top_b_m', p.z_b + p.h_b);
+    }
+    return _get('/isa?' + q);
+}
+
+const _highTab = () => document.getElementById('panel-filters').dataset.tab === 'high';
 
 function _render(p, coords) {
     if (!p.terrain_profile && coords?.length >= 2) _loadProfile(p, coords);
@@ -321,7 +345,7 @@ function _render(p, coords) {
 
 // ref: the line's key in lines.js's registry.
 export function showDetail(p, coords, ref) {
-    // If reopening the same pair after collapse, just restore the panel
+    // The same line again after Back: just show it
     if (detailState.collapsedPair && detailState.collapsedPair.p === p) {
         detailState.collapsedPair = null;
         if (ref != null) _dimOthers(ref);
@@ -338,24 +362,20 @@ export function showDetail(p, coords, ref) {
     detailState.catState = null;
     detailState.lastCatT = 0.5;
     _render(p, coords);
+    if (_highTab() && p.isa_ok == null && coords?.length >= 2) {  // the line's ISA verdict
+        const cur = detailState.currentPair;
+        _fetchIsa(cur).then(isa => { if (isa && detailState.currentPair === cur) { Object.assign(p, isa); _redraw(p); } });
+    }
 }
 
-// Collapse (< tab): deselects line but saves state; shows > reopen tab
-export function collapseDetail() {
+// Back (the Line step's back link): deselects the line, the panel returns to the step before.
+export function backFromLine() {
     _mapHover(false);
-    detailState.collapsedPair = detailState.currentPair;
+    detailState.collapsedPair = detailState.currentPair;  // the same line again: no new render
     _restoreAll();
     _removeElevMarker();
     document.getElementById('elev-tip').style.display = 'none';
-    _hideDetailWrap(true);
-}
-
-// Reopen (> tab): restores the collapsed panel
-export function reopenDetail() {
-    if (!detailState.collapsedPair) return;
-    const {p, coords} = detailState.collapsedPair;
-    detailState.collapsedPair = null;
-    _render(p, coords);
+    _hideDetailWrap();
 }
 
 export function closeDetail() {
@@ -368,10 +388,6 @@ export function closeDetail() {
     detailState.catState = null;
     _removeElevMarker();
     document.getElementById('elev-tip').style.display = 'none';
-    _hideDetailWrap(false);
+    _hideDetailWrap();
     document.getElementById('detail-content').innerHTML = '';
-}
-
-export function hideLegend() {
-    document.getElementById('legend-wrap').style.display = 'none';
 }

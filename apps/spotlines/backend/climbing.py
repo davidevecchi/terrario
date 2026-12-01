@@ -7,7 +7,7 @@ from shapely.geometry import box, mapping
 from mapengine import osm
 
 from .geometry import _element_geom
-from .overpass import fetch_osm
+from .overpass import above_ground, fetch_osm
 
 # Keys feature_map doesn't fetch; a separate (small) key set, cached on its own.
 EXTRA_KEYS = frozenset({"sport", "climbing"})
@@ -68,7 +68,7 @@ def to_geojson(elements: list[dict], bbox: tuple[float, float, float, float] | N
 def fetch(south: float, west: float, north: float, east: float) -> dict:
     data = fetch_osm(south, west, north, east)
     extra = osm.fetch_bbox(south, west, north, east, EXTRA_KEYS)
-    elements = osm.merge_elements([data["elements"], extra["elements"]])
+    elements = osm.merge_elements([data["elements"], above_ground(extra["elements"])])
     return {"type": "FeatureCollection", "features": to_geojson(elements, (south, west, north, east))}
 
 

@@ -3,6 +3,7 @@ import { map, setData, lineFeature, LINE_OUTLINE_LAYERS, LINE_COLOR_LAYERS } fro
 import { entry, lineColor } from './lines.js';
 import { showReach, hideReach, reachCenter } from './reach.js';
 import { runCustomPairAnalysis } from './draw-line.js';
+import { DIM_ALPHA } from './constants.js';
 
 function _anchorLabel(letter, color) {
     const el = document.createElement('div');
@@ -30,17 +31,21 @@ function _anchorLabel(letter, color) {
 
 export function _dimOthers(ref) {
     // Dim every line, then redraw the selected one on top at full opacity.
-    for (const id of LINE_OUTLINE_LAYERS) map.setPaintProperty(id, 'line-opacity', 0.5);
-    for (const id of LINE_COLOR_LAYERS) map.setPaintProperty(id, 'line-opacity', 0.45);
+    for (const id of LINE_OUTLINE_LAYERS) map.setPaintProperty(id, 'line-opacity', DIM_ALPHA);
+    for (const id of LINE_COLOR_LAYERS) map.setPaintProperty(id, 'line-opacity', DIM_ALPHA);
     const e = entry(ref);
     const f = e.feature;
-    const color = lineColor(e);
-    setData('selected', [{...f, properties: {color}}]);
+    const color = e.pair ? e.pair.color : lineColor(e);
     selectionState.selectedRef = ref;
+    // A finder line is drawn as its own ribbon (anchors.js, lines-3d.js), not as a selected line.
+    if (e.pair) {
+        selectionState.pair = e.pair;
+        map.fire('spotlines.pairselect');
+    } else setData('selected', [{...f, properties: {color}}]);
 
-    // A / B labels at the anchor endpoints, coloured as the line
-    const labelColor = f.properties.los_blocked ? '#ef4444' : color;
-    const coords = f.geometry && f.geometry.coordinates;
+    // A / B labels at the anchor endpoints (a finder line: its ribbon's ends), coloured as the line
+    const labelColor = !e.pair && f.properties.los_blocked ? '#ef4444' : color;
+    const coords = e.pair ? e.pair.coords : f.geometry && f.geometry.coordinates;
     if (coords && coords.length >= 2) {
         // The label's dot (4 px above its bottom edge) sits on the anchor.
         // Click: reach hue around it. Drag: hue around the other end, then the
@@ -87,6 +92,10 @@ export function _restoreAll() {
     selectionState.anchorLabelB?.remove();
     selectionState.anchorLabelA = selectionState.anchorLabelB = null;
     selectionState.selectedRef = null;
+    if (selectionState.pair) {
+        selectionState.pair = null;
+        map.fire('spotlines.pairselect');
+    }
 }
 
 export function focusLine() {

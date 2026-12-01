@@ -1,17 +1,44 @@
 import { WALKER_SAMPLES } from './constants.js';
 
+// 3-point Gauss rule on [-1, 1]: the tension varies smoothly along a segment.
+const GL3 = [[-Math.sqrt(0.6), 5 / 9], [0, 8 / 9], [Math.sqrt(0.6), 5 / 9]];
+
 // Elastic catenary position at natural arc-length s from start.
 // H = horizontal tension (N), V = upward reaction at s=0 (N),
-// w = weight per unit natural length (N/m), EA = axial stiffness (N).
+// w = weight per unit natural length (N/m). EA = axial stiffness (N: strain = T / EA, closed
+// form) or a function strain(T) of the tension (constants.js strainFn: the webbing's
+// elongation table; the stretch is then integrated along the arc).
 export function _catAt(H, V, s, w, EA) {
     if (s === 0) return {x: 0, y: 0};
     const T0 = Math.hypot(H, V);
     const Vs = V - w * s;
     const Ts = Math.hypot(H, Vs);
-    return {
-        x: H * s / EA + H / w * (Math.asinh(V / H) - Math.asinh(Vs / H)),
-        y: (V * s - w * s * s / 2) / EA + (T0 - Ts) / w,
-    };
+    let ex, ey;  // the stretch part of x and y: the integral of strain(T) (H, V - w s) / T ds
+    if (typeof EA === 'function') {
+        ex = ey = 0;
+        for (const [u, g] of GL3) {
+            const Vi = V - w * s * (1 + u) / 2, Ti = Math.hypot(H, Vi), e = EA(Ti);
+            ex += g * e * H / Ti;
+            ey += g * e * Vi / Ti;
+        }
+        ex *= s / 2;
+        ey *= s / 2;
+    } else {
+        ex = H * s / EA;
+        ey = (V * s - w * s * s / 2) / EA;
+    }
+    return {x: ex + H / w * (Math.asinh(V / H) - Math.asinh(Vs / H)), y: ey + (T0 - Ts) / w};
+}
+
+// Secant stiffness (N) of a model: the number, or a table function's `.ea` (at its last point).
+export const _secant = (EA) => typeof EA === 'function' ? EA.ea : EA;
+
+// How much the pre-tensioned line (natural length L0, reaction V0 at A) is stretched: the integral of strain(T) ds.
+export function _stretchOf(H0, V0, L0, w, EA) {
+    const strain = typeof EA === 'function' ? EA : (T) => T / EA;
+    let sum = 0;
+    for (const [u, g] of GL3) sum += g * strain(Math.hypot(H0, V0 - w * L0 * (1 + u) / 2));
+    return sum * L0 / 2;
 }
 
 // Newton–Raphson, finite-difference Jacobian with relative steps (H is ~1e4 N,
@@ -54,7 +81,7 @@ export function _solveUnloaded(span, rise, H0, w, EA) {
             const e = _catAt(H0, V, L, w, EA);
             return [e.x - span, e.y - rise];
         },
-        [H0 * rise / span + w * Lgeom * 0.5, Lgeom * (1 - H0 / EA)],
+        [H0 * rise / span + w * Lgeom * 0.5, Lgeom * (1 - H0 / _secant(EA))],
     );
     return r ? {V0: r[0], L0: r[1]} : null;
 }
@@ -97,4 +124,21 @@ export function _solveLoaded(d, h, L0, w, EA, xw, W, H0) {
         }
     }
     return {pts, walkerPt, TA: Math.hypot(H, V1), TB: Math.hypot(H, V2 - w * L2)};
+}
+
+// Pre-tension H0 (N) at which the walker W at mid-span hangs sagFrac × span below the chord,
+// or null. The sag falls as H0 rises: bisection on log H0 (a failed solve counts as too soft).
+export function _solveH0ForSag(d, h, w, EA, W, sagFrac) {
+    const sagAt = (H0) => {
+        const un = _solveUnloaded(d, h, H0, w, EA);
+        const ld = un && _solveLoaded(d, h, un.L0, w, EA, d / 2, W, H0);
+        return ld ? (ld.walkerPt.y + h / 2) / d : Infinity;
+    };
+    let lo = Math.log(50), hi = Math.log(Math.min(0.3 * _secant(EA), 1e6));
+    for (let i = 0; i < 50; i++) {
+        const mid = (lo + hi) / 2;
+        if (sagAt(Math.exp(mid)) > sagFrac) lo = mid; else hi = mid;
+    }
+    const H0 = Math.exp(hi);
+    return Math.abs(sagAt(H0) - sagFrac) < 0.01 * sagFrac ? H0 : null;
 }

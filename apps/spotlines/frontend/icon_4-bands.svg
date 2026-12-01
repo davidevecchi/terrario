@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="48.564 -4.250 31.200 31.200"
+   version="1.1"
+   id="svg3"
+   sodipodi:docname="favicon.svg"
+   inkscape:version="1.4.4 (dcaf3e7d9e, 2026-05-05)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs3">
+    <clipPath
+       clipPathUnits="userSpaceOnUse"
+       id="clipPath7">
+      <path
+         style="opacity:1;fill:#ec7d57;fill-opacity:1;stroke-width:13.8462;stroke-linejoin:round"
+         d="M 54.493654,11.899184 H 73.816779 L 64.164003,23.624149 Z"
+         id="path8" />
+    </clipPath>
+  </defs>
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#505050"
+     bordercolor="#eeeeee"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#505050"
+     inkscape:zoom="22.627418"
+     inkscape:cx="8.9935142"
+     inkscape:cy="8.4852812"
+     inkscape:window-width="1920"
+     inkscape:window-height="1010"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="pin" />
+  <g
+     class="web"
+     fill="#759299"
+     id="g3" />
+  <g
+     id="pin"
+     transform="translate(64.164 21.300) scale(1.3) translate(-64.164 -21.300)">
+    <path
+       fill="#ec7d57"
+       d="m 64.164002,25.646155 7.136662,-7.804038 a 9.6703478,9.6703478 0 1 0 -14.273327,0 z"
+       id="path2"
+       style="stroke-width:1" />
+    <path
+       fill="#e2a93b"
+       d="m 64.164001,22.06395 5.352132,-5.854488 a 7.2520307,7.2520307 0 1 0 -10.704266,0 z"
+       id="path3"
+       style="fill:#759299;fill-opacity:1;stroke-width:1" />
+    <path
+       fill="#759299"
+       d="m 64.164002,18.480284 3.5676,-3.902019 a 4.8351739,4.8351739 0 1 0 -7.135203,0 z"
+       id="path4"
+       style="fill:#c65f8d;fill-opacity:1;stroke-width:1" />
+    <path
+       fill="#c65f8d"
+       d="m 64.164001,14.898079 1.78453,-1.951009 a 2.4168568,2.4168568 0 1 0 -3.569062,0 z"
+       id="path5"
+       style="fill:#e2a93b;fill-opacity:1;stroke-width:1" />
+    <path
+       fill="#e2a93b"
+       d="m 64.164003,22.06395 5.352132,-5.854489 a 7.2520307,7.2520307 0 1 0 -10.704266,0 z"
+       id="path7"
+       style="fill:#ec7d57;fill-opacity:1;stroke:#ec7d57;stroke-width:0.769231;stroke-dasharray:none;stroke-opacity:1"
+       clip-path="url(#clipPath7)" />
+  </g>
+</svg>

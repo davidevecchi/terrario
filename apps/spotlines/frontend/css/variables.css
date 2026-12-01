@@ -17,9 +17,10 @@
   --teal:        #759299;
   --teal-dark:   #55696b;
   --teal-light:  #dde7e8;
+  --sun:         #e2a93b;  /* the pin's core */
 
   /* Surface: islands in coral */
-  --surface-bg:           rgba(251, 224, 213, 0.80);
+  --surface-bg:           rgba(251, 224, 213, 0.95);
   --surface-bg-solid:     rgba(251, 224, 213, 0.97);
   --surface-border:       rgba(242, 162, 133, 0.55);
   --surface-border-light: rgba(242, 162, 133, 0.40);

@@ -4,23 +4,31 @@
 // would follow the ground. With terrain on, the draped "lines" and "selected"
 // layers are hidden and the same features are drawn by the engine's undraped
 // layer instead (engine/js/lines3d.js):
-//   - every line straight from anchor to anchor, ANCHOR_HEIGHT_M above the
-//     ground as drawn (map.queryTerrainElevation);
-//   - the selected line as its loaded catenary (catenary-ui.js -> setSag3d),
+//   - every line from anchor to anchor, each end its rig height (the server's
+//     rig_a_m / rig_b_m: 1.5 m + CHM / 4; ANCHOR_HEIGHT_M before it answers) above
+//     its ground (the server's elev_a / elev_b, else the terrain as drawn), hanging on its own weight, nobody on
+//     it (catenary-ui.js hangCurve: the Rig section's webbing, backup and
+//     pre-tension for its Sag %);
+//   - the line being drawn by hand (the "draft" source: preview, then pending)
+//     the same way, in the draft pink;
+//   - the selected line as its loaded catenary (catenary-ui.js -> setSag3d) -- an open finder
+//     line (anchors.openPair) is not drawn twice: its ribbon hangs so, the other ribbons at DIM_ALPHA --
 //     with the walker standing on it and a drop line from the walker's feet to
-//     the ground -- the walker follows the elevation profile's cursor;
+//     the ground, labelled with its length (the drop to the surface drawn: the
+//     DSM or the DTM, the 3D button's mode) -- the walker follows the elevation
+//     profile's cursor;
 //   - a faint "ghost" of what the terrain hides (depth GREATER), as
 //     sterrario's track ghost.
 // The invisible "lines-hit" layer stays draped, thus hover and click go
 // through pickLine3d / pickSelected3d (screen distance to the drawn segments).
 //
-// The anchor lines (anchors.js, "anchor-pairs") go the same way: straight from
+// The anchor lines (anchors.js, "anchor-pairs") go the same way: hanging from
 // rig point to rig point, each end its own rig height above the ground as drawn
-// (0 m for bolts, up to the sling max), coloured by score, with ghosts. Their
+// (1.5 m + a quarter of the canopy height, `h_a`), the centre coloured by length and the edge by tilt (anchors.js drawPairs), without ghosts: they hide behind the terrain. Their
 // draped layers are hidden by anchors.js while terrain is on; hover through
 // pickPair3d. The "Lines" and "Hide warned" checkboxes apply here too. Their
 // ends use the backend's ground (DTM) height, not the drawn terrain, which may
-// be the DSM (the 3D button's DSM mode): an end under a crown is a ghost.
+// be the DSM (the 3D button's DSM mode): an end under a crown is hidden.
 //
 // The "Aerial hazards" overlay's lines (power, lifts, wires...) go the same
 // way, in navy and without ghosts: each vertex INFRA_HEIGHT_M above the
@@ -34,13 +42,17 @@
 // ponytail: no hover tooltip on aerial hazard lines in 3D (the draped layer is
 // hidden); pick them as pickLine3d does if it's missed.
 import { addLines3dLayer, cssToRgb } from '../engine/js/lines3d.js';
-import { isTerrainActive } from '../engine/js/map.js';
+import { isTerrainActive, terrainModeLabel } from '../engine/js/map.js';
+import { hangCurve } from './catenary-ui.js';
+import { selectionState } from './state.js';
+import { entry } from './lines.js';
+import { DIM_ALPHA } from './constants.js';
 import {
-    map, mapLayersReady, sourceFeatures, LINE_OUTLINE_LAYERS, LINE_COLOR_LAYERS,
+    map, mapLayersReady, sourceFeatures, haversine, LINE_OUTLINE_LAYERS, LINE_COLOR_LAYERS,
     INFRA_ID, INFRA_LINE_LAYER, INFRA_POINT_LAYER, INFRA_POINT_FILTER,
 } from './map.js';
 
-const ANCHOR_HEIGHT_M = 1;  // line height above the ground at each anchor
+const ANCHOR_HEIGHT_M = 1.5;  // rig height at an end the server has not rigged yet (a draft): RIG_BASE
 const WALKER_HEIGHT_M = 1.7;
 const INFRA_HEIGHT_M = 20;    // aerial hazard lines: T height (line above the ground) at each vertex
 const INFRA_T_RATIO = 0.4;    // T crossarm width / height: 8 m on 20 m
@@ -56,33 +68,41 @@ const PULL = 0.003;
 const GHOST_ALPHA = 0.55;
 const PICK_PX = 7;
 const SELECTED_PICK_PX = 12;  // as detail.js's _MAP_HOVER_PX
-const DRAPED = [...LINE_OUTLINE_LAYERS, ...LINE_COLOR_LAYERS, 'selected-outline', 'selected-color'];
+const DRAPED = [...LINE_OUTLINE_LAYERS, ...LINE_COLOR_LAYERS, 'selected-outline', 'selected-color', 'draft-outline', 'draft-pending', 'draft-preview'];
+const DRAFT_RGB = cssToRgb('#c65f8d');  // as map.js's draft layers
 // Half widths (px) and opacities as the draped layers in map.js / selection.js.
-const LINE = {outline: 2.75, color: 1.5, alpha: 0.9, dimOutline: 0.5, dimColor: 0.45};
+const LINE = {outline: 2.75, color: 1.5, alpha: 0.9, dimOutline: DIM_ALPHA, dimColor: DIM_ALPHA};
 const SELECTED = {outline: 4.5, color: 2.75};
-const PAIR = {outline: 2.5, color: 1.4};
-// The anchor lines to draw: [{i, pts: [A, B] as [lon, lat, m], rgb}].
+const PAIR = {outline: 2.4, color: 1.4, flat: 0.6, flatEdge: 0.9, wall: 0.5};  // webbing: px floors; the flat ribbon's half-width and its edge's (m); the band's thickness × a single line's edge half-width (0.45 m, at least 1.2 px)
+// The anchor lines to draw: [{i, pts: [[lon, lat, m]], ts, rgb, edge, alpha, sel, walker?}], the open one
+// (selectionState.pair) last: hanging as the detail's loaded catenary with the walker, the others at DIM_ALPHA;
+// with a clicked cluster (selectionState.cluster), the lines that do not end in it at DIM_ALPHA.
 function anchorPairs() {
     const checked = (id, dflt) => document.getElementById(id)?.checked ?? dflt;
     if (!checked('anchorLines', true)) return [];
     const hideWarned = checked('anchorHideWarned', false);
+    const open = selectionState.pair?.key, cl = selectionState.cluster;
     return (sourceFeatures['anchor-pairs'] || [])
         .filter(f => !(hideWarned && f.properties.n_warn))
         .map(f => {
             const [a, b] = f.geometry.coordinates;
-            return {i: f.properties.i, rgb: cssToRgb(f.properties.color),
-                // ends at the backend's ground height (DTM) + rig height: with the DSM drawn,
-                // the terrain under a forest anchor is the canopy, not where the sling is
-                pts: [[...a, (f.properties.za ?? ground(a)) + f.properties.ha],
-                      [...b, (f.properties.zb ?? ground(b)) + f.properties.hb]]};
-        });
+            // ends at the backend's ground height (DTM) + rig height: with the DSM drawn,
+            // the terrain under a forest anchor is the canopy, not where the sling is
+            const a3 = [...a, (f.properties.za ?? ground(a)) + f.properties.ha];
+            const b3 = [...b, (f.properties.zb ?? ground(b)) + f.properties.hb];
+            const sel = open != null && f.properties.key === open;
+            return {i: f.properties.i, w: f.properties.w ?? 1, rgb: cssToRgb(f.properties.color), edge: cssToRgb(f.properties.edge ?? '#fff'),
+                alpha: open != null ? (sel ? 1 : DIM_ALPHA) : cl != null && f.properties.ca !== cl && f.properties.cb !== cl ? DIM_ALPHA : 1, sel, ...(sel && sag ? onSag(a3, b3) : hung(a3, b3))};
+        })
+        .sort((p, q) => p.sel - q.sel);
 }
+const THICK = [PAIR.wall * PAIR.flatEdge, PAIR.wall * PAIR.outline];  // the band's thickness: [m, px floor]
 const WHITE = [1, 1, 1], DARK = [0.11, 0.1, 0.09];
 
 let layer = null, ghost = null, infra = null;
 let sag = null;      // {coords: [A, B], d, h, pts: [{x, y}], walkerPt: {x, y}}, see setSag3d
-let picks = [];      // [{ref, a, b}] with a, b = [lon, lat, m] as drawn
-let pairPicks = [];  // [{i, a, b}] of the anchor lines as drawn (i: anchors.js's pair index)
+let picks = [];      // [{ref, pts}] with pts = [[lon, lat, m]] as drawn
+let pairPicks = [];  // [{i, pts}] of the anchor lines as drawn (i: anchors.js's pair index)
 let selCurve = null; // {pts: [[lon, lat, m]], ts: [0..1]} of the selected line as drawn
 let stale = true;
 let heights = new Map();  // "lon,lat" -> ground m as drawn; cleared when the terrain changes
@@ -103,16 +123,33 @@ function ground(c) {
 const lerp = (a, b, t) => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
 const sameSpan = (p, q) => p[0][0] === q[0][0] && p[0][1] === q[0][1] && p[1][0] === q[1][0] && p[1][1] === q[1][1];
 
+// The line from a to b ([lon, lat, m]) hanging on its own weight: [lon, lat, m] points
+// with their fraction t along it; straight where the solver finds no curve.
+function hung(a, b) {
+    const d = haversine(a, b), h = b[2] - a[2];
+    const c = d > 0 && hangCurve(d, h);
+    if (!c) return {pts: [a, b], ts: [0, 1]};
+    const fix = h + c[c.length - 1].y;  // hangCurve rounds the rise: spread the rest along the span
+    return {pts: c.map(({x, y}) => [...lerp(a, b, x / d), a[2] - y + x / d * fix]), ts: c.map(p => p.x / d)};
+}
+
+// The detail's loaded catenary hung from a to b ([lon, lat, m]), with the walker. The catenary
+// ends at A's height + h (the backend's heights); the drawn ends differ a little, so spread
+// that difference along the span.
+function onSag(a, b) {
+    const fix = b[2] - a[2] - sag.h;
+    const at = ({x, y}) => [...lerp(a, b, x / sag.d), a[2] - y + x / sag.d * fix];
+    return {pts: sag.pts.map(at), ts: sag.pts.map(p => p.x / sag.d), walker: at(sag.walkerPt)};
+}
+
 // [lon, lat, m] points of a line as drawn, with their fraction t along it.
 function curve(f) {
     const [a, b] = f.geometry.coordinates;
-    const za = ground(a) + ANCHOR_HEIGHT_M, zb = ground(b) + ANCHOR_HEIGHT_M;
-    if (!sag?.coords || !sameSpan(sag.coords, f.geometry.coordinates)) return {pts: [[...a, za], [...b, zb]], ts: [0, 1]};
-    // The catenary ends at A's height + h (the backend's ground heights); the
-    // drawn terrain differs a little, so spread that difference along the span.
-    const fix = zb - za - sag.h;
-    const at = ({x, y}) => [...lerp(a, b, x / sag.d), za - y + x / sag.d * fix];
-    return {pts: sag.pts.map(at), ts: sag.pts.map(p => p.x / sag.d), walker: at(sag.walkerPt)};
+    const loaded = sag?.coords && sameSpan(sag.coords, f.geometry.coordinates);
+    const p = entry(f.properties.ref ?? (loaded ? selectionState.selectedRef : null))?.feature.properties ?? {};  // the selected source has no ref
+    const ra = (loaded ? sag.rigA : p.rig_a_m) ?? ANCHOR_HEIGHT_M, rb = (loaded ? sag.rigB : p.rig_b_m) ?? ANCHOR_HEIGHT_M;
+    const a3 = [...a, (p.elev_a ?? ground(a)) + ra], b3 = [...b, (p.elev_b ?? ground(b)) + rb];
+    return loaded ? onSag(a3, b3) : hung(a3, b3);
 }
 
 // One aerial hazard line as drawn: [lon, lat, m] at each vertex, INFRA_HEIGHT_M above the ground.
@@ -180,44 +217,72 @@ function syncPylonDots() {
     map.setFilter(INFRA_POINT_LAYER, on ? ['all', INFRA_POINT_FILTER, ['!=', ['get', 'kind'], 'support']] : INFRA_POINT_FILTER);
 }
 
-const polyline = (pts, rgba, halfWidth) =>
-    pts.slice(1).map((b, i) => ({a: pts[i], b, rgba, halfWidth}));
+const polyline = (pts, rgba, halfWidth, flat = 0, bias = 0) =>
+    pts.slice(1).map((b, i) => ({a: pts[i], b, rgba, halfWidth, flat, bias}));
+// The solid layer writes depth: a colour sits over its white edge in one plane, so it is moved a little toward the camera.
+const ON_TOP = 0.001;
 
-function build() {
-    stale = false;
+// The drop line's label: a marker at its foot (MapLibre puts it on the terrain), w the walker's
+// feet [lon, lat, m] or null.
+let dropTip = null;
+function setDropTip(w) {
+    if (!w) return void (dropTip?.remove(), dropTip = null);
+    if (!dropTip) {
+        const el = document.createElement('div');
+        el.className = 'drop-tip';
+        dropTip = new maplibregl.Marker({element: el, anchor: 'left', offset: [6, -10]});
+    }
+    dropTip.getElement().textContent = `↕ ${(w[2] - ground(w)).toFixed(1)} m · ${terrainModeLabel() ?? 'ground'}`;
+    dropTip.setLngLat([w[0], w[1]]).addTo(map);
+}
+
+// infraToo false: only the spotlines lines changed (the draft follows the mouse).
+function build(infraToo = true) {
+    if (infraToo) stale = false;
     syncPylonDots();
-    if (!layer || !isTerrainActive()) return;
-    buildInfra();
+    if (!layer || !isTerrainActive()) return setDropTip(null);
+    if (infraToo) buildInfra();
     const lines = (sourceFeatures.lines || []).map(f => ({...curve(f), ref: f.properties.ref, rgb: cssToRgb(f.properties.color)}));
     const selected = (sourceFeatures.selected || []).map(f => ({...curve(f), rgb: cssToRgb(f.properties.color)}));
     const dim = selected.length > 0;
     const sel = selected[0];
     const pairs = anchorPairs();
+    const drafts = (sourceFeatures.draft || []).map(f => ({...curve(f), alpha: f.properties.role === 'pending' ? 0.8 : 0.6}));
     // Anchor lines under the search lines; outlines first, then colors, then the
     // selected line on top -- as the layer order in map.js.
     const segs = [
-        ...pairs.flatMap(p => polyline(p.pts, [...WHITE, 0.9], PAIR.outline)),
-        ...pairs.flatMap(p => polyline(p.pts, [...p.rgb, 1], PAIR.color)),
+        // The webbing as a band: its underside (a copy PAIR.wall half-widths lower on screen, so at the top's depth),
+        // the side walls, then the top. Each part `back` (bias steps of ON_TOP) behind the next, so the top
+        // covers the rest where they overlap on screen.
+        // One thickness for all (a cluster's wider line too): a single line's, in m with a px floor.
+        ...[{wall: null, drop: THICK, back: 2}, {wall: THICK, drop: null, back: 1}, {wall: null, drop: null, back: 0}].flatMap(({wall, drop, back}) => [
+            ...pairs.flatMap(p => polyline(p.pts, [...p.edge, Math.min(0.9, p.alpha)], PAIR.outline * p.w, PAIR.flatEdge * p.w, -back * ON_TOP)
+                .map(s => ({...s, wall, drop}))),
+            ...(wall ? [] : pairs.flatMap(p => polyline(p.pts, [...p.rgb, p.alpha], PAIR.color * p.w, PAIR.flat * p.w, (1 - back) * ON_TOP)
+                .map(s => ({...s, drop})))),
+        ]),
         ...lines.flatMap(l => polyline(l.pts, [...WHITE, dim ? LINE.dimOutline : 1], LINE.outline)),
-        ...lines.flatMap(l => polyline(l.pts, [...l.rgb, dim ? LINE.dimColor : LINE.alpha], LINE.color)),
+        ...lines.flatMap(l => polyline(l.pts, [...l.rgb, dim ? LINE.dimColor : LINE.alpha], LINE.color, 0, ON_TOP)),
+        ...drafts.flatMap(l => polyline(l.pts, [...WHITE, l.alpha], LINE.outline)),
+        ...drafts.flatMap(l => polyline(l.pts, [...DRAFT_RGB, 1], LINE.color, 0, ON_TOP)),
     ];
-    if (sel) {
-        segs.push(...polyline(sel.pts, [...WHITE, 1], SELECTED.outline), ...polyline(sel.pts, [...sel.rgb, 1], SELECTED.color));
-        if (sel.walker) {
-            const w = sel.walker;
-            segs.push({a: w, b: [w[0], w[1], ground(w)], rgba: [...DARK, 0.6], halfWidth: 0.75},
-                {a: w, b: [w[0], w[1], w[2] + WALKER_HEIGHT_M], rgba: [...DARK, 1], halfWidth: 2.5});
-        }
+    if (sel) segs.push(...polyline(sel.pts, [...WHITE, 1], SELECTED.outline), ...polyline(sel.pts, [...sel.rgb, 1], SELECTED.color, 0, ON_TOP));
+    const open = sel || pairs.find(p => p.sel);  // the selected line, or the open finder line's ribbon
+    setDropTip(open?.walker);
+    if (open?.walker) {
+        const w = open.walker;
+        segs.push({a: w, b: [w[0], w[1], ground(w)], rgba: [...DARK, 0.6], halfWidth: 0.75},
+            {a: w, b: [w[0], w[1], w[2] + WALKER_HEIGHT_M], rgba: [...DARK, 1], halfWidth: 2.5});
     }
     layer.setSegments(segs);
     ghost.setSegments([
-        ...pairs.flatMap(p => polyline(p.pts, [...p.rgb, GHOST_ALPHA], PAIR.color)),
         ...lines.flatMap(l => polyline(l.pts, [...l.rgb, GHOST_ALPHA], LINE.color)),
         ...(sel ? polyline(sel.pts, [...sel.rgb, GHOST_ALPHA], SELECTED.color) : []),
+        ...drafts.flatMap(l => polyline(l.pts, [...DRAFT_RGB, GHOST_ALPHA], LINE.color)),
     ]);
-    picks = lines.map(l => ({ref: l.ref, a: l.pts[0], b: l.pts[l.pts.length - 1]}));
-    pairPicks = pairs.map(p => ({i: p.i, a: p.pts[0], b: p.pts[1]}));
-    selCurve = sel || null;
+    picks = lines.map(l => ({ref: l.ref, pts: l.pts}));
+    pairPicks = pairs.map(p => ({i: p.i, pts: p.pts}));
+    selCurve = open || null;
 }
 
 function sync() {
@@ -245,8 +310,8 @@ function nearest(pts, point) {
 export function pickLine3d(point) {
     if (!layer || !isTerrainActive()) return null;
     let best = null, bestD = PICK_PX;
-    for (const {ref, a, b} of picks) {
-        const n = nearest([a, b], point);
+    for (const {ref, pts} of picks) {
+        const n = nearest(pts, point);
         if (n && n.d < bestD) [best, bestD] = [ref, n.d];
     }
     return best;
@@ -256,8 +321,8 @@ export function pickLine3d(point) {
 export function pickPair3d(point) {
     if (!layer || !isTerrainActive()) return null;
     let best = null, bestD = PICK_PX;
-    for (const {i, a, b} of pairPicks) {
-        const n = nearest([a, b], point);
+    for (const {i, pts} of pairPicks) {
+        const n = nearest(pts, point);
         if (n && n.d < bestD) [best, bestD] = [i, n.d];
     }
     return best;
@@ -275,12 +340,19 @@ export function pickSelected3d(point) {
 mapLayersReady.then(() => {
     // Below the spotlines lines; only while the overlay is on.
     infra = addLines3dLayer(map, {id: 'infra-3d', visible: () => isTerrainActive() && !!map.getSource(INFRA_ID), pull: PULL});
-    layer = addLines3dLayer(map, {id: 'lines-3d', visible: isTerrainActive, pull: PULL});
+    layer = addLines3dLayer(map, {id: 'lines-3d', visible: isTerrainActive, pull: PULL, depthWrite: true});  // depth written: a nearer line (its white edge too) hides a farther one
     ghost = addLines3dLayer(map, {id: 'lines-3d-ghost', visible: isTerrainActive, depthFunc: 'GREATER', pull: PULL});
     map.on('spotlines.setdata', ({sourceId}) => {
         if (sourceId === 'lines' || sourceId === 'selected' || sourceId === 'anchor-pairs') build();
+        else if (sourceId === 'draft') build(false);
     });
     map.on('terraintoggle', sync);
+    // The Rig fields (webbing, backup, walker, Sag %) set how the lines hang: re-hang after a pause.
+    let rigTimer = 0;
+    document.getElementById('panel-filters')?.addEventListener('input', () => {
+        clearTimeout(rigTimer);
+        rigTimer = setTimeout(() => build(false), 300);
+    });
     // Terrain heights change as the camera moves (the mesh's detail follows
     // the view) and as elevation tiles arrive: resample once things settle.
     const changed = () => {

@@ -19,6 +19,18 @@ class Anchor:
     terrain: str = ""
 
 
+def above_ground(elements: list[dict]) -> list[dict]:
+    """The elements that are not underground: no tunnel (any kind: road, path, rail, culvert,
+    building passage), no location=underground|underwater, no negative layer."""
+    def under(t: dict) -> bool:
+        try:
+            layer = float(t.get("layer", 0))
+        except ValueError:
+            layer = 0
+        return t.get("tunnel", "no") != "no" or t.get("location") in ("underground", "underwater") or layer < 0
+    return [e for e in elements if not under(e.get("tags") or {})]
+
+
 def fetch_osm(south: float, west: float, north: float, east: float) -> dict:
     """Overpass-shaped {"elements", "bbox"} with every feature_map key: from the
     local Geofabrik extract when its region is downloaded (python -m
@@ -32,7 +44,7 @@ def _fetch(south: float, west: float, north: float, east: float) -> dict:
     data = osm.fetch_bbox(south, west, north, east, _fm.KEYS)
     if data["regions"]:  # Overpass selects by geometry already; local extracts select by node
         osm_local.add_long_spans(data["elements"], data["regions"], (south, west, north, east))
-    return data
+    return {**data, "elements": above_ground(data["elements"])}
 
 
 def parse_osm(

@@ -92,7 +92,6 @@ model, using the best source that covers each spot:
    Tyrol at 2.5 m, TINITALY at 10 m, and 30 m elsewhere. You can add your
    own XYZ or TileJSON terrain links there and show each one's coverage on
    the map.
-3. MapTiler at about 30 m, as the last fallback.
 
 ## Adding photos
 

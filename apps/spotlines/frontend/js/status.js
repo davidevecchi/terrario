@@ -1,3 +1,18 @@
+// The left panel follows the task (index.html #panel-filters[data-step]):
+// rules -> run -> results -> line. Elements with data-step-show="a b" show in those steps.
+let step = 'rules', prevStep = 'rules';
+export const currentStep = () => step;
+export function setStep(next) {
+    if (next === 'line' && step !== 'line') prevStep = step;
+    step = next;
+    const panel = document.getElementById('panel-filters');
+    panel.dataset.step = next;
+    panel.querySelectorAll('[data-step-show]').forEach(el => { el.hidden = !el.dataset.stepShow.split(' ').includes(next); });
+    panel.dispatchEvent(new CustomEvent('stepchange', {detail: next}));
+}
+// Back from a line: where it was opened from (results, or the rules if there are none yet).
+export const stepBeforeLine = () => prevStep;
+
 export function setStatus(msg) {
     const el = document.getElementById('status');
     el.textContent = msg;
@@ -17,11 +32,26 @@ export function setProgress(pct) {
     bar.style.opacity = '1';
     bar.style.transition = 'none';
     bar.style.width = pct + '%';
+    if (document.getElementById('searchBtn').classList.contains('busy')) searchProgress(pct / 100);  // a search's, not a line's
     const next = PHASES.find(p => p > pct);
     if (next == null) return;
     void bar.offsetWidth;  // apply the jump before the creep starts
     bar.style.transition = 'width 4s ease-out';
     bar.style.width = (next - 0.5) + '%';
+}
+
+// The Search button as a progress bar while a search runs: frac 0..1 (null: back to Search).
+export function searchProgress(frac, label) {
+    const btn = document.getElementById('searchBtn');
+    document.dispatchEvent(new CustomEvent('searchprogress', {detail: frac == null ? null : Math.min(1, Math.max(0, frac))}));  // len-logo.js
+    if (frac == null) {
+        btn.classList.remove('busy');
+        document.getElementById('searchLabel').textContent = 'Search';
+        return;
+    }
+    btn.classList.add('busy');
+    btn.style.setProperty('--prog', `${Math.round(100 * Math.min(1, Math.max(0, frac)))}%`);
+    if (label) document.getElementById('searchLabel').textContent = label;
 }
 
 export function setLoading(on) {

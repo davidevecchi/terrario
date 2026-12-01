@@ -472,7 +472,7 @@ def test_filter_low_blockers():
     # 100 m span over a 30 m deep, 60 m wide gorge between two 1.5 m rigs.
     t = np.linspace(0, 1, 51)
     ground = np.where((t > 0.2) & (t < 0.8), 70.0, 100.0)[None, :]
-    r = rig(np.array([100.0]), ground, 1.5, 0.3, 8000, 0.7, 150e3, 785)
+    r = rig(np.array([100.0]), ground, 1.5, 1.5, 0.3, 8000, 0.7, 150e3, 785)
     gap = r["gap"][0]
     assert gap[0] == pytest.approx(1.5) and gap[25] > 20
     assert 0.5 < np.mean(gap >= 10) < 0.7
@@ -485,3 +485,11 @@ def test_filter_low_blockers():
 
     road_in_gorge, road_at_rim = pair(0.45, 0.47), pair(0.10, 0.12)
     assert filter_low_blockers([road_in_gorge, road_at_rim], 10) == [road_in_gorge]
+
+
+def test_above_ground_drops_tunnels_and_negative_layers():
+    from backend.overpass import above_ground
+    el = [{"id": 1, "tags": {"highway": "path"}}, {"id": 2, "tags": {"highway": "path", "tunnel": "yes"}},
+          {"id": 3, "tags": {"railway": "rail", "tunnel": "no"}}, {"id": 4, "tags": {"highway": "path", "layer": "-1"}},
+          {"id": 5, "tags": {"power": "cable", "location": "underground"}}, {"id": 6}, {"id": 7, "tags": {"layer": "1"}}]
+    assert [e["id"] for e in above_ground(el)] == [1, 3, 6, 7]

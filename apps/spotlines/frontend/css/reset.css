@@ -31,7 +31,7 @@ summary, .title, h3 {
 /* Data: elements that show only values (numbers with units) */
 .mini-input, .input-unit, .field-label strong,
 .rig-row, .metrics-pill, .anc-elev, .sl-detail .dist,
-.tip-dist, #elev-tip, .sl-label, #legend-labels, .dd-table td:last-child, svg text {
+.tip-dist, #elev-tip, .sl-label, #legend-labels, .ad-rows td:last-child, svg text {
     font-family: var(--font-data);
 }
 
@@ -45,3 +45,6 @@ summary, .title, h3 {
     inset: 0;
     z-index: 0;
 }
+
+/* The flowing panel hides steps with the hidden attribute: it must win over display rules */
+[hidden] { display: none !important; }

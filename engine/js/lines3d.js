@@ -23,7 +23,16 @@ in vec2 a_ele;
 in float a_side;
 in vec4 a_color;
 in float a_half_width;
+in float a_flat;
+in float a_bias;
+in vec2 a_drop;
 out vec4 v_color;
+
+// Meters per mercator unit at pos (relative to u_origin).
+float metersPerUnit(vec2 pos) {
+  float lat = 2.0 * atan(exp(3.14159265 - 6.28318531 * (pos.y + u_origin.y))) - 1.57079633;
+  return 40075016.686 * cos(lat);
+}
 
 // Globe takes elevation in meters, mercator in mercator units ("conformal" z).
 // pos is relative to u_origin.
@@ -31,8 +40,7 @@ float zOf(vec2 pos, float meters) {
 #ifdef GLOBE
   return meters;
 #else
-  float lat = 2.0 * atan(exp(3.14159265 - 6.28318531 * (pos.y + u_origin.y))) - 1.57079633;
-  return meters / (40075016.686 * cos(lat));
+  return meters / metersPerUnit(pos);
 #endif
 }
 
@@ -41,10 +49,31 @@ void main() {
   vec4 q = projectTileFor3D(a_other, zOf(a_other, a_ele.y));
   vec2 dir = normalize((q.xy / q.w - p.xy / p.w) * u_viewport);
   vec2 normal = vec2(-dir.y, dir.x);
-  p.xy += normal * a_side * a_half_width * 2.0 / u_viewport * p.w;
-  if (u_pull > 0.0) {
-    // Depth of this point moved u_pull of its distance toward the camera.
-    float w = p.w * (1.0 - u_pull);
+  vec2 d = a_other - a_pos;
+  float dl = length(d);
+  if (a_flat > 0.0 && dl > 1e-12) {
+    // A flat ribbon: a_flat meters either side, horizontal across the segment's ground direction, so it
+    // narrows to a line when seen from the side. At least a_half_width px wide, so it stays visible far away.
+    vec2 across = vec2(-d.y, d.x) / dl * a_flat / metersPerUnit(a_pos);
+    vec4 e = projectTileFor3D(a_pos + across, zOf(a_pos, a_ele.x));
+    float px = length((e.xy / e.w - p.xy / p.w) * u_viewport * 0.5);
+    float k = px > 0.0 ? max(1.0, a_half_width / px) : 1.0;
+    vec2 edge = a_pos + across * a_side * k;
+    p = projectTileFor3D(edge, zOf(a_pos, a_ele.x));
+    if (a_drop.x > 0.0) {
+      // Moved straight down on screen (the vertical's direction there): a_drop.x m at the ribbon's
+      // scale across (px / a_flat px per m), at least a_drop.y px.
+      vec4 below = projectTileFor3D(edge, zOf(a_pos, a_ele.x - 1.0));
+      vec2 down = (below.xy / below.w - p.xy / p.w) * u_viewport;
+      float dpx = max(a_drop.x * px / a_flat, a_drop.y);
+      if (length(down) > 1e-6) p.xy += normalize(down) * dpx * 2.0 / u_viewport * p.w;
+    }
+  } else {
+    p.xy += normal * a_side * a_half_width * 2.0 / u_viewport * p.w;
+  }
+  if (u_pull + a_bias > 0.0) {
+    // Depth of this point moved u_pull (+ the segment's bias) of its distance toward the camera.
+    float w = p.w * (1.0 - u_pull - a_bias);
     p.z = ((u_far + u_near) - 2.0 * u_far * u_near / w) / (u_far - u_near) * p.w;
   }
   gl_Position = p;
@@ -59,7 +88,7 @@ void main() {
   fragColor = vec4(v_color.rgb * v_color.a, v_color.a); // premultiplied, like MapLibre's own blending
 }`;
 
-const ATTRIBS = [["a_pos", 2], ["a_other", 2], ["a_ele", 2], ["a_side", 1], ["a_color", 4], ["a_half_width", 1]];
+const ATTRIBS = [["a_pos", 2], ["a_other", 2], ["a_ele", 2], ["a_side", 1], ["a_color", 4], ["a_half_width", 1], ["a_flat", 1], ["a_bias", 1], ["a_drop", 2]];
 const STRIDE = ATTRIBS.reduce((s, [, n]) => s + n, 0);
 
 // Any CSS color -> [r, g, b] in 0..1, via the canvas's own normalization to #rrggbb.
@@ -76,12 +105,20 @@ export function cssToRgb(css) {
 }
 
 // Adds the layer; returns {setSegments, project}.
-//   setSegments([{a: [lon, lat, m], b: [lon, lat, m], rgba: [r, g, b, a] (0..1), halfWidth: px}])
-//     draws them in order (later on top).
+//   setSegments([{a: [lon, lat, m], b: [lon, lat, m], rgba: [r, g, b, a] (0..1), halfWidth: px, flat?: m}])
+//     draws them in order (later on top). `flat`: a ribbon `flat` m either side of the segment, horizontal
+//     across it (a flat strap: thin seen from the side), never narrower than halfWidth px; without it
+//     a band of halfWidth px facing the screen. `wall: [m, px]` (with `flat`): the ribbon's two side
+//     walls instead of its top, each from a long edge straight down on screen, m metres at the ribbon's
+//     scale, at least px. `drop: [m, px]` (with `flat`): the ribbon moved that far straight down on screen
+//     (its underside, under the walls). Both in absolute units, so ribbons of any width get the same. `bias`: its depth moved this fraction of its distance toward the
+//     camera (0.001 for a colour over its white edge when depthWrite is on: they are in one plane).
 //   project([lon, lat, m]) -> [x, y] in CSS px as last drawn, or null (not drawn
 //     yet, behind the camera, or mid globe transition) -- for hit testing.
 // depthFunc: "LEQUAL" hides what the terrain covers, "GREATER" shows only that.
-export function addLines3dLayer(map, {id, beforeId, visible = () => true, depthFunc = "LEQUAL", pull = 0}) {
+// depthWrite: the segments write their depth, so a nearer one hides a farther one whatever the drawing order
+// (else the later one is on top).
+export function addLines3dLayer(map, {id, beforeId, visible = () => true, depthFunc = "LEQUAL", pull = 0, depthWrite = false}) {
     let gl, buffer, vertexCount = 0, last = null;
     let origin = [0, 0]; // mercator; vertices are stored relative to it
     const programs = {}; // per projection variant
@@ -165,7 +202,7 @@ export function addLines3dLayer(map, {id, beforeId, visible = () => true, depthF
             });
             gl.enable(gl.DEPTH_TEST);
             gl.depthFunc(gl[depthFunc]);
-            gl.depthMask(false);
+            gl.depthMask(depthWrite);
             gl.disable(gl.CULL_FACE);
             gl.enable(gl.BLEND);
             gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -185,13 +222,23 @@ export function addLines3dLayer(map, {id, beforeId, visible = () => true, depthF
             const m = maplibregl.MercatorCoordinate.fromLngLat(c);
             return [m.x - origin[0], m.y - origin[1], c[2]];
         };
-        for (const {a, b, rgba, halfWidth} of segments) {
+        for (const {a, b, rgba, halfWidth, flat = 0, bias = 0, wall = null, drop = null} of segments) {
             const A = rel(a), B = rel(b), hw = halfWidth * scale;
             // Zero-length: no direction to extrude along. A vertical one (same
             // lon/lat, different heights) has one on screen unless seen from straight above.
             if (A[0] === B[0] && A[1] === B[1] && A[2] === B[2]) continue;
             // The far end sees the segment reversed, so its side sign flips too.
-            const v = (from, to, side) => out.push(from[0], from[1], to[0], to[1], from[2], to[2], side, ...rgba, hw);
+            const px = (t) => t && flat > 0 ? [t[0], t[1] * scale] : [0, 0];
+            const down = px(drop), up = [0, 0];
+            const v = (from, to, side, d = down) => out.push(from[0], from[1], to[0], to[1], from[2], to[2], side, ...rgba, hw, flat, bias, ...d);
+            if (wall && flat > 0) {
+                const dw = px(wall);
+                for (const s of [1, -1]) {  // edge s at A is edge -s at B
+                    v(A, B, s, up); v(A, B, s, dw); v(B, A, -s, up);
+                    v(A, B, s, dw); v(B, A, -s, dw); v(B, A, -s, up);
+                }
+                continue;
+            }
             v(A, B, 1); v(A, B, -1); v(B, A, -1);
             v(A, B, -1); v(B, A, 1); v(B, A, -1);
         }

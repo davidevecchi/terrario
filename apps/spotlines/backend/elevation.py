@@ -58,29 +58,46 @@ def profile(lat_a: float, lon_a: float, lat_b: float, lon_b: float,
             for e in _heights([p[0] for p in pts], [p[1] for p in pts])[0]]
 
 
-def ground_profiles(pairs: list[Pair], k: int = 51, step_m: float = 0.5) -> np.ndarray:
+OWN_CROWN_M = 3.0  # an anchor's own tree: the DSM is ignored this close to each end
+
+
+def merge_surface(ground, dsm):
+    """The surface a line must clear: the DSM (tree tops, roofs) where known, never below the ground."""
+    ground, dsm = np.asarray(ground, float), np.asarray(dsm, float)
+    return np.where(np.isfinite(dsm), np.fmax(dsm, ground), ground)
+
+
+def ground_profiles(pairs: list[Pair], k: int = 51, step_m: float = 0.5, surface=None) -> np.ndarray:
     """(len(pairs), k) ground heights from A to B, evenly spaced; NaN where nothing answers.
     Each inner point is the highest ground within half a spacing of it, sampled about
     every step_m, so a rock or ridge between two points still limits the clearance.
     The ends stay the anchors' own ground. Open-Meteo fills only the k points:
-    one request per 100 points would make the dense samples too slow."""
+    one request per 100 points would make the dense samples too slow.
+    surface: optional (lats, lons) -> DSM heights (NaN: unknown); the profile is then the
+    surface (`merge_surface`), the ground within OWN_CROWN_M of each end."""
     ms = [max(1, math.ceil(p.distance_m / step_m / (k - 1))) for p in pairs]
     pts = [pt for p, m in zip(pairs, ms)
            for pt in _interpolate(p.anchor_a.lat, p.anchor_a.lon, p.anchor_b.lat, p.anchor_b.lon, (k - 1) * m + 1)]
     g = np.array(sample_points([la for la, _ in pts], [lo for _, lo in pts]), float)  # None -> NaN
+    dsm = np.asarray(surface([la for la, _ in pts], [lo for _, lo in pts]), float) if surface else None
     out = np.empty((len(pairs), k))
     i = 0
-    for row, m in zip(out, ms):
+    for row, m, p in zip(out, ms, pairs):
         n = (k - 1) * m + 1
         gp = g[i:i + n]
         hole = [j for j in range(0, n, m) if np.isnan(gp[j])]
         if hole:
             om = _fetch_open_meteo([pts[i + j][0] for j in hole], [pts[i + j][1] for j in hole])
             gp[hole] = [np.nan if e is None else e for e in om]
+        ends = row[0], row[-1] = gp[0], gp[-1]
+        if dsm is not None:
+            along = np.linspace(0, p.distance_m, n)
+            inner = (along >= OWN_CROWN_M) & (along <= p.distance_m - OWN_CROWN_M)
+            gp = np.where(inner, merge_surface(gp, dsm[i:i + n]), gp)
         h = m // 2
         # window j*m covers the dense samples j*m - h .. j*m + h; fmax skips NaN in a window
         row[:] = np.fmax.reduce(sliding_window_view(np.pad(gp, h, mode="edge"), 2 * h + 1)[::m], axis=1)
-        row[0], row[-1] = gp[0], gp[-1]
+        row[0], row[-1] = ends
         i += n
     return out
 

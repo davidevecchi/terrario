@@ -12,7 +12,8 @@
 // that all had to be kept in sync by hand, one entry per real-world layer.
 // `description` is {it, en} (see i18n.js's tr()).
 
-import {DEM_DIM, demAttribution, demMaxZoom, ensureDemProtocols, getMaptilerApiKey, terrainDemSource} from "./dem.js";
+import {DEM_DIM, demAttribution, demMaxZoom, ensureDemProtocols, terrainDemSource} from "./dem.js";
+import {t} from "./i18n.js";
 
 // Every selectable basemap, all free/keyless tile services -- shown to the
 // user via the custom layer switcher's basemap panel (see
@@ -247,46 +248,6 @@ export const BASEMAPS = {
             attribution: "Imagery courtesy of NASA GIBS / MODIS",
         }),
     },
-    "MapTiler Aquarelle": {
-        // "landscape" isn't one of TILES_CATEGORIES' icons -- keeps this
-        // in the "other" catch-all instead of "standard" (icon: "map"),
-        // since it's an artistic style, not a plain reference basemap.
-        icon: "history_edu",
-        needsApiKey: true,
-        description: {it: "Stile vettoriale ad acquerello, aspetto artistico e disegnato a mano", en: "Watercolor vector style, artistic hand-drawn look"},
-        // See "MapTiler Outdoor" below for why this is a fresh factory call
-        // per invocation instead of one built at module-eval time.
-        factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/aquarelle-v4/style.json?key=${getMaptilerApiKey()}`)(id),
-    },
-    "MapTiler Outdoor": {
-        icon: "forest",
-        needsApiKey: true,
-        description: {it: "Stile pensato per l'escursionismo: sentieri, rifugi, sorgenti e curve di livello in evidenza", en: "Hiking style: trails, huts, springs and contour lines stand out"},
-        // A fresh vectorStyleBasemap(...) call per invocation (rather than
-        // one cached at module-eval time) so it always picks up the
-        // *current* getMaptilerApiKey() -- a visitor can override the
-        // shared key at runtime via the "Chiave MapTiler" settings row
-        // (see setCustomMaptilerApiKey, wired in map.js's
-        // buildLayerSwitcher), same as terrainDemSource() below.
-        factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/outdoor-v2/style.json?key=${getMaptilerApiKey()}`)(id),
-    },
-    // "MapTiler Planet v4": {
-    //     icon: "map",
-    //     description: "Presentazione neutra del nuovo dataset vettoriale globale Planet v4 di MapTiler",
-    //     factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/base-v4/style.json?key=${getMaptilerApiKey()}`)(id),
-    // },
-    "MapTiler Satellite": {
-        icon: "satellite_alt",
-        needsApiKey: true,
-        description: {it: "Immagini satellitari MapTiler, senza etichette (stile Satellite Plain)", en: "MapTiler satellite imagery, no labels (Satellite Plain style)"},
-        factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/satellite/style.json?key=${getMaptilerApiKey()}`)(id),
-    },
-    "MapTiler Topo": {
-        icon: "explore",
-        needsApiKey: true,
-        description: {it: "Topografico MapTiler con curve di livello e ombreggiatura del rilievo", en: "MapTiler topo with contour lines and hillshade"},
-        factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/topo-v2/style.json?key=${getMaptilerApiKey()}`)(id),
-    },
     // "NLS Finland": {
     //     icon: "explore",
     //     description: "Mappa topografica ufficiale finlandese, solo Finlandia",
@@ -324,11 +285,6 @@ export const BASEMAPS = {
         // factory: vectorStyleBasemap("https://tiles.openfreemap.org/styles/positron"),
         factory: null,
     },
-    // "OpenMapTiles": {
-    //     icon: "map",
-    //     description: "Stile OpenStreetMap standard di MapTiler, basato sullo schema vettoriale OpenMapTiles",
-    //     factory: (id) => vectorStyleBasemap(`https://api.maptiler.com/maps/openstreetmap/style.json?key=${getMaptilerApiKey()}`)(id),
-    // },
     "OPNVKarte": {
         icon: "directions_bus",
         description: {it: "Pensato per il trasporto pubblico (linee e fermate)", en: "Made for public transport (lines and stops)"},
@@ -505,16 +461,16 @@ const OVERLAYS = {
     },
     "Slope": {
         icon: "altitude",
-        needsApiKey: true,
+        legend: {unit: "°", classes: [["30–35°", "rgb(255,225,0)"], ["35–40°", "rgb(255,155,0)"], ["40–45°", "rgb(230,0,30)"], ["45°+", "rgb(160,0,200)"]]},
         usesDem: true,
-        description: {it: "Pendenza del terreno a classi 30°/35°/40°/45°+, calcolata dal DEM [MapTiler]", en: "Terrain slope in 30°/35°/40°/45°+ classes, computed from the DEM [MapTiler]"},
+        description: {it: "Pendenza del terreno a classi 30°/35°/40°/45°+, calcolata dal DEM", en: "Terrain slope in 30°/35°/40°/45°+ classes, computed from the DEM"},
         factory: (id) => demRasterOverlay("slope")(id),
     },
     "Slope (gradient)": {
         icon: "altitude",
-        needsApiKey: true,
+        legend: {unit: "°", stops: [[0, "rgb(253,231,37)"], [3, "rgb(181,222,43)"], [6, "rgb(110,206,88)"], [10, "rgb(53,183,121)"], [15, "rgb(31,158,137)"], [20, "rgb(38,130,142)"], [25, "rgb(49,104,142)"], [30, "rgb(62,73,137)"], [40, "rgb(72,40,120)"], [50, "rgb(68,1,84)"]]},
         usesDem: true,
-        description: {it: "Pendenza del terreno a scala continua 0°-50°+ (viridis), calcolata dal DEM [MapTiler]", en: "Terrain slope on a continuous 0°-50°+ scale (viridis), computed from the DEM [MapTiler]"},
+        description: {it: "Pendenza del terreno a scala continua 0°-50°+ (viridis), calcolata dal DEM", en: "Terrain slope on a continuous 0°-50°+ scale (viridis), computed from the DEM"},
         factory: (id) => demRasterOverlay("slope-ramp")(id),
     },
     "Transportation": {
@@ -551,7 +507,6 @@ const OVERLAYS = {
     // },
     "Contours": {
         icon: "altitude",
-        needsApiKey: true,
         usesDem: true,
         description: {it: "Curve di livello calcolate dal DEM, trasparente da sovrapporre a qualsiasi base", en: "Contour lines computed from the DEM, transparent over any basemap"},
         // 128px tiles = one zoom deeper than shown: 2x-supersampled lines.
@@ -562,23 +517,18 @@ const OVERLAYS = {
     },
     "Elevation": {
         icon: "altitude",
-        needsApiKey: true,
+        legend: {unit: " m", stops: [[0, "#2c7a3f"], [500, "#8cc152"], [1000, "#f5e663"], [1500, "#f0a830"], [2000, "#c0602a"], [2500, "#8a4a3a"], [3000, "#d8d8d8"], [4000, "#ffffff"]]},
         usesDem: true,
-        description: {it: "Fasce altimetriche colorate dal DEM, trasparente da sovrapporre a qualsiasi base [MapTiler]", en: "Colored elevation bands from the DEM, transparent over any basemap [MapTiler]"},
+        description: {it: "Fasce altimetriche colorate dal DEM, trasparente da sovrapporre a qualsiasi base", en: "Colored elevation bands from the DEM, transparent over any basemap"},
         factory: (id) => elevationOverlay()(id),
     },
-    "Hillshade (shadows)": {
+    "Hillshade": {
         icon: "altitude",
-        needsApiKey: true,
         usesDem: true,
-        description: {it: "Ombreggiatura rilievo calcolata dal DEM, trasparente da sovrapporre a qualsiasi base [MapTiler]", en: "Hillshade computed from the DEM, transparent over any basemap [MapTiler]"},
-        factory: (id) => hillshadeOverlay()(id),
+        description: {it: "Luce e ombre reali del sole all'ora scelta (default: adesso), calcolate dal DEM", en: "Real sunlight and cast shadows at the chosen time (default: now), computed from the DEM"},
+        factory: (id) => sunOverlay(id),
+        control: sunTimeControl,
     },
-    // "MapTiler Landform": {
-    //     icon: "altitude",
-    //     description: "Cime, creste, pareti rocciose e selle, trasparente da sovrapporre a qualsiasi base",
-    //     factory: (id) => maptilerLandformOverlay()(id),
-    // },
     "Railways": {
         icon: "directions_bus",
         description: {it: "Linee e stazioni ferroviarie [OpenRailwayMap]", en: "Railway lines and stations [OpenRailwayMap]"},
@@ -651,14 +601,6 @@ const OVERLAYS = {
     //         attribution: "&copy; OpenStreetMap contributors, OpenMapTiles",
     //     }),
     // },
-    "Hillshade (valleys)": {
-        icon: "altitude",
-        description: {it: "Ombreggiatura rilievo ad alta definizione [UtagawaVTT]", en: "High-definition hillshade [UtagawaVTT]"},
-        factory: tileLayer("https://maps.utagawavtt.com/styles/hillshade-HD/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap contributors, OpenMapTiles",
-        }),
-    },
     "Cycling": {
         icon: "pedal_bike",
         description: {it: "Percorsi ciclabili segnalati [Waymarked]", en: "Waymarked cycling routes [Waymarked]"},
@@ -807,7 +749,7 @@ function layerPair(baseUrl, baseOptions, refUrl, refOptions) {
 function vectorStyleBasemap(styleUrl) {
     let cached = null;
     return (id) => {
-        // Throws on a non-2xx (e.g. a rejected MapTiler key) so the switcher
+        // Throws on a non-2xx (e.g. a 4xx/5xx style) so the switcher
         // can flag the row instead of adding an empty style.
         if (!cached) cached = fetch(styleUrl).then(r => {
             if (!r.ok) throw Object.assign(new Error(`style fetch ${r.status}`), {status: r.status});
@@ -831,28 +773,6 @@ function vectorStyleBasemap(styleUrl) {
     };
 }
 
-// MapTiler Landform: a vector tileset of named topographic features -- see
-// docs.maptiler.com/schema/landform -- points for peaks/saddles, lines for
-// ridgelines/cliffs. No text labels (would need the active basemap's own
-// glyphs, which this overlay has no way to depend on).
-function maptilerLandformOverlay() {
-    return (id) => ({
-        sources: {
-            [id]: {
-                type: "vector",
-                tiles: [`https://api.maptiler.com/tiles/landform/{z}/{x}/{y}.pbf?key=${getMaptilerApiKey()}`],
-                attribution: "&copy; <a href=\"https://www.maptiler.com/copyright/\" target=\"_blank\">MapTiler</a>",
-            },
-        },
-        layers: [
-            {id: `${id}-ridge`, type: "line", source: id, "source-layer": "ridge", paint: {"line-color": "#7a5230", "line-width": 1}},
-            {id: `${id}-cliff`, type: "line", source: id, "source-layer": "cliff", paint: {"line-color": "#7a5230", "line-width": 1, "line-dasharray": [1, 1]}},
-            {id: `${id}-peak`, type: "circle", source: id, "source-layer": "peak", paint: {"circle-radius": 3, "circle-color": "#7a5230"}},
-            {id: `${id}-saddle`, type: "circle", source: id, "source-layer": "saddle", paint: {"circle-radius": 2, "circle-color": "#a67c52"}},
-        ],
-    });
-}
-
 // Elevation tint straight off the terrain-RGB DEM via MapLibre's native
 // color-relief layer -- its own raster-dem source (same tile URLs, so the
 // browser cache is shared with 3D terrain), since removing this overlay
@@ -872,23 +792,47 @@ function elevationOverlay() {
     });
 }
 
-// Native hillshade over the smoothed composite DEM (dem.js's dem-smooth://),
-// so it's as sharp as the best DEM there, minus its noise. Igor's method
-// leaves flat ground unshaded: only shadows, no gray veil over the basemap.
-function hillshadeOverlay() {
-    return (id) => ({
-        sources: {[id]: terrainDemSource("dem-smooth")},
-        layers: [{
-            id, type: "hillshade", source: id,
-            paint: {
-                "hillshade-method": "igor",
-                "hillshade-exaggeration": 0.7,
-                "hillshade-shadow-color": "#2b2620",
-                "hillshade-highlight-color": "rgba(255, 255, 255, 0)",
-                "hillshade-accent-color": "rgba(0, 0, 0, 0)",
-            },
-        }],
-    });
+// Sun shadows (dem.js's sun://) for one instant, in the tile URL so a new
+// time is a new tile set. Follows "now" until the visitor picks a time.
+let sunTime = null;
+const sunTiles = () => [`sun://{z}/{x}/{y}?t=${sunTime ?? Math.floor(Date.now() / 6e4) * 6e4}`];
+function sunOverlay(id) {
+    ensureDemProtocols();
+    return {
+        // Below z8 one tile spans too much sky: its sun position seams at the edges.
+        sources: {[id]: {type: "raster", tiles: sunTiles(), tileSize: DEM_DIM, minzoom: 8, maxzoom: demMaxZoom(), attribution: demAttribution()}},
+        layers: [{id, type: "raster", source: id}],
+    };
+}
+
+// The legend box's date/time picker: local time of the browser.
+function sunTimeControl(map, desc) {
+    const id = Object.keys(desc.sources)[0];
+    const wrap = document.createElement("span");
+    const input = document.createElement("input");
+    input.type = "datetime-local";
+    const now = document.createElement("button");
+    now.textContent = t("now");
+    const show = () => {
+        const d = new Date(Number((map.getSource(id)?.tiles?.[0] ?? sunTiles()[0]).split("t=")[1]));
+        input.value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+    };
+    const apply = () => {
+        map.getSource(id)?.setTiles(sunTiles());
+        show();
+    };
+    input.onchange = () => {
+        const ms = new Date(input.value).getTime();
+        if (!Number.isNaN(ms)) sunTime = ms;
+        apply();
+    };
+    now.onclick = () => {
+        sunTime = null;
+        apply();
+    };
+    show();
+    wrap.append(input, now);
+    return wrap;
 }
 
 // scheme: "slope" (avalanche classes), "slope-ramp" (continuous) or

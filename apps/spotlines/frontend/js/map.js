@@ -28,6 +28,16 @@ registerOverlay('Land use', {
     }),
 });
 
+registerOverlay('Surface height', {
+    icon: 'height',
+    description: {it: 'Altezza degli oggetti sul terreno (DSM - DTM), 0-30 m, dove i dati LiDAR sono sul server', en: 'Height of objects above the ground (DSM - DTM), 0-30 m, where the LiDAR sheets are on the server'},
+    legend: {unit: ' m', stops: [[0, 'rgb(68,1,84)'], [3, 'rgb(59,82,139)'], [8, 'rgb(33,145,140)'], [15, 'rgb(94,201,98)'], [30, 'rgb(253,231,37)']]},
+    factory: (id) => ({
+        sources: {[id]: {type: 'raster', tiles: [`${location.origin}/ndsm/{z}/{x}/{y}.png`], tileSize: 256, minzoom: 14, maxzoom: 17}},
+        layers: [{id, type: 'raster', source: id}],
+    }),
+});
+
 // OSM overlays the backend serves for the viewport (/infra, /climbing),
 // refetched on move. With 3D terrain on, lines-3d.js draws the aerial hazard
 // lines in the air instead.
@@ -139,12 +149,20 @@ blankBtn.addEventListener('click', () => {
 });
 toggles.appendChild(blankBtn);
 
+// to z19: the server enlarges the 0.5 m DSM with a cubic B-spline (round
+// crowns, ~0.2 m median change) instead of MapLibre's straight-line overzoom
+const SURFACE_MODES = {
+    dsm: {label: 'DSM', tiles: `${location.origin}/dem/{z}/{x}/{y}.webp?surface=dsm`, maxzoom: 19},
+    dtm: {label: 'DTM', tiles: null},
+};
 export const map = initMap('map', {
     lang: 'en',
     center: [11.1167, 46.0667],
     zoom: 14,
+    pitch: 50,
+    terrain: true,
     defaultBasemap: 'Esri Satellite',
-    defaultOverlays: ['Places'],
+    defaultOverlays: ['Places', 'Aerial hazards'],
     toggles,
     storagePrefix: 'spotlines.',
     // PAT LiDAR tiles the backend bakes from the files it has cached (each
@@ -155,15 +173,9 @@ export const map = initMap('map', {
         bounds: [10.4, 45.6, 12.0, 46.6],
         attribution: 'DTM &copy; Provincia autonoma di Trento (CC BY 4.0)',
     },
-    // The 3D button cycles 2D -> DSM (LiDAR tree tops and roofs, the default) ->
-    // DTM (bare ground) -> 2D. Only the 3D mesh changes: slope, contours, shadows
-    // and the reach hue keep the DTM. Independent of the anchors' Surface.
-    terrainModes: [
-        // to z19: the server enlarges the 0.5 m DSM with a cubic B-spline (round
-        // crowns, ~0.2 m median change) instead of MapLibre's straight-line overzoom
-        {label: 'DSM', tiles: `${location.origin}/dem/{z}/{x}/{y}.webp?surface=dsm`, maxzoom: 19},
-        {label: 'DTM', tiles: null},
-    ],
+    // The 3D button cycles off -> DSM -> DTM -> off.
+    // Only the 3D mesh changes: slope, contours, shadows and the reach hue keep the DTM.
+    terrainModes: [SURFACE_MODES.dsm, SURFACE_MODES.dtm],
 });
 
 map.on('moveend', () => viewOverlays.forEach(async (ov) => {
@@ -202,8 +214,12 @@ export function bboxPolygon({south, west, north, east}) {
         [west, south], [east, south], [east, north], [west, north], [west, south]]]}};
 }
 
+export function ringPolygon(ring) {
+    return {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [ring]}};
+}
+
 export function updateBlank() {
-    setData('blank', blankOn && searchState.currentBbox ? [bboxPolygon(searchState.currentBbox)] : []);
+    setData('blank', blankOn && searchState.currentArea ? [ringPolygon(searchState.currentArea.ring)] : []);
 }
 
 // MapLibre's line-dasharray is in units of the line's width (Leaflet's was px).
@@ -240,7 +256,9 @@ export const mapLayersReady = whenMapReady().then(() => {
         // go in below the floor (area-fill) -- i.e. above it.
         {id: 'blank-fill', type: 'fill', source: 'blank', paint: {'fill-color': '#ffffff'}},
         {id: 'area-fill', type: 'fill', source: 'area', paint: {'fill-color': '#c65f8d', 'fill-opacity': 0.08}},
-        {id: 'area-line', type: 'line', source: 'area', paint: {'line-color': '#c65f8d', 'line-width': 2}},
+        {id: 'area-line', type: 'line', source: 'area', layout: {'line-join': 'round'}, paint: {'line-color': '#c65f8d', 'line-width': 3.5}},
+        {id: 'area-center', type: 'circle', source: 'area', filter: ['==', ['geometry-type'], 'Point'],  // a pin's centre (draw.js)
+            paint: {'circle-radius': 5, 'circle-color': '#c65f8d', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2}},
         ...lineLayers('lines-outline', 'lines', 5.5, {'line-color': '#ffffff'}),
         ...lineLayers('lines-color', 'lines', 3, {'line-color': ['get', 'color'], 'line-opacity': 0.9}),
         // Invisible, wide: makes the thin lines easy to hover/click.

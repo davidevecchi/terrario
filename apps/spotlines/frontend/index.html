@@ -27,10 +27,12 @@
     <div id="progress-bar"></div>
 </div>
 
-<!---- LEFT COLUMN ---->
+<!---- LEFT COLUMN: one panel that follows the task (js/flow.js): Where → Rules →
+     Searching → Results → Line, the main action in the footer ---->
 <div id="left-col">
 
-    <div id="panel-filters" class="island" data-tab="high">
+    <div id="panel-filters" class="island" data-tab="high" data-step="rules">
+      <div class="panel-scroll">
 
         <!-- Section 1: App brand header -->
         <div class="panel-section">
@@ -39,316 +41,312 @@
                 <svg id="len-logo" class="len-logo" role="group" aria-label="Line length range"></svg>
             </div>
             <div class="mode-tabs" role="tablist">
-                <button type="button" role="tab" data-tab="high" aria-selected="true" title="Highline: lines high above the ground (at least the Anchors section's Drop), up to 4000 m, softer rig"><span class="material-symbols-rounded" aria-hidden="true">landscape</span>Highline</button>
+                <button type="button" role="tab" data-tab="high" aria-selected="true" title="Highline: lines high above the ground (at least the Anchors' Drop), up to 3200 m, softer rig"><span class="material-symbols-rounded" aria-hidden="true">landscape</span>Highline</button>
                 <button type="button" role="tab" data-tab="park" aria-selected="false" title="Park line: low lines between trees or posts, up to 400 m"><span class="material-symbols-rounded" aria-hidden="true">park</span>Park line</button>
             </div>
         </div>
 
-        <!-- Section 2: Filters -->
+        <!-- Where: the area (drawn with the map toolbar #mapTools, js/draw.js), the surface under it,
+             and the Advanced part (scan settings, the server's time for the area: js/anchors.js), opened by
+             the chevron at the card's top right, in one card -->
         <div class="panel-section">
-            <details class="section-details" open>
-                <summary>Filters</summary>
-                <div class="section-body">
-
-                    <!-- Max slope + Corridor + Water -->
+          <div class="where-card">
+            <button type="button" id="whereToggle" class="icon-btn where-toggle" aria-expanded="false" aria-controls="whereMore"
+                    title="Advanced: scan settings, the server's time, server data"><span class="material-symbols-rounded">expand_more</span></button>
+            <div id="whereEmpty" class="where where-empty">
+                <span class="material-symbols-rounded" aria-hidden="true">travel_explore</span>
+                <span><b>Where?</b><small>Draw an area with the map tools</small></span>
+            </div>
+            <div id="whereSet" class="where where-set" hidden>
+                <span id="whereIcon" class="material-symbols-rounded" aria-hidden="true">crop_square</span>
+                <span><b id="abSize"></b><small id="whereNote"></small></span>
+            </div>
+            <!-- Advanced (always open-able): the scan settings (on Highline, Corridor scans every
+                 tile again), the server's time for the area, the Server data switch -->
+            <div id="whereMore" class="where-more" hidden>
+                <div class="adv-body">
                     <div class="section-row">
-                        <div style="flex:2 2 0">
-                            <div class="field-label">Max slope</div>
+                        <div title="Free width around the line (half on each side). On Highline a change scans every tile again (slow)">
+                            <span class="field-label">Corridor</span>
                             <div class="input-wrap">
-                                <input type="number" id="maxSlope" class="mini-input" value="5" min="0" max="60"
-                                       step="0.5">
-                                <span class="input-unit">°</span>
-                            </div>
-                        </div>
-                        <div style="flex:2 2 0">
-                            <div class="field-label">Corridor</div>
-                            <div class="input-wrap">
-                                <input type="number" id="clearanceM" class="mini-input" value="2" min="0" max="20"
-                                       step="0.5">
+                                <input type="number" id="clearanceM" class="mini-input" value="3" min="0" max="20" step="1">
                                 <span class="input-unit">m</span>
                             </div>
                         </div>
-                        <div style="flex:3 3 0">
+                        <div aria-hidden="true" data-only="park"><i></i></div>
+                        <div data-only="high" title="The fall test (2 × leash + sag free under the line, or the Max drop) may fail on this share of the line, at its ends only, both ends together (30 %: for example 10 % at one end and 20 % at the other): there the line need only stay above the surface. An anchor must take off (pass the test for good) within this share of the mean line length">
+                            <span class="field-label">Fall fail</span>
+                            <div class="input-wrap">
+                                <input type="number" id="failPct" class="mini-input" value="30" min="0" max="45" step="5">
+                                <span class="input-unit">%</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="section-row" data-only="high">
+                        <div title="Access: anchors at most this far from the nearest road, track or path (up to 1000 m). A change scans every tile again (slow)">
+                            <span class="field-label">From path</span>
+                            <div class="input-wrap">
+                                <input type="number" id="anchorReachM" class="mini-input" value="500" min="0" max="1000" step="50">
+                                <span class="input-unit">m</span>
+                            </div>
+                        </div>
+                        <div title="Access: anchors at most this far above or below the nearest point of that path. A change scans every tile again (slow)">
+                            <span class="field-label">Height diff</span>
+                            <div class="input-wrap">
+                                <input type="number" id="anchorReachDz" class="mini-input" value="50" min="0" max="5000" step="5">
+                                <span class="input-unit">m</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="whereEta" class="where-eta" hidden>
+                        <div class="ad-bar" aria-hidden="true"><i id="adFetch"></i><i id="adPrep"></i></div>
+                        <table class="ad-rows"><tbody id="adRows"></tbody></table>
+                    </div>
+                    <div class="cov-box">
+                        <label class="cov-toggle"><span>Server data on the map</span><input type="checkbox" id="abCov" role="switch"></label>
+                        <div class="ad-legend">
+                            <span><i class="cov-ready"></i>Ready</span><span><i class="cov-data"></i>Data on server</span>
+                            <span><i class="cov-fetch"></i>To fetch</span><span><i class="cov-coarse"></i>Coarse DEM</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Rules (shown before a search; then folded into chips, js/flow.js) -->
+        <div id="rules" data-step-show="rules">
+        <div id="rulesBack" class="panel-section rules-back" hidden>
+            <button type="button" class="link-btn"><span class="material-symbols-rounded">chevron_left</span><span id="rulesBackLabel">Back to results</span></button>
+        </div>
+
+        <!-- Rules, in the order of the questions: what line (Line), where do its anchors stand
+             (Anchors, Highline only), what rig holds it (Rig); then the Simulator. The scan
+             settings sit in the Where card. -->
+
+        <!-- Line: the length range (length.js; also the Simulator's slider), slope, water -->
+        <div class="panel-section">
+            <details class="section-details" open>
+                <summary><span class="sum-title">Line</span>
+                    <span class="speed" data-only="park" title="Applied by the next Search">On Search</span>
+                    <span class="sum-hint" id="filters-hint"></span></summary>
+                <div class="section-body">
+                    <!-- Two handles on the length scale (controls.js): finer at short lengths -->
+                    <div class="len-range" title="Shortest and longest line to search">
+                        <div class="len-head"><span class="field-label">Length
+                            <a id="nylonNote" class="warn-chip" data-only="high" hidden href="https://media.voog.com/0000/0042/2609/files/Important_points_highline_2017_v4_EN.pdf" target="_blank" rel="noopener"
+                               title="Below 25 m, rig on nylon: it makes a leash fall softer" aria-label="Below 25 m, rig on nylon (polyamide): it makes a leash fall softer. ISA, point 8"><span class="material-symbols-rounded" aria-hidden="true">warning</span></a></span><b id="lenOut" class="len-out"></b></div>
+                        <div class="dual">
+                            <i class="dual-track"></i><i class="dual-fill"></i>
+                            <input type="range" id="lenMin" min="0" max="1000" step="1" aria-label="Shortest line">
+                            <input type="range" id="lenMax" min="0" max="1000" step="1" aria-label="Longest line">
+                        </div>
+                        <div id="lenTicks" class="len-ticks" aria-hidden="true"></div>
+                    </div>
+                    <!-- Max slope (0..15°): a goniometer (controls.js); the hidden input keeps the value
+                         for presets, share, hints and searches -->
+                    <div class="gonio-row">
+                        <div class="gonio-field" title="Steepest line between the rig points">
+                            <span class="field-label">Line tilt</span>
+                            <svg id="slopeGonio" class="gonio" role="slider" tabindex="0" aria-label="Line tilt"></svg>
+                            <b id="slopeOut" class="len-out"></b>
+                            <input type="number" id="maxSlope" value="5" min="1" max="15" step="1" hidden>
+                        </div>
+                    </div>
+                    <div class="section-row" data-only="park">
+                        <div>
                             <div class="field-label">Water</div>
-                            <select id="water" class="mini-select" style="width:100%">
+                            <select id="water" class="mini-select" data-seg>
                                 <option value="any">Any</option>
                                 <option value="only">Only</option>
                                 <option value="exclude">Exclude</option>
                             </select>
                         </div>
                     </div>
-
                 </div>
             </details>
         </div>
 
-        <!-- Section 3: Line (collapsed by default) -->
-        <div class="panel-section">
+        <!-- Rig: equipment, then the load, then the safety limits. The open line follows at once
+             (collapsed by default). In the Line step it moves under the line's chart (js/flow.js) -->
+        <div id="rigSec" class="panel-section">
             <details class="section-details">
-                <summary>Line</summary>
+                <summary><span class="sum-title">Rig</span>
+                    <span class="sum-hint" id="line-hint"></span></summary>
                 <div class="section-body">
-
-                    <div class="sub-head">Rig</div>
-
-                    <!-- Line type -->
                     <div class="section-row">
                         <div>
                             <div class="field-label">Type</div>
-                            <select id="linePreset" class="mini-select" onchange="onLinePresetChange()">
-                                <option value="tubular25">Tubular 25 mm</option>
-                                <option value="dyneema1">Dyneema 1"</option>
-                                <option value="custom">Custom</option>
+                            <!-- Groups of docs/spider-webbings.md (weight + elongation), stiffest first; values in constants.js -->
+                            <!-- title = the hover hint; the select's own title follows the choice (controls.js) -->
+                            <select id="linePreset" class="mini-select" autocomplete="off">
+                                <option value="dyneema" title="Dyneema, almost no stretch: Jumanji, Skydiamond. 32 g/m, 2.2% at 5 kN, MBS 32 kN. Long highlines">Dyneema</option>
+                                <option value="static" title="Static polyester: Edge, Fly, Cosmic, Green Mamba, Joker, Solid. 54 g/m, 2.5% at 5 kN, MBS 27 kN. Longlines, highlines, backups" selected>Static</option>
+                                <option value="heavy" title="Heavy padded polyester: Jumbo, Zao. 74 g/m, 5.4% at 5 kN, MBS 31 kN. Training longlines">Heavy</option>
+                                <option value="soft" title="Soft tubular: Lemon Haze, Reggae, Tender. 46 g/m, 5.8% at 5 kN, MBS 23 kN. Beginner longlines">Soft</option>
+                                <option value="bouncy" title="Bouncy nylon: Abysses, Funky, Nylove, Panther. 58 g/m, 9.5% at 5 kN, MBS 24 kN. Freestyle highlines">Bouncy</option>
+                                <option value="custom" title="Your webbing: the groups' mean to start; edit the points, weight and MBS from its datasheet">Custom</option>
                             </select>
                         </div>
-
-                        <!-- Custom line params (enabled only when Custom is selected) -->
-                        <div class="line-custom">
-                            <div class="field-label">Stiffness</div>
+                    </div>
+                    <div class="section-row">
+                        <div>
+                            <div class="field-label">Weight</div>
                             <div class="input-wrap">
-                                <input type="number" id="lineEA" class="mini-input" value="150" min="1"
-                                       step="10" disabled>
+                                <input type="number" id="lineW" class="mini-input" value="70" min="1" step="1">
+                                <span class="input-unit">g/m</span>
+                            </div>
+                        </div>
+                        <div title="Minimum breaking strength (0: unknown, no % shown)">
+                            <div class="field-label">MBS</div>
+                            <div class="input-wrap">
+                                <input type="number" id="lineMbs" class="mini-input" value="25" min="0" step="1">
                                 <span class="input-unit">kN</span>
                             </div>
                         </div>
-                        <div class="line-custom">
-                            <div class="field-label">Line weight</div>
+                    </div>
+                    <!-- Elongation: the webbing's % (y) at each load (x, kN) and the solver's curve through them
+                         (strainFn; controls.js setElRows), each point's % over it: drag a point up or down (arrows 0.1 %,
+                         Shift 1 %). An edit of a point, the weight or the MBS makes the Type Custom. The read-out: the %
+                         at 10 kN. The chevron folds the chart (folded at first, open on Custom) -->
+                    <div class="section-row">
+                        <div title="Webbing stretch from the datasheet: % elongation at a load">
+                            <div class="field-label">Elongation</div>
+                            <b id="elOut" class="len-out"></b>
+                            <button type="button" id="elToggle" class="link-btn el-toggle" aria-expanded="false" aria-controls="lineEl"
+                                    title="The elongation chart"><span class="material-symbols-rounded">expand_more</span></button>
+                        </div>
+                    </div>
+                    <svg id="lineEl" class="el-graph" viewBox="0 0 260 96" role="group" aria-label="Elongation % at each load" hidden></svg>
+                    <!-- Backup line: hangs on the main, so its weight adds to the main's (0 g/m: none) -->
+                    <div class="sub-label">Backup</div>
+                    <div class="section-row">
+                        <div title="Backup webbing weight (0: no backup)">
+                            <div class="field-label">Weight</div>
                             <div class="input-wrap">
-                                <input type="number" id="lineW" class="mini-input" value="70" min="1"
-                                       step="1" disabled>
+                                <input type="number" id="backupW" class="mini-input" value="0" min="0" step="1">
                                 <span class="input-unit">g/m</span>
                             </div>
                         </div>
                     </div>
-
-                    <!-- Pre-tension + Walker -->
+                    <div class="sub-label">Load</div>
                     <div class="section-row">
-                        <div>
-                            <div class="field-label">Pre-tension</div>
+                        <div title="Walker's drop at mid-span, as % of the span">
+                            <div class="field-label">Sag</div>
                             <div class="input-wrap">
-                                <input type="number" id="preTension" class="mini-input" value="8" min="0.1"
-                                       step="0.1">
-                                <span class="input-unit">kN</span>
+                                <input type="number" id="sagPct" class="mini-input" value="3" min="1" max="30" step="1">
+                                <span class="input-unit">%</span>
                             </div>
                         </div>
                         <div>
                             <div class="field-label">Walker</div>
                             <div class="input-wrap">
-                                <input type="number" id="walkerKg" class="mini-input" value="80" min="20" max="300"
-                                       step="5">
+                                <input type="number" id="walkerKg" class="mini-input" value="70" min="20" max="300" step="5">
                                 <span class="input-unit">kg</span>
                             </div>
                         </div>
-                        <div>
-                            <div class="field-label" title="Walker's force × this for the peak anchor load (bounce)">Bounce</div>
-                            <div class="input-wrap">
-                                <input type="number" id="bounce" class="mini-input" value="2" min="1" max="5" step="0.1">
-                                <span class="input-unit">×</span>
-                            </div>
-                        </div>
                     </div>
-
-                    <!-- Backup line: hangs on the main, so its weight adds to the main's -->
                     <div class="section-row">
+                        <div title="Tensioner's mechanical advantage: the pull at the free end is the tension / this">
+                            <div class="field-label">Tensioner</div>
+                            <select id="tensionMA" class="mini-select">
+                                <option value="1">1:1</option>
+                                <option value="3" selected>3:1</option>
+                                <option value="5">5:1</option>
+                                <option value="9">9:1</option>
+                            </select>
+                        </div>
                         <div>
-                            <div class="field-label">Backup</div>
-                            <select id="backupPreset" class="mini-select">
-                                <option value="same">Same as main</option>
-                                <option value="none" selected>None</option>
-                                <option value="tubular25">Tubular 25 mm</option>
-                                <option value="dyneema1">Dyneema 1"</option>
+                            <div class="field-label">Show</div>
+                            <select id="forceUnit" class="mini-select" data-seg>
+                                <option value="kN" selected>kN</option>
+                                <option value="kgf">kgf</option>
                             </select>
                         </div>
                     </div>
-
-                    <div class="sub-head">Limits</div>
-
-                    <!-- Rigging limits (used by the search) -->
+                    <div id="rigInfo" class="rig-info"></div>
+                    <div class="sub-label">Safety limits</div>
                     <div class="section-row">
-                        <div>
-                            <div class="field-label" title="Highest anchor point above the ground">Max rig</div>
+                        <div title="The walker's max drop below the line: the free height a line needs under it, over the DSM. Empty: Highline 2 × 2 m leash + S (S: the walker's sag on the backup, the main's with no backup), per line and per point: room for a leash fall into the backup. Looser than the ISA's 2 × (leash + S) (Midlines – low highlines, 2015), which the line's detail reports with a 1.5 m leash; Park line 0.3 m">
+                            <div class="field-label">Max drop<a class="warn-chip src-chip" data-only="high" href="https://slacklineinternational.org/wp-content/uploads/2015/11/Midlines-low_highlines_ISA_2015.11.05_en_v5.pdf" target="_blank" rel="noopener"
+                               title="The ISA's H > 2 (L + S): Midlines – low highlines, 2015. Click to open the PDF" aria-label="Source of H > 2 (L + S): ISA, Midlines – low highlines, 2015 (PDF)"><span class="material-symbols-rounded" aria-hidden="true">info</span></a></div>
                             <div class="input-wrap">
-                                <input type="number" id="maxRig" class="mini-input" value="1.5" min="0" max="20" step="0.1">
+                                <input type="number" id="maxDropM" class="mini-input" min="0" max="500" step="0.1" placeholder="2L+S">
                                 <span class="input-unit">m</span>
                             </div>
                         </div>
-                        <div>
-                            <div class="field-label" title="Least gap between the walker and the ground">Clearance</div>
-                            <div class="input-wrap">
-                                <input type="number" id="minClear" class="mini-input" value="0.3" min="0" max="10" step="0.1">
-                                <span class="input-unit">m</span>
-                            </div>
-                        </div>
-                        <div>
-                            <div class="field-label" title="Largest tension per anchor, walker bouncing">Max load</div>
-                            <div class="input-wrap">
-                                <input type="number" id="maxLoad" class="mini-input" value="15" min="1" step="1">
-                                <span class="input-unit">kN</span>
-                            </div>
-                        </div>
-                    </div>
-
-                </div>
-            </details>
-        </div>
-
-        <!-- Section 3b: Highline anchors (docs/anchor-finding.md) -->
-        <div class="panel-section" data-only="high">
-            <details class="section-details">
-                <summary>Anchors</summary>
-                <div class="section-body">
-                    <div class="section-row">
-                        <div style="flex:1 1 0" title="Highest sling on trees and forest. Rock and guard rails rig at 0 m (bolts)">
-                            <div class="field-label">Sling max</div>
-                            <div class="input-wrap">
-                                <input type="number" id="anchorH" class="mini-input" value="2" min="0" max="5" step="0.5">
-                                <span class="input-unit">m</span>
-                            </div>
-                        </div>
-                        <div style="flex:1 1 0" title="Minimum drop below the rig point">
-                            <div class="field-label">Drop</div>
-                            <div class="input-wrap">
-                                <input type="number" id="anchorD" class="mini-input" value="15" min="5" max="1000" step="1">
-                                <span class="input-unit">m</span>
-                            </div>
-                        </div>
-                        <div style="flex:1 1 0" title="Horizontal distance at which the drop must exist">
-                            <div class="field-label">Within</div>
-                            <div class="input-wrap">
-                                <input type="number" id="anchorW" class="mini-input" value="10" min="2" max="50" step="1">
-                                <span class="input-unit">m</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="section-row">
-                        <div style="flex:1 1 0" title="Anchors at most this far from the nearest road, track or path (up to 1000 m)">
-                            <div class="field-label">From path</div>
-                            <div class="input-wrap">
-                                <input type="number" id="anchorReachM" class="mini-input" value="100" min="0" max="1000" step="50">
-                                <span class="input-unit">m</span>
-                            </div>
-                        </div>
-                        <div style="flex:1 1 0" title="Anchors at most this far above or below the nearest point of that path">
-                            <div class="field-label">Height diff</div>
-                            <div class="input-wrap">
-                                <input type="number" id="anchorReachDz" class="mini-input" value="20" min="0" max="5000" step="10">
-                                <span class="input-unit">m</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="section-row" style="align-items:center">
-                        <div style="flex:1 1 0" title="The surface the line must clear: DSM = LiDAR tree tops and roofs (default), DTM = bare ground">
-                            <div class="field-label">Surface</div>
-                            <select id="anchorSurface" class="mini-select" style="width:100%">
-                                <option value="dsm" selected>DSM (trees, roofs)</option>
-                                <option value="dtm">DTM (bare ground)</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="section-row" style="align-items:center">
-                        <label style="flex:1 1 auto;font-size:12px;font-weight:600" title="Heatmap from zoom 12 (computed from 14), anchors from zoom 15, lines from zoom 16, for what is on the map"><input type="checkbox" id="anchorsOn"> Show</label>
-                        <label style="flex:1 1 auto;font-size:12px" title="Red to green: how near each spot comes to an anchor"><input type="checkbox" id="anchorHeat" checked> Heatmap</label>
-                        <label style="flex:1 1 auto;font-size:12px" title="Lines between anchors: length slider, slope range, D along the inner part"><input type="checkbox" id="anchorLines" checked> Lines</label>
-                        <label style="flex:1 1 auto;font-size:12px"><input type="checkbox" id="anchorHideWarned"> Hide warned</label>
-                    </div>
-                    <div class="btn-row" style="margin-top:6px">
-                        <button type="button" id="anchorDataBtn" class="btn-secondary" title="Download the LiDAR sheets, OSM and prepared tiles of an area in advance">Download data…</button>
                     </div>
                 </div>
             </details>
         </div>
 
-        <!-- Section 4: Buttons + status -->
+        <!-- Simulator: the line from the side (js/len-logo.js); its anchors set the length range too -->
         <div class="panel-section">
-            <div class="btn-row">
-                <button id="selectAreaBtn" class="btn-secondary" onclick="toggleSelectArea()">Select area</button>
-                <button id="searchBtn" class="btn-primary" onclick="doSearch()" disabled>Search</button>
-                <button id="draw-line-btn" title="Draw custom line" onclick="toggleDrawLine()">
-                    <span class="material-symbols-rounded"
-                          style="font-size:18px;font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 20">draw</span>
-                </button>
-            </div>
-
-            <div id="status" data-state="idle">Draw a rectangle to begin</div>
+            <details class="section-details" open>
+                <summary><span class="sum-title">Simulator</span><span class="sum-hint"></span></summary>
+                <div class="section-body">
+                    <svg id="len-sim" class="len-logo len-sim" role="group" aria-label="Line length range, seen from the side"></svg>
+                </div>
+            </details>
         </div>
-    </div>
 
-    <!-- Line detail (hidden until click) -->
-    <div id="panel-detail-wrap">
-        <div id="panel-detail" class="island">
+        </div>
+        <div class="panel-section" data-step-show="run results line">
+            <div class="rule-chips"><span id="ruleChips"></span><button type="button" id="ruleEdit" class="link-btn" title="Open all the rules"><span class="material-symbols-rounded">tune</span>Edit</button></div>
+        </div>
+
+        <!-- Results -->
+        <div class="panel-section res-sec" data-step-show="results">
+            <div class="res-head"><span id="resCount" class="sub-head">No results yet</span></div>
+            <div class="res-chips" data-only="high">
+                <label title="Inside the searched area: heatmap from zoom 10 (computed from 14), anchors from zoom 13, lines from zoom 14"><input type="checkbox" id="anchorsOn"> Anchors</label>
+                <label title="Red to green: how near each spot comes to an anchor"><input type="checkbox" id="anchorHeat" checked> Heatmap</label>
+                <label title="Lines between anchors: length slider, slope range, D along the inner part"><input type="checkbox" id="anchorLines" checked> Lines</label>
+                <label><input type="checkbox" id="anchorHideWarned"> Hide warned</label>
+            </div>
+            <div id="resList" class="res-list"></div>
+            <div id="legend" hidden>
+                <div id="legend-bar"></div>
+                <div id="legend-labels"><span id="leg-min"></span><span id="leg-max"></span></div>
+                <div class="legend-water"><span class="dash-sample"></span> Water crossing</div>
+            </div>
+        </div>
+
+        <!-- One line (js/detail.js) -->
+        <div class="panel-section" data-step-show="line">
+            <div class="crumb"><button type="button" class="link-btn" onclick="backFromLine()"><span class="material-symbols-rounded">chevron_left</span><span id="crumbBack">Results</span></button></div>
             <div id="detail-content"></div>
         </div>
-        <button class="panel-tab" onclick="collapseDetail()" title="Collapse">
-            <span class="material-symbols-rounded"
-                  style="font-size:16px;font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 20">chevron_left</span>
-        </button>
-    </div>
 
-    <!-- Reopen detail tab (shown when panel is collapsed) -->
-    <button id="detail-reopen-tab" onclick="reopenDetail()" title="Reopen">
-        <span class="material-symbols-rounded"
-              style="font-size:16px;font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 20">chevron_right</span>
-    </button>
+      </div>
 
-    <!-- Legend -->
-    <div id="legend-wrap">
-        <div id="legend" class="island">
-            <b class="title">Distance (m)</b>
-            <div id="legend-bar"></div>
-            <div id="legend-labels">
-                <span id="leg-min"></span><span id="leg-max"></span>
-            </div>
-            <div class="legend-water">
-                <span class="dash-sample"></span> Water crossing
-            </div>
-        </div>
-        <button class="panel-tab" onclick="hideLegend()" title="Close">
-            <span class="material-symbols-rounded"
-                  style="font-size:16px;font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 20">chevron_left</span>
-        </button>
+      <!-- Footer: the main action of the step -->
+      <div class="panel-foot">
+          <div id="status" data-state="idle">Draw an area with the map tools</div>
+          <div class="foot-row">
+              <button id="searchBtn" class="btn-primary" onclick="doSearch()" disabled title="Highline: anchors, heatmap and lines in the area; ready tiles show at once, the rest as the server prepares them. Park line: lines between OSM anchors in the area. Each tab keeps its own area"><span id="searchLabel">Search</span><span id="searchTime" class="btn-time" hidden></span></button>
+              <button type="button" id="adStop" class="btn-secondary" hidden>Stop</button>
+          </div>
+      </div>
     </div>
 
 </div>
 
+<!-- Map tools (js/draw.js): the area's shape (checked: the area's; outlined: the one being drawn,
+     its hint beside it), a line by hand, clear the area -->
+<div id="mapTools" class="map-tools island empty" role="toolbar" aria-label="Map tools" aria-orientation="vertical">
+    <button type="button" data-shape="view" aria-label="Map view (V)" data-label="Map view (V)" data-hint="The map view"><span class="material-symbols-rounded">crop_free</span></button>
+    <button type="button" data-shape="rect" aria-label="Box (B)" data-label="Box (B)" data-hint="Drag a box on the map"><span class="material-symbols-rounded">rectangle</span></button>
+    <button type="button" data-shape="pin" aria-label="Pin + radius (P)" data-label="Pin + radius (P)" data-hint="Press at the centre, drag out the radius"><span class="material-symbols-rounded">radio_button_checked</span></button>
+    <button type="button" data-shape="free" aria-label="Freehand (F)" data-label="Freehand (F)" data-hint="Press and draw the outline"><span class="material-symbols-rounded">gesture</span></button>
+    <i class="tools-sep"></i>
+    <button type="button" id="draw-line-btn" onclick="toggleDrawLine()" aria-label="Line by hand (L)" data-label="Line by hand (L)" data-hint="Click the two anchors"><span class="material-symbols-rounded">timeline</span></button>
+    <i class="tools-sep clear-sep"></i>
+    <button type="button" data-shape="clear" aria-label="Clear area (Esc cancels a tool)" data-label="Clear area (Esc cancels a tool)" data-hint=""><span class="material-symbols-rounded idle-icon">delete</span><span class="material-symbols-rounded drawing-icon">close</span></button>
+</div>
+
 <div id="elev-tip"></div>
 
-<!-- Anchor data download (js/anchors.js, backend/prefetch.py, backend/areas.py).
-     Not modal: the map stays live to place the pin or to draw the area. -->
-<dialog id="dataDialog" class="data-dialog" aria-labelledby="ddTitle">
-    <div class="dd-head">
-        <h3 id="ddTitle">Download data for anchors</h3>
-        <button type="button" id="ddClose" class="dd-x" aria-label="Close">×</button>
-    </div>
-    <p class="dd-note">Anchors are computed only inside the areas you download (dashed outlines
-        on the map). Outside, the map stays light: no LiDAR downloads, no anchor search.</p>
-    <div class="btn-row dd-modes" role="group" aria-label="Area">
-        <button type="button" class="btn-secondary active" data-mode="view">View</button>
-        <button type="button" class="btn-secondary" data-mode="pin">Pin + radius</button>
-        <button type="button" class="btn-secondary" data-mode="draw">Draw</button>
-    </div>
-    <div id="ddPinRow" class="dd-row" hidden>
-        <div class="dd-hint">Click the map to move the pin, or drag it.</div>
-        <label class="dd-radius">Radius
-            <input type="range" id="ddRadius" min="250" max="5000" step="250" value="1500">
-            <output id="ddRadiusVal">1.5 km</output>
-        </label>
-    </div>
-    <div id="ddDrawRow" class="dd-row" hidden>
-        <div class="dd-hint" id="ddDrawHint">Press and drag on the map to outline the area.</div>
-        <button type="button" id="ddRedraw" class="btn-secondary" hidden>Draw again</button>
-    </div>
-    <table class="dd-table"><tbody id="ddTable"></tbody></table>
-    <label class="dd-check"><input type="checkbox" id="ddTiles" checked> Prepare the anchor tiles (current Within, Corridor and Surface)</label>
-    <div id="ddProgress" class="dd-progress" hidden>
-        <progress id="ddBar" max="1" value="0"></progress>
-        <div id="ddStage"></div>
-    </div>
-    <div class="btn-row">
-        <button type="button" id="ddForget" class="btn-secondary" title="Forget all chosen areas (the data stays on disk)">Forget areas</button>
-        <button type="button" id="ddCancel" class="btn-secondary" hidden>Stop download</button>
-        <button type="button" id="ddStart" class="btn-primary">Download</button>
-    </div>
-    <label class="dd-check dd-noask"><input type="checkbox" id="ddNoAsk"> Do not open this by itself again</label>
-</dialog>
 
 <!-- MapLibre (ESM, vendored in the engine) as the `maplibregl` global; module
      scripts run in order, so it's set before app.js. -->

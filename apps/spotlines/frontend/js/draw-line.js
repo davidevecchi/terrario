@@ -3,7 +3,7 @@ import { map, setData, lineFeature, pointFeature, haversine } from './map.js';
 import { setStatus, setLoading, streamJob } from './status.js';
 import { showDetail } from './detail.js';
 import { drawLegend } from './colormaps.js';
-import { addCustom, allFeatures, redraw, removeLine } from './lines.js';
+import { addCustom, allFeatures, allEntries, redraw, removeLine } from './lines.js';
 import { showReach, hideReach } from './reach.js';
 import { computeBearing } from './corridor.js';
 import { lineQuery } from './catenary-ui.js';
@@ -59,8 +59,10 @@ function _onDrawLinePreview(e) {
 }
 
 // replaceRef: the line this one replaces (an anchor was dragged).
-function _showCustomPairResult(feature, replaceRef) {
+// pair: the finder line opened (anchors.openPair), kept hidden: one at a time.
+function _showCustomPairResult(feature, replaceRef, pair) {
     if (replaceRef != null) removeLine(replaceRef);
+    if (pair) for (const [ref, e] of allEntries()) if (e.pair) removeLine(ref);
     const p = feature.properties;
     const coords = feature.geometry.coordinates;  // ends snapped to the anchors clicked on
     const blocked = p.los_blocked;
@@ -71,7 +73,7 @@ function _showCustomPairResult(feature, replaceRef) {
         : Math.round(p.distance_m) + ' m';
 
     // Dedup: skip if this line already exists on screen (within 5 m tolerance).
-    if (_isDuplicateLine(...coords)) {
+    if (!pair && _isDuplicateLine(...coords)) {
         setStatus(`Custom line: ${distStr} — already on map`);
         _setDrawPoints();
         return;
@@ -79,7 +81,7 @@ function _showCustomPairResult(feature, replaceRef) {
 
     // Custom lines always use long dashes to stay visually distinct from solid
     // search results (see lines.js / map.js's "custom" dash).
-    const ref = addCustom(feature);
+    const ref = addCustom(feature, pair);
 
     // Recompute global scale (widens range to include this line, recolours all
     // lines, draws legend) BEFORE showDetail so the selection sees the final colour.
@@ -92,7 +94,7 @@ function _showCustomPairResult(feature, replaceRef) {
     setStatus(`Custom line: ${distStr} — ${stateLabel}`);
 }
 
-export async function runCustomPairAnalysis(a, b, replaceRef = null) {
+export async function runCustomPairAnalysis(a, b, replaceRef = null, pair = null) {
     const clearanceM = (parseFloat(document.getElementById('clearanceM').value) || 2.0) / 2;
     const qs = new URLSearchParams({
         lat_a: a[1], lon_a: a[0], lat_b: b[1], lon_b: b[0],
@@ -104,7 +106,7 @@ export async function runCustomPairAnalysis(a, b, replaceRef = null) {
     setStatus('Analysing custom line…');
 
     try {
-        await streamJob('/spot/pair?' + qs, (feature) => _showCustomPairResult(feature, replaceRef));
+        await streamJob('/spot/pair?' + qs, (feature) => _showCustomPairResult(feature, replaceRef, pair));
     } catch (err) {
         setStatus('Error: ' + err.message);
         _clearDrawLine();

@@ -14,10 +14,8 @@ import {
     demCoverage,
     demSourceList,
     getCustomDemSources,
-    getCustomMaptilerApiKey,
     resolveDemLink,
     setCustomDemSources,
-    setCustomMaptilerApiKey,
     terrainDemSource,
     setTerrainServerTiles,
     terrainScheme,
@@ -33,6 +31,7 @@ let terrainActive = false;
 // each mode -> off, the first mode being the default. terrainMode: the index.
 let TERRAIN_MODES = null;
 let terrainMode = 0;
+let showTerrainModeFn = null;
 let globeActive = true;
 export const getMap = () => engineMap;
 export const isTerrainActive = () => terrainActive;
@@ -95,11 +94,22 @@ export function setTerrainServer(map, tiles, maxzoom = null) {
     if (map.getSource(TERRAIN_DEM_SOURCE_ID)) reloadTerrainSource(map);
 }
 
-// Re-fetches the terrain-DEM source from scratch, against whichever
-// MapTiler key is current (see dem.js's setCustomMaptilerApiKey)
-// -- called right after a visitor saves their own key in the layer
-// switcher's settings row, so it takes effect immediately instead of only on
-// the next reload. setTerrain() has to be cleared before the source it
+// The label of the 3D surface shown (terrainModes), or null with 3D off or no modes.
+export const terrainModeLabel = () => (TERRAIN_MODES && terrainActive ? TERRAIN_MODES[terrainMode].label : null);
+
+// For an app with one 3D surface that follows its own setting: replaces the
+// (only) terrainModes entry; the mesh switches at once when 3D is on, else at the next toggle.
+export function setTerrainSurface(map, mode) {
+    if (!TERRAIN_MODES) return;
+    TERRAIN_MODES[0] = mode;
+    terrainMode = 0;
+    if (!terrainActive) return;
+    setTerrainServer(map, mode.tiles, mode.maxzoom);
+    showTerrainModeFn?.();
+}
+
+// Re-fetches the terrain-DEM source from scratch -- called after the DEM
+// source list changes, so it takes effect at once. setTerrain() has to be cleared before the source it
 // points at can be removed (MapLibre throws otherwise), and re-applied
 // after the replacement source is back in, so terrain visibly stays on
 // throughout for anyone who had it active.
@@ -257,26 +267,30 @@ function applyMapPadding() {
 //                   the constructor's own bounds/fitBoundsOptions, so the map
 //                   opens already framed on it with no visible gliding.
 //   center, zoom    initial view when there are no bounds
+//   pitch           initial tilt (degrees)
+//   terrain         start with 3D terrain on
 //   defaultBasemap  catalog name picked on load
 //   defaultOverlays overlay catalog names turned on after it
 //   paddingEl       bottom panel overlapping the map (see mapPadding)
 //   toggles         element with the app's own display toggle buttons, shown
 //                   in the switcher's "Display" section before globe/terrain
-//   storagePrefix, envUrl, localDemDir, demServer -- see dem.js's configureDem
+//   storagePrefix, localDemDir, demServer -- see dem.js's configureDem
 export function initMap(container, {
     lang = "it", bounds = null, center = [11, 46], zoom = 10, defaultBasemap = "OpenStreetMap", defaultOverlays = [],
-    paddingEl: padEl = null, toggles = null, storagePrefix, envUrl, localDemDir, demServer, terrainModes = null,
+    pitch = 0, terrain = false, paddingEl: padEl = null, toggles = null, storagePrefix, localDemDir, demServer, terrainModes = null,
 } = {}) {
+    terrainActive = terrain;
     TERRAIN_MODES = terrainModes?.length ? terrainModes : null;
     if (TERRAIN_MODES) setTerrainServerTiles(TERRAIN_MODES[0].tiles, TERRAIN_MODES[0].maxzoom);  // the default 3D surface
     setLang(lang);
     paddingEl = padEl;
     containerEl = typeof container === "string" ? document.getElementById(container) : container;
-    const demReady = configureDem({storagePrefix, envUrl, localDemDir, demServer});
+    const demReady = configureDem({storagePrefix, localDemDir, demServer});
     const map = new maplibregl.Map({
         container,
         style: {version: 8, sources: {}, layers: []},
         maxPitch: 70,
+        pitch,
         // Persistent transform padding (not just this construction's own
         // one-off fitBoundsOptions below) -- see mapPadding()/
         // applyMapPadding() for why: it's what keeps "center" meaning
@@ -300,7 +314,7 @@ export function initMap(container, {
     // enough -- no visible jump to avoid.
     if (bounds) map.jumpTo({center: new maplibregl.LngLatBounds(bounds[0], bounds[1]).getCenter()});
     // Also waits for configureDem: the terrain source and keyed basemaps
-    // need the MapTiler key and the local DEM index.
+    // need the local DEM index.
     mapReady = Promise.all([new Promise((resolve) => {
         if (map.isStyleLoaded()) resolve();
         else map.once("load", resolve);
@@ -471,8 +485,6 @@ export function initMap(container, {
 // render one at a time through one hidden, offscreen MapLibre map and get
 // snapshotted to a data URL. Only for cards actually shown (see
 // renderLists), cached in memory per name.
-// ponytail: vector snapshots are memory-only, so a reload re-renders them;
-// persist the data URLs (or pre-render at build time) if that still drags.
 const THUMB_ZOOM = 12;
 // Garfagnana/Apuan Alps: villages, roads, forest and relief in one view.
 const THUMB_CENTER = [10.40, 44.10];
@@ -493,14 +505,47 @@ function basemapThumb(name, entry) {
     return thumbCache.get(name);
 }
 
+// Vector snapshots persist in localStorage (webp data URLs, ~10 KB each); raster
+// thumbnails are plain tile URLs and the HTTP cache already covers them.
+// The key holds the version, zoom and centre: change any of them and the old
+// snapshots are dropped at load. Bump THUMB_V when a style itself changes.
+const THUMB_V = 1;
+const THUMB_PREFIX = `mapThumb:${THUMB_V}:${THUMB_ZOOM}:${THUMB_CENTER}:`;
+const thumbKey = name => THUMB_PREFIX + name;
+const storage = {
+    keys: () => { try { return Object.keys(localStorage).filter(k => k.startsWith("mapThumb")); } catch { return []; } },
+    get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) {
+        try { localStorage.setItem(k, v); return; } catch { /* full or blocked */ }
+        // Full: drop our own snapshots (they re-render) and retry once.
+        try { this.keys().forEach(x => localStorage.removeItem(x)); localStorage.setItem(k, v); } catch { /* blocked */ }
+    },
+};
+storage.keys().filter(k => !k.startsWith(THUMB_PREFIX)).forEach(k => { try { localStorage.removeItem(k); } catch { /* blocked */ } });
+
+// After the first paint, one basemap at a time, so the cards are ready before a hover.
+function warmThumbs(catalog) {
+    const idle = window.requestIdleCallback || (f => setTimeout(f, 2000));
+    const todo = Object.entries(catalog);
+    const next = () => {
+        const item = todo.shift();
+        if (item) basemapThumb(...item).finally(() => idle(next));
+    };
+    idle(next);
+}
+
 async function loadThumb(name, entry) {
+    const saved = storage.get(thumbKey(name));
+    if (saved) return `url(${saved})`;
     const center = THUMB_REGION_CENTERS[entry.region] || THUMB_CENTER;
     const desc = await entry.factory(slug(`thumb-${name}`));
     const raster = rasterThumb(desc, center);
     if (raster) return raster;
     const job = thumbQueue.then(() => renderThumb(desc, center));
     thumbQueue = job.catch(() => {});
-    return `url(${await job})`;
+    const url = await job;
+    storage.set(thumbKey(name), url);
+    return `url(${url})`;
 }
 
 // Null unless every source is a plain {z}/{x}/{y} raster.
@@ -555,8 +600,8 @@ async function renderThumb(desc, center) {
 // via the "open" class) with stacked sections: the display toggles (the
 // app's own `toggles` buttons, then globe and 3D terrain), a fixed-category
 // quick-pick row (TILES_CATEGORIES from catalog.js, each clicking straight
-// to a hand-picked default basemap and filtering the list below to it), the
-// basemap list, the overlay chips, and the settings (MapTiler key, DEM
+// to a hand-picked default basemap; hovering one pops up that category's
+// basemap cards), the overlay chips, and the settings (DEM
 // sources). Built as a plain DOM node appended to the map container's
 // parent rather than a MapLibre control, so it can be positioned freely by
 // the app's CSS (.layer-switcher).
@@ -621,13 +666,6 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
             flagImg.src = new URL(`../res/flags/4x3/${entry.region}.svg`, import.meta.url).href;
             flagImg.alt = entry.region;
             row.appendChild(flagImg);
-        }
-        if (entry.needsApiKey) {
-            const keyIcon = document.createElement("span");
-            keyIcon.className = "layer-switcher-row-keyicon";
-            keyIcon.title = t("needsApiKey");
-            keyIcon.innerHTML = icoHtml("spa");
-            row.appendChild(keyIcon);
         }
         const errorMsg = layerErrors.get(name);
         if (errorMsg) {
@@ -694,9 +732,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     function showTerrainMode() {
         terrainLabel.textContent = t("terrain3d") + (TERRAIN_MODES && terrainActive ? ` · ${TERRAIN_MODES[terrainMode].label}` : "");
     }
-    // Same "needs an API key" lotus as the MapTiler rows in the layer list.
-    terrainBtn.insertAdjacentHTML("beforeend",
-        `<span class="layer-switcher-row-keyicon" title="${t("needsApiKey")}">${icoHtml("spa")}</span>`);
+    showTerrainModeFn = showTerrainMode;
     map.on("terraintoggle", ({active}) => {
         terrainToggle.show(active);
         showTerrainMode();
@@ -730,24 +766,27 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     Object.entries(TILES_CATEGORIES).forEach(([cat, {label, icon}]) => makeCatButton(cat, label, icon));
     panel.appendChild(catRow);
 
-    // The category row above already switches straight to that category's
-    // default basemap, so the full per-category list is a collapsed
-    // "pick a specific one" fallback; its summary always names the active
-    // basemap so the current choice stays visible while closed.
-    const baseMore = document.createElement("details");
-    baseMore.className = "ls-collapsible ls-base-more";
-    const baseSummary = document.createElement("summary");
-    const baseCurrent = document.createElement("span");
-    baseCurrent.className = "ls-base-current";
-    const baseCount = document.createElement("span");
-    baseCount.className = "ls-base-count";
-    baseSummary.append(baseCurrent, baseCount);
+    // Hovering a category pops up that category's basemap cards (cached
+    // thumbnails, see basemapThumb) over the lists below; click a card to pick.
     const baseList = document.createElement("div");
     baseList.className = "layer-switcher-list";
-    baseMore.append(baseSummary, baseList);
-    // Thumbnails only render while open -- re-render on open to start them.
-    baseMore.addEventListener("toggle", () => { if (baseMore.open) renderLists(); });
-    panel.append(baseMore);
+    baseList.hidden = true;
+    let hoverCategory = null;
+    function showPreview(cat) {
+        hoverCategory = cat;
+        baseList.hidden = !cat;
+        if (cat) renderBaseList();
+    }
+    catRow.addEventListener("mouseover", (e) => {
+        const b = e.target.closest(".ls-cat-btn");
+        const cat = b && [...catButtons].find(([, el]) => el === b)?.[0];
+        if (cat && cat !== hoverCategory) showPreview(cat);
+    });
+    const baseMore = document.createElement("div");
+    baseMore.className = "ls-base-more";
+    baseMore.addEventListener("mouseleave", () => showPreview(null));
+    panel.replaceChild(baseMore, catRow);
+    baseMore.append(catRow, baseList);
 
 
     // --- Overlays (toggle chips) ---
@@ -758,67 +797,9 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     ovList.className = "ls-overlay-grid";
     panel.append(ovHeading, ovList);
 
-    // --- Settings (MapTiler key override) ---
-    // Every needsApiKey basemap/overlay plus the terrain-RGB DEM (see
-    // dem.js's terrainDemSource) ships with one shared,
-    // rate-limited MapTiler key -- letting a visitor paste in their own
-    // free-tier key here means their usage draws from their own quota
-    // instead. Collapsed by default: rarely touched, so it shouldn't cost
-    // panel height.
     const settings = document.createElement("details");
     settings.className = "ls-collapsible ls-settings";
-    settings.innerHTML = `
-        <summary class="layer-switcher-title">${t("settings")}</summary>
-        <div class="ls-settings-row">
-            <label class="ls-settings-label" for="ls-maptiler-key">${t("maptilerKey")}</label>
-            <div class="ls-settings-field">
-                <input type="password" id="ls-maptiler-key" class="ls-settings-input"
-                       placeholder="${t("pasteKey")}" autocomplete="off" spellcheck="false">
-                <button type="button" class="ls-settings-btn ls-settings-reveal" aria-label="${t("showKey")}" title="${t("showKey")}">${icoHtml("visibility")}</button>
-            </div>
-            <div class="ls-settings-hint">${t("keyHint")} <span class="layer-switcher-row-keyicon">${icoHtml("spa")}</span>.
-                <a href="https://cloud.maptiler.com/account/keys/" target="_blank" rel="noopener">${t("getFreeKey")}</a></div>
-            <div class="ls-settings-actions">
-                <span class="ls-settings-status"></span>
-                <button type="button" class="ls-settings-btn ls-settings-reset">${t("reset")}</button>
-                <button type="button" class="ls-settings-btn ls-settings-save">${t("save")}</button>
-            </div>
-        </div>`;
-    const keyInput = settings.querySelector("#ls-maptiler-key");
-    const revealBtn = settings.querySelector(".ls-settings-reveal");
-    const saveBtn = settings.querySelector(".ls-settings-save");
-    const resetBtn = settings.querySelector(".ls-settings-reset");
-    const keyStatus = settings.querySelector(".ls-settings-status");
-    function renderKeyState() {
-        const saved = getCustomMaptilerApiKey();
-        keyStatus.textContent = saved ? t("usingOwnKey") : t("usingSharedKey");
-        saveBtn.disabled = keyInput.value.trim() === saved;
-        resetBtn.disabled = !saved;
-    }
-    function applyKey(value) {
-        setCustomMaptilerApiKey(value);
-        keyInput.value = getCustomMaptilerApiKey();
-        renderKeyState();
-        layerErrors.clear();
-        terrainBtn.classList.remove("error");
-        terrainBtn.title = t("terrain3d");
-        reloadTerrainSource(map);
-        reloadKeyedLayers().catch(err => console.error("reloading keyed layers failed", err));
-    }
-    keyInput.value = getCustomMaptilerApiKey();
-    keyInput.addEventListener("input", renderKeyState);
-    keyInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !saveBtn.disabled) applyKey(keyInput.value);
-    });
-    revealBtn.addEventListener("click", () => {
-        const show = keyInput.type === "password";
-        keyInput.type = show ? "text" : "password";
-        revealBtn.innerHTML = icoHtml(show ? "visibility_off" : "visibility");
-        revealBtn.title = revealBtn.ariaLabel = show ? t("hideKey") : t("showKey");
-    });
-    saveBtn.addEventListener("click", () => applyKey(keyInput.value));
-    resetBtn.addEventListener("click", () => applyKey(""));
-    renderKeyState();
+    settings.innerHTML = `<summary class="layer-switcher-title">${t("settings")}</summary>`;
     panel.append(settings);
 
     // --- DEM sources: the composite DEM behind 3D relief, Elevation and
@@ -965,33 +946,59 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     };
 
     const activeOverlayDescs = new Map();
+    // Colour key of each active overlay that has `legend`: {unit, stops: [[value, css colour]]}
+    // (a gradient, min and max labelled) or {classes: [[label, css colour]]} (swatches),
+    // or its own `control(map, desc)` element (e.g. the Hillshade's time picker).
+    const legends = document.createElement("div");
+    legends.className = "ls-legends";
+    map.getContainer().parentElement.appendChild(legends);
+    const renderLegends = () => {
+        legends.replaceChildren(...[...activeOverlayDescs].filter(([n]) => overlayCatalog[n].legend || overlayCatalog[n].control).map(([name, desc]) => {
+            const {legend, control} = overlayCatalog[name];
+            const {unit = "", stops, classes} = legend || {};
+            const box = document.createElement("div");
+            box.className = "ls-legend";
+            const title = document.createElement("b");
+            title.textContent = name;
+            box.append(title);
+            if (control) {
+                box.append(control(map, desc));
+            } else if (classes) {
+                classes.forEach(([label, color]) => {
+                    const row = document.createElement("span");
+                    row.innerHTML = `<i style="background:${color}"></i>`;
+                    row.append(label);
+                    box.append(row);
+                });
+            } else {
+                const [lo, hi] = [stops[0][0], stops.at(-1)[0]];
+                const bar = document.createElement("div");
+                bar.className = "ls-legend-bar";
+                bar.style.background = `linear-gradient(to right, ${stops.map(([v, c]) => `${c} ${(v - lo) / (hi - lo) * 100}%`).join(", ")})`;
+                const labels = document.createElement("div");
+                labels.className = "ls-legend-labels";
+                labels.innerHTML = `<span>${lo}${unit}</span><span>${hi}${unit}</span>`;
+                box.append(bar, labels);
+            }
+            return box;
+        }));
+    };
     const activateOverlay = async (name) => {
         layerErrors.delete(name);
         const desc = await overlayCatalog[name].factory(slug(`ov-${name}`));
         await addDescriptorToMap(map, desc, mapLayerFloor || undefined);
         activeOverlayDescs.set(name, desc);
+        renderLegends();
         renderLists();
     };
     const deactivateOverlay = (name) => {
         const desc = activeOverlayDescs.get(name);
         if (desc) removeDescriptorFromMap(map, desc);
         activeOverlayDescs.delete(name);
+        renderLegends();
         renderLists();
     };
 
-    // Tile URLs bake the MapTiler key in at factory time, so after a key
-    // change every active keyed layer has to be torn down and rebuilt.
-    // Removing first (same slug ids) means a brief ground-color flash for a
-    // keyed basemap -- acceptable for a rare settings change.
-    async function reloadKeyedLayers() {
-        if (activeBaseName && basemapCatalog[activeBaseName].needsApiKey) {
-            const name = activeBaseName;
-            removeDescriptorFromMap(map, activeBaseDesc);
-            activeBaseName = activeBaseDesc = null;
-            await activateBasemap(name).catch(err => flagLayerError(name, err.status));
-        }
-        await reloadOverlaysWhere(e => e.needsApiKey);
-    }
     async function reloadOverlaysWhere(pred) {
         for (const name of [...activeOverlayDescs.keys()]) {
             if (!pred(overlayCatalog[name])) continue;
@@ -1024,10 +1031,8 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         if (name && !layerErrors.has(name)) flagLayerError(name, status);
     });
 
-    function renderLists() {
-        const baseEntries = sortEntries(Object.entries(basemapCatalog).filter(([, e]) => e.category === selectedCategory));
-        baseCurrent.textContent = activeBaseName || "";
-        baseCount.textContent = t("mapCount", baseEntries.length);
+    function renderBaseList() {
+        const baseEntries = sortEntries(Object.entries(basemapCatalog).filter(([, e]) => e.category === (hoverCategory || selectedCategory)));
         baseList.innerHTML = "";
         baseEntries.forEach(([name, entry]) => {
             const card = buildRow(name, entry, name === activeBaseName, (n) => {
@@ -1039,15 +1044,17 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
             thumb.className = "ls-thumb";
             thumb.innerHTML = icoHtml(entry.icon);
             card.prepend(thumb);
-            if (baseMore.open) {
-                basemapThumb(name, entry).then(bg => {
-                    if (!bg) return;
-                    thumb.innerHTML = "";
-                    thumb.style.backgroundImage = bg;
-                });
-            }
+            basemapThumb(name, entry).then(bg => {
+                if (!bg) return;
+                thumb.innerHTML = "";
+                thumb.style.backgroundImage = bg;
+            });
             baseList.appendChild(card);
         });
+    }
+
+    function renderLists() {
+        if (!baseList.hidden) renderBaseList();
 
         const overlayEntries = sortEntries(Object.entries(overlayCatalog));
         ovList.innerHTML = "";
@@ -1078,6 +1085,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     catButtons.get(selectedCategory)?.classList.add("active");
 
     group.append(btn, panel);
+    warmThumbs(basemapCatalog);
     root.appendChild(group);
     // Only clicking (not hovering) sets the "open" class -- so it needs its
     // own outside-click dismissal, matching how a click anywhere else in the
