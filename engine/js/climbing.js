@@ -33,9 +33,9 @@ export async function fetchElements(server, [s, w, n, e]) {
     let err;
     for (const url of urls) {
         try {
-            const r = await fetch(url);
-            if (r.ok) return (await r.json()).elements;
-            err = new Error(`${r.status}`);
+            const r = await fetch(url), d = r.ok && await r.json();
+            if (d?.elements) return d.elements;
+            err = new Error(d ? d.error || d.remark : `${r.status}`);  // overpass-api.de sends a ban as 200 + {"error"}
         } catch (x) { err = x; }
     }
     throw err;
