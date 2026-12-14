@@ -25,8 +25,9 @@ function viewBbox(map) {
     return n - s > 0.3 || e - w > 0.3 ? null : [s, w, n, e];
 }
 
-// The bbox's OSM elements: the server's cache, else Overpass (the first mirror that answers).
-async function fetchElements(server, [s, w, n, e]) {
+// The bbox's OSM elements: the server's cache, else Overpass (the first mirror that answers). Also for tools that
+// write a static set (e.g. valle-incantata's tools/osm_climbing.mjs).
+export async function fetchElements(server, [s, w, n, e]) {
     const urls = server ? [`${server}/osm/climbing?south=${s}&west=${w}&north=${n}&east=${e}`]
         : OVERPASS.map(u => `${u}?data=${encodeURIComponent(`[out:json][timeout:60];nwr[climbing](${s},${w},${n},${e});out body;>;out skel qt;`)}`);
     let err;
