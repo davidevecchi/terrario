@@ -1,5 +1,5 @@
-// ---- "Climbing routes" overlay: OSM crags and routes, from the engine server's /osm/climbing or, with no server
-// (a static page, e.g. on GitHub Pages), straight from Overpass. Both give OSM elements; toGeojson turns them into features.
+// ---- "Climbing routes" overlay: OSM crags and routes, from the engine server's /osm/climbing, from a static set of
+// elements that the page loads (load), or, with neither, straight from Overpass. All give OSM elements; toGeojson turns them into features.
 //
 // Each route foot gets a climber icon and its name, horizontal; labels give way where they collide. Each icon + label is one image, drawn on a canvas
 // when the data arrives (symbol text would need glyphs from a web service). Not on
@@ -39,6 +39,10 @@ async function fetchElements(server, [s, w, n, e]) {
     }
     throw err;
 }
+
+// The features with a point in the bbox.
+const inView = ({features}, [s, w, n, e]) => ({type: "FeatureCollection", features: features.filter(({geometry: g}) =>
+    (g.type === "Point" ? [g.coordinates] : g.coordinates).some(([x, y]) => x >= w && x <= e && y >= s && y <= n))});
 
 // OSM elements -> features. A route (`climbing=route` way, drawn bottom to top, or a `climbing=route_bottom|route`
 // node) gets a "route" point at its foot with `label` (name, else grade); a route way also comes as a "line".
@@ -113,8 +117,9 @@ function drawImage(id) {
     return c.getImageData(0, 0, c.canvas.width, c.canvas.height);
 }
 
-// server: the engine server URL, or null for Overpass.
-export function climbingOverlay(server = null) {
+// server: the engine server URL, or null for Overpass. load: or () => Promise of all the OSM elements (e.g. a static
+// file, made with the engine server), read once; the overlay still shows only the view's features (one image per label).
+export function climbingOverlay(server = null, load = null) {
     return {
         icon: "landscape",
         description: {it: `Vie di arrampicata, nome orizzontale (zoom ${MINZOOM}+) [OSM]`,
@@ -137,14 +142,14 @@ export function climbingOverlay(server = null) {
             ],
             // Called by map.js once the layers are on the map; returns the detach.
             attach(map) {
-                let key = null;
+                let key = null, all = null;
                 if (!map.hasImage(ICON_ONLY)) map.addImage(ICON_ONLY, drawImage(ICON_ONLY), {pixelRatio: SCALE});
                 const refresh = async () => {
                     const bbox = viewBbox(map), next = bbox?.join();
                     if (!next || next === key) return;  // zoomed out: keep what's drawn
                     key = next;
                     try {
-                        const data = toGeojson(await fetchElements(server, bbox));
+                        const data = load ? inView(await (all ??= load().then(toGeojson)), bbox) : toGeojson(await fetchElements(server, bbox));
                         if (key !== next) return;  // superseded or turned off
                         for (const {properties: p} of data.features) {
                             if (p.kind !== "route") continue;
@@ -153,7 +158,7 @@ export function climbingOverlay(server = null) {
                         }
                         map.getSource(id)?.setData(data);
                     } catch (err) {
-                        if (key === next) key = null;  // the next move tries again
+                        if (key === next) key = all = null;  // the next move tries again
                         console.warn("climbing routes:", err);
                     }
                 };
