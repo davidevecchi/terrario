@@ -7,39 +7,53 @@
 // It fires "basemapchange" once a newly picked basemap's layers are on the map.
 
 import {icoHtml} from "./icons.js";
-import {setLang, t, tr} from "./i18n.js";
-import {ACTIVE_BASEMAPS, ACTIVE_OVERLAYS, SWITCHER_BUTTON_ICONS, TILES_CATEGORIES} from "./catalog.js";
+import {cacheLabel, setLang, t, tr} from "./i18n.js";
+import {ACTIVE_BASEMAPS, ACTIVE_OVERLAYS, TILES_CATEGORIES, registerOverlay} from "./catalog.js";
+import {climbingOverlay} from "./climbing.js";
 import {
     configureDem,
     demCoverage,
     demSourceList,
     getCustomDemSources,
+    hasDsm,
     resolveDemLink,
     setCustomDemSources,
     terrainDemSource,
-    setTerrainServerTiles,
-    terrainScheme,
-    currentTerrainTiles,
     TERRAIN_DEM_SOURCE_ID,
 } from "./dem.js";
 
 // The one map this engine drives, plus its two view toggles.
 let engineMap = null;
 let terrainActive = false;
-// Optional 3D surfaces (initMap's terrainModes: [{label, tiles, maxzoom?}], tiles as for
-// setTerrainServer, null = the shared DEM): the 3D button then cycles off ->
-// each mode -> off, the first mode being the default. terrainMode: the index.
+// The 3D surfaces, set by initMap when the DEM has a DSM (dem.js's hasDsm):
+// [DSM, DTM]. The 3D button then cycles off -> DSM -> DTM -> off; without a
+// DSM it is on/off. terrainMode: the index; terrainDsm: the surface shown.
 let TERRAIN_MODES = null;
 let terrainMode = 0;
+let terrainDsm = false;
 let showTerrainModeFn = null;
 let globeActive = true;
-export const getMap = () => engineMap;
+// The server's /cache/usage URL, or null -- see the Settings' "Cached data" row.
+let CACHE_USAGE = null;
+const CACHE_POLL_MS = 5000;
+// The cache bar's segments, in this fixed order: their colours (the first 5 of the
+// reference categorical palette) pass the colour checks as neighbours on the apps'
+// light panels. Not for all pairs, thus the order must not follow the sizes.
+const CACHE_GROUPS = [
+    {label: "DTM TN", color: "#257de0"},
+    {label: "DSM TN", color: "#f47230"},
+    {label: "Mapterhorn", color: "#00b894"},
+    {label: "OSM", color: "#f2a600"},
+    {label: {it: "Altro", en: "Other"}, color: "#ee7fac"},
+];
+const cacheGroup = (id) => id.startsWith("dem/pat05_dsm") ? 1 : id.startsWith("dem/pat") ? 0
+    : id === "dem/mapterhorn" ? 2 : id.startsWith("osm/") ? 3 : 4;
+// The engine server (python -m mapengine.serve, port 8080) on the page's host: pass as initMap's `server`.
+export const ENGINE_SERVER = `${location.protocol}//${location.hostname}:8080`;
 export const isTerrainActive = () => terrainActive;
 
-// Two shared Popups: the transient hover tooltip and the pinned one (e.g.
-// sterrario's POI signpost; see showHoverTooltip/showPinnedTooltip).
-// Created lazily.
-let hoverPopup = null;
+// The pinned tooltip's Popup (e.g. sterrario's POI signpost; see
+// showPinnedTooltip). Created lazily.
 let pinnedPopup = null;
 
 // ---- MapLibre basemap/overlay descriptors ----
@@ -73,9 +87,14 @@ export function setMapLayerFloor(layerId) {
 // Single source of truth for the 3D-terrain toggle -- the switcher's button
 // calls this instead of map.setTerrain() directly, and apps listen for the
 // "terraintoggle" map event it fires (e.g. to widen their draped lines).
+// The terrain source in use: reloadTerrainSource() swaps between two ids (see there).
+let terrainSrcId = TERRAIN_DEM_SOURCE_ID;
+const TERRAIN_ALT_ID = `${TERRAIN_DEM_SOURCE_ID}-b`;
+let terrainSwap = 0;
+
 export function setTerrainActive(map, active) {
     terrainActive = active;
-    map.setTerrain(active ? {source: TERRAIN_DEM_SOURCE_ID, exaggeration: 1} : null);
+    map.setTerrain(active ? {source: terrainSrcId, exaggeration: 1} : null);
     // 84 with real relief to tilt is worth it; capped lower (70) on the flat
     // map, where a steep tilt just looks like an empty, foreshortened wall.
     // setMaxPitch clamps any pitch already past the new ceiling on its own.
@@ -83,42 +102,53 @@ export function setTerrainActive(map, active) {
     map.fire("terraintoggle", {active});
 }
 
-// Points the 3D terrain at another demServer URL template (or back to the
-// demServer itself with null) -- e.g. a surface model with tree tops and roofs.
-// Only the terrain mesh switches: slope, contours, shadows and demHeights()
-// callers keep the shared DEM. The terrain tiles are fetched again.
-export function setTerrainServer(map, tiles, maxzoom = null) {
-    if (tiles === currentTerrainTiles()) return;
-    setTerrainServerTiles(tiles, maxzoom);
+// Shows the surface model (dsm: tree tops, roofs) or the ground as the 3D
+// terrain. Only the terrain mesh switches: slope, contours, shadows and
+// demHeights() callers keep the ground. The terrain tiles are fetched again.
+function setTerrainSurface(map, dsm) {
+    if (dsm === terrainDsm) return;
+    terrainDsm = dsm;
     // setTiles() alone does not refresh the terrain mesh: rebuild the source.
-    if (map.getSource(TERRAIN_DEM_SOURCE_ID)) reloadTerrainSource(map);
+    if (map.getSource(terrainSrcId)) reloadTerrainSource(map);
 }
 
-// The label of the 3D surface shown (terrainModes), or null with 3D off or no modes.
+// The label of the 3D surface shown ("DSM" / "DTM"), or null with 3D off or no DSM.
 export const terrainModeLabel = () => (TERRAIN_MODES && terrainActive ? TERRAIN_MODES[terrainMode].label : null);
 
-// For an app with one 3D surface that follows its own setting: replaces the
-// (only) terrainModes entry; the mesh switches at once when 3D is on, else at the next toggle.
-export function setTerrainSurface(map, mode) {
-    if (!TERRAIN_MODES) return;
-    TERRAIN_MODES[0] = mode;
-    terrainMode = 0;
-    if (!terrainActive) return;
-    setTerrainServer(map, mode.tiles, mode.maxzoom);
-    showTerrainModeFn?.();
-}
-
-// Re-fetches the terrain-DEM source from scratch -- called after the DEM
-// source list changes, so it takes effect at once. setTerrain() has to be cleared before the source it
-// points at can be removed (MapLibre throws otherwise), and re-applied
-// after the replacement source is back in, so terrain visibly stays on
-// throughout for anyone who had it active.
+// Replaces the terrain-DEM source -- after the DEM source list or the 3D surface (DSM / DTM)
+// changes. With 3D on, the new source loads beside the old one and takes over when its tiles
+// are in: the terrain never goes flat in between.
 function reloadTerrainSource(map) {
-    const wasActive = terrainActive;
-    if (wasActive) map.setTerrain(null);
-    if (map.getSource(TERRAIN_DEM_SOURCE_ID)) map.removeSource(TERRAIN_DEM_SOURCE_ID);
-    map.addSource(TERRAIN_DEM_SOURCE_ID, terrainDemSource());
-    if (wasActive) map.setTerrain({source: TERRAIN_DEM_SOURCE_ID, exaggeration: 1});
+    const old = terrainSrcId, token = ++terrainSwap;
+    const alt = old === TERRAIN_DEM_SOURCE_ID ? TERRAIN_ALT_ID : TERRAIN_DEM_SOURCE_ID;
+    const drop = (id) => {
+        if (map.getLayer(`${id}-warm`)) map.removeLayer(`${id}-warm`);
+        if (map.getSource(id)) map.removeSource(id);
+    };
+    if (!terrainActive) {  // nothing on screen: a plain swap
+        drop(old);
+        map.addSource(old, terrainDemSource(terrainDsm, true));
+        return;
+    }
+    // Terrain on: load the new tiles beside the old ones and switch when they are in, so the
+    // relief never drops to flat while the new surface (DSM / DTM) downloads. Tiles of a source
+    // load only if a layer uses it: an invisible hillshade (exaggeration 0) stands in for the terrain.
+    drop(alt);
+    map.addSource(alt, terrainDemSource(terrainDsm, true));
+    map.addLayer({id: `${alt}-warm`, type: "hillshade", source: alt, paint: {"hillshade-exaggeration": 0}});
+    let timer;
+    const finish = () => {
+        clearTimeout(timer);
+        map.off("sourcedata", onData);
+        if (token !== terrainSwap) return;  // a newer swap took over
+        terrainSrcId = alt;
+        if (terrainActive) map.setTerrain({source: alt, exaggeration: 1});
+        drop(old);
+        map.removeLayer(`${alt}-warm`);
+    };
+    const onData = (e) => e.sourceId === alt && e.sourceDataType !== "metadata" && map.isSourceLoaded(alt) && finish();
+    map.on("sourcedata", onData);
+    timer = setTimeout(finish, 8000);  // ponytail: no tile event (nothing to load): switch anyway
 }
 
 // A permanent, invisible sentinel layer marking the boundary between the
@@ -135,13 +165,42 @@ function reloadTerrainSource(map) {
 // of that shared stack). Giving the two groups distinct, stable anchors
 // keeps overlays above the basemap no matter which one is (re)activated
 // more recently.
-export const BASEMAP_CEILING_ID = "layer-switcher-basemap-ceiling";
+const BASEMAP_CEILING_ID = "layer-switcher-basemap-ceiling";
 // Sits permanently below every basemap layer -- raster tiles that haven't
 // loaded yet (e.g. while panning/zooming the globe) are transparent, which
 // would otherwise let the #map background (space/milky-way image) show
 // through in gaps. A plain opaque fill hides that until the real tile
 // arrives.
 const BASEMAP_GROUND_ID = "layer-switcher-basemap-ground";
+
+// Grey basemap gaps while zooming or panning: MapLibre 5 draws a raster tile that is not loaded yet
+// with a loaded ancestor only if that ancestor is still in view: never one from its out-of-view
+// cache, and it does not fetch one. Here every ancestor between the missing tile and the closest
+// loaded one is kept: taken from the cache, else fetched (coarse tiles are few, thus they arrive
+// first). The closest one with data shows. Above the source's maxzoom an ancestor is the same
+// image, thus it is used only if already here, never fetched again.
+// ponytail: patches MapLibre's private TileManager (_updateRetainedTiles, _outOfViewCache,
+// _addTile); check it again after a MapLibre update.
+function retainCachedAncestors(proto) {
+    const orig = proto._updateRetainedTiles;
+    if (!orig || proto._retainsCachedAncestors) return;
+    proto._retainsCachedAncestors = true;
+    proto._updateRetainedTiles = function (idealTileIDs, zoom) {
+        const retain = orig.call(this, idealTileIDs, zoom);
+        if (this._source.type !== "raster") return retain;
+        for (const id of idealTileIDs) {
+            if (this.getTile(id)?.hasData()) continue;
+            for (let z = id.overscaledZ - 1; z >= this._source.minzoom; z--) {
+                const p = id.scaledTo(z);
+                const tile = this.getTile(p) ?? (z < id.canonical.z || this._outOfViewCache.has(p) ? this._addTile(p) : null);
+                if (!tile) continue;
+                retain[p.key] = p;
+                if (tile.hasData()) break;
+            }
+        }
+        return retain;
+    };
+}
 
 async function addDescriptorToMap(map, desc, beforeId) {
     for (const [srcId, srcDef] of Object.entries(desc.sources || {})) {
@@ -268,28 +327,46 @@ function applyMapPadding() {
 //                   opens already framed on it with no visible gliding.
 //   center, zoom    initial view when there are no bounds
 //   pitch           initial tilt (degrees)
-//   terrain         start with 3D terrain on
-//   defaultBasemap  catalog name picked on load
+//   terrain         start with 3D terrain on (default; the DSM where there is one)
+//   defaultBasemap  catalog name picked on load (default: Esri Clarity)
 //   defaultOverlays overlay catalog names turned on after it
 //   paddingEl       bottom panel overlapping the map (see mapPadding)
 //   toggles         element with the app's own display toggle buttons, shown
 //                   in the switcher's "Display" section before globe/terrain
-//   storagePrefix, localDemDir, demServer -- see dem.js's configureDem
+//   storagePrefix, localDemDir -- see dem.js's configureDem
+//   server          the URL of a mapengine server (python -m mapengine.serve, or an
+//                   app server with its routes): the Trentino LiDAR DTM + DSM (the
+//                   3D button's 3 states), and Settings lists the server's cache
+//                   per kind of data (mapengine.cache.usage) and the total; the
+//                   "Climbing routes" overlay reads its /osm/climbing (cached), else Overpass
 export function initMap(container, {
-    lang = "it", bounds = null, center = [11, 46], zoom = 10, defaultBasemap = "OpenStreetMap", defaultOverlays = [],
-    pitch = 0, terrain = false, paddingEl: padEl = null, toggles = null, storagePrefix, localDemDir, demServer, terrainModes = null,
+    lang = "it", bounds = null, center = [11, 46], zoom = 10, defaultBasemap = "Esri Clarity", defaultOverlays = [],
+    pitch = 0, terrain = true, paddingEl: padEl = null, toggles = null, storagePrefix, localDemDir, server = null,
 } = {}) {
+    CACHE_USAGE = server && `${server}/cache/usage`;
+    registerOverlay("Climbing routes", climbingOverlay(server));  // without a server: Overpass from the page
     terrainActive = terrain;
-    TERRAIN_MODES = terrainModes?.length ? terrainModes : null;
-    if (TERRAIN_MODES) setTerrainServerTiles(TERRAIN_MODES[0].tiles, TERRAIN_MODES[0].maxzoom);  // the default 3D surface
     setLang(lang);
     paddingEl = padEl;
     containerEl = typeof container === "string" ? document.getElementById(container) : container;
-    const demReady = configureDem({storagePrefix, localDemDir, demServer});
+    // Before the terrain source exists (mapReady waits for this): the DSM, if any, is the default 3D surface.
+    const demReady = configureDem({storagePrefix, localDemDir, server}).then(() => {
+        terrainDsm = hasDsm();
+        TERRAIN_MODES = terrainDsm ? [{label: "DSM", dsm: true}, {label: "DTM", dsm: false}] : null;
+        showTerrainModeFn?.();
+    });
+    // MapLibre loads at most 16 image tiles at a time (8 while the map moves) in one
+    // first-in queue for every raster and DEM source, ours included (dem://, slope://...).
+    // Slow DEM tiles (the engine server bakes them, 6 connections over HTTP/1.1) held the
+    // slots and the basemap waited behind them. The browser still limits each host.
+    Object.assign(maplibregl.config, {MAX_PARALLEL_IMAGE_REQUESTS: 64, MAX_PARALLEL_IMAGE_REQUESTS_PER_FRAME: 64});
     const map = new maplibregl.Map({
         container,
         style: {version: 8, sources: {}, layers: []},
         maxPitch: 70,
+        // The out-of-view tile cache, sized per zoom level of the view (default 5): it keeps the
+        // ancestors that retainCachedAncestors shows in place of a tile not yet loaded.
+        maxTileCacheZoomLevels: 12,
         pitch,
         // Persistent transform padding (not just this construction's own
         // one-off fitBoundsOptions below) -- see mapPadding()/
@@ -303,6 +380,12 @@ export function initMap(container, {
         attributionControl: false,
     });
     engineMap = map;
+    map.on("sourcedata", function patch(e) {
+        const tm = map.style?.tileManagers?.[e.sourceId];
+        if (!tm) return;
+        map.off("sourcedata", patch);
+        retainCachedAncestors(Object.getPrototypeOf(tm));
+    });
     // Wider than MapLibre's 36.87deg default, so a pitched view takes in
     // more of the landscape toward the horizon.
     map.setVerticalFieldOfView(50);
@@ -335,16 +418,13 @@ export function initMap(container, {
             "sky-color": "#03070f",
             "sky-horizon-blend": 1,
             "horizon-color": "#4fb8ff",
-            "horizon-fog-blend": 1,
-            "fog-color": "#a9dcff",
-            "fog-ground-blend": 1,
             "atmosphere-blend": 0.35,
         });
         // Added once, up front, regardless of whether terrain starts on --
         // an unused raster-dem source fetches no tiles of its own (only
         // map.setTerrain()/a hillshade layer referencing it does), so this
         // costs nothing while terrain is off (see the switcher's terrain toggle).
-        if (!map.getSource(TERRAIN_DEM_SOURCE_ID)) map.addSource(TERRAIN_DEM_SOURCE_ID, terrainDemSource());
+        if (!map.getSource(terrainSrcId)) map.addSource(terrainSrcId, terrainDemSource(terrainDsm, true));
         setTerrainActive(map, terrainActive);
     });
     // Top-right, stacked above the app's own recenter/layer-switcher stamp
@@ -446,28 +526,9 @@ export function initMap(container, {
         }).observe(attrib, {attributes: true, attributeFilter: ["class"]});
     }
     buildLayerSwitcher(map, ACTIVE_BASEMAPS, ACTIVE_OVERLAYS, defaultBasemap, defaultOverlays, toggles);
-    // Unlike Leaflet, MapLibre's WebGL canvas measures its container's size
-    // once (at construction, and again on `window.resize`) and caches it for
-    // every project()/unproject() call -- if #map's *actual* laid-out size
-    // (via the app's CSS grid) settles to something different after that,
-    // without a `window.resize` event ever firing (e.g. webfonts loading,
-    // the sidebar's own layout settling, or just the container not being at
-    // its final size yet on the very first synchronous frame), the canvas
-    // itself still stretches to fill it via plain CSS (so tiles/tracks look
-    // fine, drawn consistently within that stretched, if internally stale,
-    // frame) but any DOM marker positioned via map.project() is computed
-    // against the *stale* size -- producing exactly this kind of dramatic,
-    // uniform-looking mispositioning for markers alone. A ResizeObserver
-    // catches every such settle, not just the one at construction time.
-    // The extra jumpTo (a no-op camera nudge back to its own current
-    // center) forces every already-created Marker's own "move" listener to
-    // fire and recompute its position against the now-correct size -- not
-    // just future ones -- rather than relying on resize() itself to be
-    // documented/guaranteed to trigger that on its own.
-    new ResizeObserver(() => {
-        map.resize();
-        map.jumpTo({center: map.getCenter()});
-    }).observe(containerEl);
+    // No ResizeObserver of our own: MapLibre 6 has one on the container (resize, then a
+    // redraw in the same frame; resize() fires "move", so markers follow). A resize()
+    // without that redraw cleared the canvas: one empty frame per container resize.
     // Keeps the map's persistent padding (see mapPadding()/applyMapPadding)
     // in step with the bottom panel's own size -- fires continuously
     // through its expand/collapse CSS transition (smoothly re-centering as
@@ -605,6 +666,8 @@ async function renderThumb(desc, center) {
 // sources). Built as a plain DOM node appended to the map container's
 // parent rather than a MapLibre control, so it can be positioned freely by
 // the app's CSS (.layer-switcher).
+const formatBytes = (b) => b < 1e6 ? `${Math.round(b / 1e3)} kB` : b < 1e9 ? `${Math.round(b / 1e6)} MB` : `${(b / 1e9).toFixed(1)} GB`;
+
 function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, defaultOverlays, toggles) {
     const root = document.createElement("div");
     root.className = "layer-switcher";
@@ -616,7 +679,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     btn.className = "layer-switcher-btn";
     btn.title = t("mapsAndLayers");
     btn.setAttribute("aria-label", t("mapsAndLayers"));
-    btn.innerHTML = icoHtml(SWITCHER_BUTTON_ICONS.base);
+    btn.innerHTML = icoHtml("layers");
     const panel = document.createElement("div");
     panel.className = "layer-switcher-panel ls-panel";
 
@@ -710,7 +773,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         map.setProjection({type: globeActive ? "globe" : "mercator"});
         return globeActive;
     });
-    // With terrainModes: off -> mode 0 -> mode 1 ... -> off; the label names the mode.
+    // With a DSM: off -> DSM -> DTM -> off; the label names the mode.
     const terrainToggle = makeToggle("3d_2", t("terrain3d"), t("terrain3d"), terrainActive, () => {
         if (!TERRAIN_MODES) {
             setTerrainActive(map, !terrainActive);
@@ -721,7 +784,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
             setTerrainActive(map, false);
         } else {
             terrainMode = next;
-            setTerrainServer(map, TERRAIN_MODES[next].tiles, TERRAIN_MODES[next].maxzoom);
+            setTerrainSurface(map, TERRAIN_MODES[next].dsm);
             if (!terrainActive) setTerrainActive(map, true);
             showTerrainMode();
         }
@@ -759,12 +822,12 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         b.type = "button";
         b.className = "ls-cat-btn";
         b.innerHTML = `${icoHtml(icon)}<span class="ls-cat-label">${tr(label)}</span>`;
+        b.dataset.cat = cat;
         b.addEventListener("click", () => selectCategory(cat));
         catButtons.set(cat, b);
         catRow.appendChild(b);
     }
     Object.entries(TILES_CATEGORIES).forEach(([cat, {label, icon}]) => makeCatButton(cat, label, icon));
-    panel.appendChild(catRow);
 
     // Hovering a category pops up that category's basemap cards (cached
     // thumbnails, see basemapThumb) over the lists below; click a card to pick.
@@ -778,21 +841,38 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         if (cat) renderBaseList();
     }
     catRow.addEventListener("mouseover", (e) => {
-        const b = e.target.closest(".ls-cat-btn");
-        const cat = b && [...catButtons].find(([, el]) => el === b)?.[0];
+        const cat = e.target.closest(".ls-cat-btn")?.dataset.cat;
         if (cat && cat !== hoverCategory) showPreview(cat);
     });
     const baseMore = document.createElement("div");
     baseMore.className = "ls-base-more";
     baseMore.addEventListener("mouseleave", () => showPreview(null));
-    panel.replaceChild(baseMore, catRow);
     baseMore.append(catRow, baseList);
+    panel.append(baseMore);
 
 
     // --- Overlays (toggle chips) ---
     const ovHeading = document.createElement("div");
     ovHeading.className = "layer-switcher-title";
     ovHeading.textContent = t("overlays");
+    const ovClear = document.createElement("button");
+    ovClear.type = "button";
+    ovClear.className = "ls-title-btn";
+    ovClear.textContent = t("clear");
+    ovClear.title = t("clearOverlays");
+    // Back to the app's defaultOverlays, in their order (bottom first).
+    const defaultNames = defaultOverlays.filter(n => overlayCatalog[n]);
+    const isDefaultState = () => [...activeOverlayDescs.keys()].join("\n") === defaultNames.join("\n");
+    ovClear.onclick = async (e) => {
+        e.stopPropagation();
+        [...activeOverlayDescs.keys()].filter(n => !defaultNames.includes(n)).forEach(deactivateOverlay);
+        for (const n of defaultNames) {
+            if (!activeOverlayDescs.has(n)) await activateOverlay(n).catch(err => flagLayerError(n, err.status));
+        }
+        setOverlayOrder(defaultNames.filter(n => activeOverlayDescs.has(n)));
+        renderLists();
+    };
+    ovHeading.append(ovClear);
     const ovList = document.createElement("div");
     ovList.className = "ls-overlay-grid";
     panel.append(ovHeading, ovList);
@@ -907,6 +987,90 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     demUrl.addEventListener("keydown", (e) => { if (e.key === "Enter") addDemLink(); });
     renderDemList();
 
+    // --- Cached data: the server's disk use per kind as one bar over its budget
+    // (cache.BUDGET), the list, and the downloads in progress. Measured again every
+    // CACHE_POLL_MS while Settings is open and on screen, every second while downloading ---
+    // ponytail: the server walks the whole cache each time; poll slower if a big cache makes that slow.
+    if (CACHE_USAGE) {
+        const cacheRow = document.createElement("div");
+        cacheRow.className = "ls-settings-row";
+        cacheRow.innerHTML = `<div class="ls-settings-label">${t("cacheUsage")}</div>
+            <div class="ls-cache-bar" role="img"></div>
+            <div class="ls-dem-list ls-cache-downloads"></div>
+            <div class="ls-dem-list"></div>`;
+        settings.appendChild(cacheRow);
+        const [bar, downloadList, list] = cacheRow.querySelectorAll(".ls-cache-bar, .ls-dem-list");
+        const line = (name, value, {cls = "", color = null, title = name} = {}) => {
+            const row = document.createElement("div");
+            row.className = `ls-dem-row ${cls}`;
+            row.innerHTML = `${color ? `<span class="ls-dem-swatch" style="background:${color}"></span>` : ""}<span class="ls-dem-name"></span><span class="ls-dem-res"></span>`;
+            const [nameEl, valueEl] = row.querySelectorAll(".ls-dem-name, .ls-dem-res");
+            nameEl.textContent = name;
+            nameEl.title = title;
+            valueEl.textContent = value;
+            return row;
+        };
+        const render = ({items, total, budget, downloads = []}) => {
+            const sums = CACHE_GROUPS.map(() => 0);
+            items.forEach(i => sums[cacheGroup(i.id)] += i.bytes);
+            const scale = Math.max(budget, total);  // over budget until the next trim
+            const named = sums.map((bytes, g) => [g, bytes, `${tr(CACHE_GROUPS[g].label)}: ${formatBytes(bytes)}`]).filter(([, bytes]) => bytes);
+            bar.replaceChildren(...named.map(([g, bytes, label]) => {
+                const seg = document.createElement("span");
+                seg.style.cssText = `width:${bytes / scale * 100}%;background:${CACHE_GROUPS[g].color}`;
+                seg.title = label;
+                return seg;
+            }), Object.assign(document.createElement("span"), {className: "ls-cache-free"}));
+            bar.ariaLabel = named.map(([, , label]) => label).join(", ");
+            const speed = downloads.reduce((sum, d) => sum + d.speed, 0);
+            // One row per kind of data: its files together, as one progress bar.
+            const byKind = Map.groupBy(downloads, d => d.id);
+            downloadList.replaceChildren(...(downloads.length ? [line(t("downloading"), `${formatBytes(speed)}/s`, {cls: "ls-cache-total"})] : []),
+                ...[...byKind].map(([id, ds]) => {
+                    const sum = (key) => ds.reduce((acc, d) => acc + (d[key] ?? 0), 0);
+                    const total = ds.every(d => d.total) ? sum("total") : 0;  // 0: some sizes unknown
+                    const row = line(cacheLabel(id), `${t("files", ds.length)} · ${formatBytes(sum("done"))}${total ? ` / ${formatBytes(total)}` : ""} · ${formatBytes(sum("speed"))}/s`,
+                        {title: ds.map(d => d.file).join("\n")});
+                    const progress = document.createElement("progress");
+                    if (total) Object.assign(progress, {max: total, value: sum("done")});  // else indeterminate
+                    row.lastChild.before(progress);
+                    return row;
+                }));
+            // By tile type, in the bar's order: the type, then its kinds when it has more than one.
+            const sizeOf = (bytes, files) => `${t("files", files)} · ${formatBytes(bytes)}`;
+            const files = items.reduce((sum, i) => sum + i.files, 0);
+            list.replaceChildren(...CACHE_GROUPS.flatMap(({label, color}, g) => {
+                const kinds = items.filter(i => cacheGroup(i.id) === g);
+                if (!kinds.length) return [];
+                const head = line(tr(label), sizeOf(sums[g], kinds.reduce((sum, i) => sum + i.files, 0)), {cls: "ls-cache-group", color});
+                return kinds.length === 1 ? [head] : [head, ...kinds.map(i => line(cacheLabel(i.id), sizeOf(i.bytes, i.files), {cls: "ls-cache-kind"}))];
+            }), line(t("total"), `${t("files", files)} · ${t("ofBudget", formatBytes(total), formatBytes(budget))}`, {cls: "ls-cache-total"}));
+            return downloads.length;
+        };
+        // One refresh at a time: a toggle during a fetch joins the running loop.
+        let timer, busy = false;
+        const refresh = async () => {
+            clearTimeout(timer);
+            if (busy || !settings.open) return;
+            busy = true;
+            let downloading = 0;
+            if (!document.hidden && settings.checkVisibility()) {
+                try {
+                    const r = await fetch(CACHE_USAGE);
+                    if (!r.ok) throw new Error(r.status);
+                    downloading = render(await r.json());
+                } catch {
+                    list.textContent = t("loadFailed");
+                }
+            }
+            busy = false;
+            if (settings.open) timer = setTimeout(refresh, downloading ? 1000 : CACHE_POLL_MS);
+        };
+        settings.addEventListener("toggle", refresh);
+        // Reopening the panel shows fresh numbers at once, not up to CACHE_POLL_MS late.
+        btn.addEventListener("click", () => group.classList.contains("open") && refresh());
+    }
+
     // Each basemap/overlay factory is called lazily, only once actually
     // picked (unlike the old eager `BASEMAPS[name]()` for all ~30 entries up
     // front) -- its returned/resolved descriptor is kept here just long
@@ -936,6 +1100,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         await addDescriptorToMap(map, desc, BASEMAP_CEILING_ID);
         map.fire("basemapchange");
         activeBaseName = name;
+        markCategory(basemapCatalog[name].category);
         activeBaseDesc = desc;
         renderLists();
         await sourcesLoaded(map, desc);
@@ -964,12 +1129,15 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
             if (control) {
                 box.append(control(map, desc));
             } else if (classes) {
+                const grid = document.createElement("div");
+                grid.className = "ls-legend-classes";
                 classes.forEach(([label, color]) => {
                     const row = document.createElement("span");
                     row.innerHTML = `<i style="background:${color}"></i>`;
                     row.append(label);
-                    box.append(row);
+                    grid.append(row);
                 });
+                box.append(grid);
             } else {
                 const [lo, hi] = [stops[0][0], stops.at(-1)[0]];
                 const bar = document.createElement("div");
@@ -987,13 +1155,26 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         layerErrors.delete(name);
         const desc = await overlayCatalog[name].factory(slug(`ov-${name}`));
         await addDescriptorToMap(map, desc, mapLayerFloor || undefined);
+        desc.detach = desc.attach?.(map);  // an overlay's own map listeners (e.g. data that follows the view)
         activeOverlayDescs.set(name, desc);
         renderLegends();
         renderLists();
     };
+    // Z-order = activeOverlayDescs order (first = bottom), set by dragging the
+    // chips (see renderLists); the legends follow the same order.
+    const setOverlayOrder = (names) => {
+        const descs = names.map(n => [n, activeOverlayDescs.get(n)]);
+        activeOverlayDescs.clear();
+        for (const [n, d] of descs) {
+            activeOverlayDescs.set(n, d);
+            for (const l of d.layers || []) if (map.getLayer(l.id)) map.moveLayer(l.id, mapLayerFloor || undefined);
+        }
+        renderLegends();
+    };
     const deactivateOverlay = (name) => {
         const desc = activeOverlayDescs.get(name);
         if (desc) removeDescriptorFromMap(map, desc);
+        desc?.detach?.();
         activeOverlayDescs.delete(name);
         renderLegends();
         renderLists();
@@ -1020,7 +1201,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     map.on("error", (e) => {
         const status = e.error?.status;
         if (!e.sourceId || ![401, 403, 429].includes(status)) return;
-        if (e.sourceId === TERRAIN_DEM_SOURCE_ID) {
+        if (e.sourceId === terrainSrcId || e.sourceId === TERRAIN_ALT_ID) {
             terrainBtn.classList.add("error");
             terrainBtn.title = t("terrainError", status);
             return;
@@ -1053,21 +1234,111 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         });
     }
 
-    function renderLists() {
-        if (!baseList.hidden) renderBaseList();
-
-        const overlayEntries = sortEntries(Object.entries(overlayCatalog));
-        ovList.innerHTML = "";
-        overlayEntries.forEach(([name, entry]) => {
-            ovList.appendChild(buildRow(name, entry, activeOverlayDescs.has(name), (n) => {
-                return activeOverlayDescs.has(n) ? deactivateOverlay(n) : activateOverlay(n);
-            }));
-        });
+    // Button face: the active basemap's snapshot, with the active overlays' icons on top.
+    function updateBtn() {
+        const base = activeBaseName && basemapCatalog[activeBaseName];
+        const counts = new Map();
+        for (const n of activeOverlayDescs.keys()) { const i = overlayCatalog[n].icon; if (i) counts.set(i, (counts.get(i) || 0) + 1); }
+        const all = [...counts];
+        const shown = all.length > 4 ? all.slice(0, 3) : all;
+        const icons = shown.map(([i, c]) => `<span class="ls-btn-ico">${icoHtml(i)}${c > 1 ? `<sup>${c}</sup>` : ""}</span>`);
+        if (all.length > 4) icons.push(`<span class="ls-btn-ico more">+${all.length - 3}</span>`);
+        btn.innerHTML = (base ? "" : icoHtml("layers")) + (icons.length ? `<span class="ls-btn-ov">${icons.join("")}</span>` : "");
+        btn.style.backgroundImage = "";
+        if (base) basemapThumb(activeBaseName, base).then(bg => { if (bg && base === basemapCatalog[activeBaseName]) btn.style.backgroundImage = bg; });
     }
 
-    function selectCategory(cat) {
+    function renderLists() {
+        updateBtn();
+        ovClear.hidden = isDefaultState();
+        if (!baseList.hidden) renderBaseList();
+
+        // Active ones first, in stacking order, then a line, then the rest.
+        const rest = sortEntries(Object.entries(overlayCatalog).filter(([n]) => !activeOverlayDescs.has(n)));
+        const overlayEntries = [...[...activeOverlayDescs.keys()].map(n => [n, overlayCatalog[n]]), ...rest];
+        ovList.innerHTML = "";
+        overlayEntries.forEach(([name, entry]) => {
+            const row = buildRow(name, entry, activeOverlayDescs.has(name), (n) => {
+                return activeOverlayDescs.has(n) ? deactivateOverlay(n) : activateOverlay(n);
+            });
+            row.draggable = true;
+            row.ondragstart = (e) => {
+                e.dataTransfer.setData("text/plain", name);
+                drag = {name, el: row};
+                ovList.classList.add("sorting");
+                requestAnimationFrame(() => row.classList.add("dragging"));
+            };
+            // Cancelled (no drop): put everything back.
+            row.ondragend = () => {
+                ovList.classList.remove("sorting");
+                if (drag) { drag = null; renderLists(); }
+            };
+            ovList.appendChild(row);
+        });
+        // Always there (hidden by CSS while a side is empty and nothing is dragged):
+        // chips before it are on, after it off.
+        const sep = Object.assign(document.createElement("div"), {className: "ls-overlay-sep"});
+        ovList.insertBefore(sep, ovList.children[activeOverlayDescs.size] || null);
+    }
+
+    let drag = null;
+    // FLIP: run a DOM move, then slide each chip from where it is drawn now to its new spot.
+    function flipMove(mutate) {
+        const rows = [...ovList.children];
+        const old = new Map(rows.map(r => [r, r.getBoundingClientRect()]));
+        mutate();
+        for (const r of rows) {
+            r.getAnimations().forEach(a => a.cancel());
+            const o = old.get(r), n = r.getBoundingClientRect();
+            const dx = o.left - n.left, dy = o.top - n.top;
+            if (dx || dy) r.animate([{transform: `translate(${dx}px, ${dy}px)`}, {transform: "none"}], {duration: 180, easing: "cubic-bezier(.2,.8,.2,1)"});
+        }
+    }
+    const isOnSide = (r, sep) => !!(r.compareDocumentPosition(sep) & Node.DOCUMENT_POSITION_FOLLOWING);
+    // The pointer's side of the line picks on/off; in that side, the nearest chip (layout
+    // position, not the animated one) and the pointer's half of it pick the gap.
+    ovList.ondragover = (e) => {
+        if (!drag) return;
+        e.preventDefault();
+        const sep = ovList.querySelector(".ls-overlay-sep");
+        const g = ovList.getBoundingClientRect();
+        const x = e.clientX - g.left, y = e.clientY - g.top;
+        const on = y < sep.offsetTop + sep.offsetHeight / 2;
+        const rows = [...ovList.children].filter(r => r.dataset.name && r !== drag.el && isOnSide(r, sep) === on);
+        const dist = (r) => Math.hypot(x - r.offsetLeft - r.offsetWidth / 2, 2 * (y - r.offsetTop - r.offsetHeight / 2));
+        let ref = on ? sep : sep.nextSibling;
+        if (rows.length) {
+            const near = rows.reduce((a, r) => dist(r) < dist(a) ? r : a);
+            ref = x > near.offsetLeft + near.offsetWidth / 2 ? near.nextSibling : near;
+        }
+        if (ref !== drag.el && ref !== drag.el.nextSibling) flipMove(() => ovList.insertBefore(drag.el, ref));
+    };
+    ovList.ondrop = async (e) => {
+        e.preventDefault();
+        const d = drag;
+        drag = null;
+        if (!d) return;
+        const sep = ovList.querySelector(".ls-overlay-sep");
+        const wasOn = activeOverlayDescs.has(d.name);
+        try {
+            if (isOnSide(d.el, sep)) {
+                const kids = [...ovList.children];
+                const names = kids.slice(0, kids.indexOf(sep)).map(r => r.dataset.name);
+                if (!wasOn) await activateOverlay(d.name);
+                setOverlayOrder(names);
+            } else if (wasOn) deactivateOverlay(d.name);
+        } catch (err) { flagLayerError(d.name, err.status); }
+        renderLists();
+    };
+
+    // Highlights the category button; the active basemap's category follows every switch.
+    function markCategory(cat) {
+        if (!cat) return;
         selectedCategory = cat;
         catButtons.forEach((b, name) => b.classList.toggle("active", name === cat));
+    }
+    function selectCategory(cat) {
+        markCategory(cat);
         renderLists();
         if (cat) {
             const defaultName = Object.entries(basemapCatalog).find(([name, e]) => e.category === cat && e.defaultPick)?.[0];
@@ -1111,49 +1382,35 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         }
         return activateBasemap(defaultBase);
     }).catch(err => console.error("initial basemap load failed", err))
-        .then(() => Promise.all(defaultOverlays.map(n => activateOverlay(n).catch(err => flagLayerError(n, err.status)))));
+        .then(() => Promise.all(defaultNames.map(n => activateOverlay(n).catch(err => flagLayerError(n, err.status)))))
+        // Loaded in parallel, so they finish in any order: stack them as listed.
+        .then(() => { setOverlayOrder(defaultNames.filter(n => activeOverlayDescs.has(n))); renderLists(); });
 }
 
-// Every trip/track/marker hover tooltip on the map shares one Popup instead
-// of each layer binding its own -- with dozens of colored track segments
-// bound separately, crossing segment boundaries could leave the previous
-// tooltip fading out while the next fades in (a visible ghost). Reusing one
-// instance and just moving + rewriting it sidesteps that. Styled via
-// .map-tooltip-popup in engine.css (pointer-events: none).
+// A tooltip Popup, styled via .map-tooltip-popup in engine.css
+// (pointer-events: none). An app reuses one per kind of tooltip, moving and
+// rewriting it with showTooltipPopup.
 // The tip sits 12px below the old box edge, matching the offsets callers pass.
 const TOOLTIP_TIP_OFFSET = 12;
 
-function newTooltipPopup() {
+export function newTooltipPopup() {
     return new maplibregl.Popup({
         closeButton: false, closeOnClick: false, closeOnMove: false,
         focusAfterOpen: false, maxWidth: "none", className: "map-tooltip-popup",
     });
 }
 
-function showPopup(popup, latlng, html, opts) {
+export function showTooltipPopup(popup, latlng, html, opts) {
     const [dx, dy] = (opts && opts.offset) || [0, 0];
     popup.setOffset([dx, dy + TOOLTIP_TIP_OFFSET]).setLngLat([latlng.lng, latlng.lat]).setHTML(html);
     if (!popup.isOpen()) popup.addTo(engineMap);
-}
-
-export function showHoverTooltip(latlng, html, opts) {
-    return; // temporarily disabled
-    showPopup(hoverPopup || (hoverPopup = newTooltipPopup()), latlng, html, opts);
-}
-
-export function moveHoverTooltip(latlng) {
-    if (hoverPopup && hoverPopup.isOpen()) hoverPopup.setLngLat([latlng.lng, latlng.lat]);
-}
-
-export function hideHoverTooltip() {
-    if (hoverPopup) hoverPopup.remove();
 }
 
 // The pinned POI-signpost tooltip (see showPoiSignTooltip in poi.js): its own
 // Popup so both can be shown at once, and it only ever closes via an
 // explicit hidePinnedTooltip() call (showMilestone/closePoi).
 export function showPinnedTooltip(latlng, html, opts) {
-    showPopup(pinnedPopup || (pinnedPopup = newTooltipPopup()), latlng, html, opts);
+    showTooltipPopup(pinnedPopup || (pinnedPopup = newTooltipPopup()), latlng, html, opts);
 }
 
 export function hidePinnedTooltip() {

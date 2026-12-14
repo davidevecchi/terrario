@@ -6,7 +6,9 @@ Mapterhorn (AT/SI/SK 1 m, Alto Adige 2.5 m, TINITALY 10 m) at runtime, but
 it has Trentino at 5 m only -- so the engine's DEM sources are the PAT LiDAR
 DTM: the 0.5 m open-data sheets (centimetre heights), with the 1 m
 ImageServer cells filling their gaps, baked to ~0.8 m (z17). Add a source to
-engine/py/mapengine/dem.py's SOURCES to bake another region the same way.
+engine/py/mapengine/dem.py's DTM / DSM lists to bake another region the same way.
+--surface dsm bakes the PAT DSM (first return: tree tops, roofs; the DTM where a
+sheet is missing) into data/.generated/dem_dsm/: the 3D button's DSM mode.
 
 For every web-mercator tile within --buffer meters of a track, warps the best
 source covering it into a 256px Mapbox terrain-RGB lossless WebP; see
@@ -30,7 +32,7 @@ from pathlib import Path
 from shapely.geometry import LineString
 from shapely.ops import unary_union
 
-from mapengine.dem import SOURCES, bake_area, merc
+from mapengine.dem import SURFACES, bake_area, merc
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = PROJECT_DIR / "data" / ".generated" / "dem"
@@ -63,16 +65,18 @@ def main():
     ap.add_argument("gpx", nargs="*", type=Path)
     ap.add_argument("--buffer", type=float, default=1500, help="corridor half-width, ground meters")
     ap.add_argument("--maxzoom", type=int, default=17)
+    ap.add_argument("--surface", choices=SURFACES, default="dtm", help="dtm: bare ground; dsm: tree tops and roofs")
     ap.add_argument("--only", help="build just this source (by name) for a quick test")
-    ap.add_argument("--out", type=Path, default=OUT_DIR, help="output dir (the viewer reads data/.generated/dem)")
+    ap.add_argument("--out", type=Path, help="output dir (default: the viewer's data/.generated/dem or dem_dsm)")
     ap.add_argument("--resume", action="store_true", help="keep the maxzoom tiles already baked (after an interrupted run)")
     args = ap.parse_args()
 
     gpx_paths = args.gpx or sorted(p for p in (PROJECT_DIR / "data").glob("*.gpx") if not p.name.startswith("."))
-    sources = [s for s in SOURCES if not args.only or s["name"] == args.only]
+    sources = [s for s in SURFACES[args.surface] if not args.only or s["name"] == args.only]
+    out = args.out or (OUT_DIR if args.surface == "dtm" else OUT_DIR.with_name("dem_dsm"))
     area = corridor(gpx_paths, args.buffer)
     print(f"{len(gpx_paths)} GPX file(s), corridor {area.area / 1e6:.0f} km² (mercator), sources: {', '.join(s['name'] for s in sources)}")
-    bake_area(area, args.out, args.maxzoom, sources, resume=args.resume)
+    bake_area(area, out, args.maxzoom, sources, resume=args.resume)
 
 
 if __name__ == "__main__":

@@ -70,7 +70,7 @@ mapLayersReady.then(() => {
     applyDots();
     map.on('mousemove', 'anchors', (e) => showTip(e.lngLat, tooltip(props[e.features[0].properties.i])));
     map.on('mouseleave', 'anchors', hideTip);
-    // The hull round each cluster of anchors at the end of a line (anchors within 20 m in the plan and 2 m in height, chained).
+    // The hull round each cluster of anchors at the end of a line (anchors within an ellipsoid of 20 m in the plan and 10 m in height, chained).
     // The two hulls of the clicked line are highlighted (`hl`).
     const hl = (on, off) => ['case', ['==', ['get', 'hl'], 1], on, off];
     map.addLayer({id: 'anchor-hulls', type: 'fill', source: 'anchor-hulls', paint: {
@@ -143,7 +143,7 @@ function pairTip(p) {
     const warn = p.warnings.length ? `<br><span style="color:#b91c1c">⚠ ${p.warnings.map(esc).join(', ')}</span>` : '';
     const clear = (p.min_clearance_m == null ? 'inside the anchors\' crowns' : `min clearance ${p.min_clearance_m} m`)
         + (p.s_a_m || p.s_b_m ? ` · fall test fails ${p.s_a_m} m at A, ${p.s_b_m} m at B` : '');
-    // The server's isa_std_ok: the ISA's own 2 (1.5 m leash + S) under the line (the search uses 2 × 2 m + S)
+    // The server's isa_std_ok: the ISA's own 2 (1.5 m leash + S) under the line (the search uses 2 × 1.5 m + S too)
     const notIsa = p.isa_std_ok === false ? '<br><span style="color:#b91c1c">⚠ Not ISA: too low for 2 (1.5 m leash + sag)</span>' : '';
     return `<b>Line ${p.length_m} m</b> · ${p.angle_deg}° · score ${p.score}` + (p.n_lines > 1 ? ` · best of ${p.n_lines} between these clusters` : '')
         + `<br>${clear}<br>${KIND_LABEL[p.type_a] ?? esc(p.type_a)} ↔ ${KIND_LABEL[p.type_b] ?? esc(p.type_b)}${warn}${notIsa}`
@@ -209,7 +209,7 @@ function drawPairs(features) {
     }));
 }
 
-// The rules as query parameters. The fall rules (length range, Fall fail %, Max drop, the sag
+// The rules as query parameters. The fall rules (length range, Unwalkable ends, Max drop, the sag
 // of isaQuery) change only arithmetic on the server's cached tiles (heat and anchors use the
 // mean length); the corridor and the reach need a new march per tile.
 function ruleParams() {
@@ -217,7 +217,7 @@ function ruleParams() {
     const [min_m, max_m] = lengthRange.get();
     const qs = new URLSearchParams({
         clearance_m: (num('clearanceM') || 0) / 2, reach_m: num('anchorReachM'), reach_dz: num('anchorReachDz'),
-        min_m, max_m, fail_pct: num('failPct') || 0, ...isaQuery(),
+        min_m, max_m, fail_m: num('failM') || 0, max_slope: num('maxSlope') || 0, ...isaQuery(),
     });  // the surface: always the DSM on the server (the 3D button's DSM/DTM is the 3D map only)
     if (!Number.isNaN(num('maxDropM'))) qs.set('max_drop_m', num('maxDropM'));  // empty: 2 leash + S
     return qs;
@@ -341,10 +341,9 @@ async function viewStep() {
         return;
     }
     const qs = areaParams();  // with the fall rules (ruleParams)
-    // The fall test (2 m leash: the server's) reads the sag % (the walker's mid-span sag) and, with a backup, what its
+    // The fall test (1.5 m leash: the server's) reads the sag % (the walker's mid-span sag) and, with a backup, what its
     // loaded sag needs (isaQuery): without a backup a webbing or walker change does not reload the lines.
     lastIsa = JSON.stringify(isaQuery());
-    qs.set('max_slope', parseFloat(document.getElementById('maxSlope').value));
     const key = String(qs);
     if (key !== kept.key) keep(key);  // the rules changed: what is kept no longer applies
     const ctl = viewCtl = new AbortController();
@@ -397,8 +396,8 @@ function rulesChanged() {
     updateEstimate();
 }
 // The corridor and the reach start a new march of every tile; the fall rules (Max drop, Sag %,
-// Fall fail %, the length range) are arithmetic on the cached march: new heat tiles and the view.
-['anchorReachM', 'anchorReachDz', 'clearanceM', 'maxSlope', 'maxDropM', 'sagPct', 'failPct'].forEach(id =>
+// Unwalkable ends, the length range) are arithmetic on the cached march: new heat tiles and the view.
+['anchorReachM', 'anchorReachDz', 'clearanceM', 'maxSlope', 'maxDropM', 'sagPct', 'failM'].forEach(id =>
     document.getElementById(id).addEventListener('change', rulesChanged));
 // The line tilt also applies while typing, after a short pause and only with a valid value.
 let rulesTimer = null;

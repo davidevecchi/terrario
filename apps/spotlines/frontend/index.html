@@ -7,8 +7,7 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="stylesheet" href="engine/js/vendor/maplibre-gl.css">
     <link rel="stylesheet" href="engine/css/engine.css">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Fraunces:opsz,wght@9..144,300..700&family=Signika+Negative:wght@300..700&display=swap">
+    <link rel="stylesheet" href="css/fonts.css">
     <!-- App CSS (variables.css must load first) -->
     <link rel="stylesheet" href="css/variables.css">
     <link rel="stylesheet" href="css/reset.css">
@@ -74,11 +73,11 @@
                             </div>
                         </div>
                         <div aria-hidden="true" data-only="park"><i></i></div>
-                        <div data-only="high" title="The fall test (2 × leash + sag free under the line, or the Max drop) may fail on this share of the line, at its ends only, both ends together (30 %: for example 10 % at one end and 20 % at the other): there the line need only stay above the surface. An anchor must take off (pass the test for good) within this share of the mean line length">
-                            <span class="field-label">Fall fail</span>
+                        <div data-only="high" title="The fall test (2 × leash + 1.2 × sag free under the line, or the Max drop) may fail on this length of the line, at its ends only, at most this long at each end (the two ends share it), at most 50 % of the line: there the line need only stay above the surface. An anchor must take off (pass the test for good) within this length">
+                            <span class="field-label">Unwalkable ends</span>
                             <div class="input-wrap">
-                                <input type="number" id="failPct" class="mini-input" value="30" min="0" max="45" step="5">
-                                <span class="input-unit">%</span>
+                                <input type="number" id="failM" class="mini-input" value="30" min="0" max="50" step="5">
+                                <span class="input-unit">m</span>
                             </div>
                         </div>
                     </div>
@@ -234,7 +233,7 @@
                         <div title="Walker's drop at mid-span, as % of the span">
                             <div class="field-label">Sag</div>
                             <div class="input-wrap">
-                                <input type="number" id="sagPct" class="mini-input" value="3" min="1" max="30" step="1">
+                                <input type="number" id="sagPct" class="mini-input" value="4" min="1" max="30" step="1">
                                 <span class="input-unit">%</span>
                             </div>
                         </div>
@@ -267,7 +266,7 @@
                     <div id="rigInfo" class="rig-info"></div>
                     <div class="sub-label">Safety limits</div>
                     <div class="section-row">
-                        <div title="The walker's max drop below the line: the free height a line needs under it, over the DSM. Empty: Highline 2 × 2 m leash + S (S: the walker's sag on the backup, the main's with no backup), per line and per point: room for a leash fall into the backup. Looser than the ISA's 2 × (leash + S) (Midlines – low highlines, 2015), which the line's detail reports with a 1.5 m leash; Park line 0.3 m">
+                        <div title="The walker's max drop below the line: the free height a line needs under it, over the DSM. Empty: Highline 2 × 1.5 m leash + 1.2 S (S: the walker's sag on the backup, the main's with no backup), per line and per point: room for a leash fall into the backup. Looser than the ISA's 2 × (leash + S) (Midlines – low highlines, 2015), which the line's detail reports too, with the same 1.5 m leash; Park line 0.3 m">
                             <div class="field-label">Max drop<a class="warn-chip src-chip" data-only="high" href="https://slacklineinternational.org/wp-content/uploads/2015/11/Midlines-low_highlines_ISA_2015.11.05_en_v5.pdf" target="_blank" rel="noopener"
                                title="The ISA's H > 2 (L + S): Midlines – low highlines, 2015. Click to open the PDF" aria-label="Source of H > 2 (L + S): ISA, Midlines – low highlines, 2015 (PDF)"><span class="material-symbols-rounded" aria-hidden="true">info</span></a></div>
                             <div class="input-wrap">

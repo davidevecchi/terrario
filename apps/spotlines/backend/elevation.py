@@ -11,9 +11,9 @@ from numpy.lib.stride_tricks import sliding_window_view
 
 from .analysis import Pair
 from .geometry import haversine_m
-from mapengine.dem import SOURCES, sample_points
+from mapengine.dem import DTM, sample_points
 
-_LIDAR = {s["name"] for s in SOURCES}
+_LIDAR = {s["name"] for s in DTM}
 
 _SAMPLES = 10
 

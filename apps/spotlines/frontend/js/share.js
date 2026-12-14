@@ -13,7 +13,7 @@ import { setArea, bboxOf } from './draw.js';
 
 const panel = document.getElementById('panel-filters');
 // Order matters on read: the line type before its custom values.
-const FIELDS = ['maxSlope', 'water', 'anchorReachM', 'anchorReachDz', 'clearanceM', 'failPct',
+const FIELDS = ['maxSlope', 'water', 'anchorReachM', 'anchorReachDz', 'clearanceM', 'failM',
     'linePreset', 'lineW', 'lineMbs', 'backupW', 'sagPct', 'tensionMA', 'forceUnit', 'walkerKg', 'maxDropM'];
 const $ = (id) => document.getElementById(id);
 const defaultOf = (el) => el.tagName === 'SELECT'

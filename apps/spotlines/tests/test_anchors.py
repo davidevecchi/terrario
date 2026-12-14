@@ -44,33 +44,38 @@ def test_cliff_rim_anchors_face_the_drop():
         assert RIM - 8 < a["x"] < RIM, a           # on the plateau near the rim (the rock signal: 5 m round the OSM cliff)
         lo, hi = a["sector_deg"]
         assert lo < 90 < hi, a                     # facing east
-        assert a["takeoff_m"] <= 9.75              # the allowed take-off: 30 % of the 32.5 m mean length
+        assert a["takeoff_m"] <= 10               # the allowed take-off: Unwalkable ends 10 m (FAIL_M)
         assert "osm_cliff_direction_differs" not in a["info"]
 
 
 def test_takeoff_allows_an_anchor_set_back_from_the_rim():
-    """A tree 12 m back from the rim takes off at 12 m (the level line is 1.5 m over the
-    plateau up to the rim): out for 15-50 m lines (30 % of the 32.5 m mean: 9.75 m), in for
-    100-300 m (60 m). One 20 m back takes off at 24 m (the bin after the rim)."""
+    """A tree 12 m back from the rim takes off at 15 m (the level line is 1.5 m over the plateau up to
+    the rim; bins end at 2, 5, 10, 15, 20, 25...): out with Unwalkable ends 10 m, in with 15 m, whatever the
+    length range. One 20 m back takes off at 20 m: out with 15 m, in with 20 m."""
     grid, z, lidar, lu = _terrain()
     tree = lambda back: ({"tree"}, {"natural": "tree", "height": "20"}, Point(RIM - back, YTOP - 60), "node/1")
-    east = lambda back, lengths: [a for a in analyse(grid, INNER, z, lidar, [tree(back)], lu, lengths=lengths)
-                                  if a["anchor_type"] == "tree" and a["sector_deg"][0] < 90 < a["sector_deg"][1]]
-    assert east(12, (15, 50)) == []
-    assert east(12, (100, 300))[0]["takeoff_m"] == 12
-    assert east(20, (100, 300))[0]["takeoff_m"] == 24
+    from backend.anchors import ISA_DEFAULT
+    east = lambda back, lengths, fail_m: [
+        a for a in analyse(grid, INNER, z, lidar, [tree(back)], lu, isa={**ISA_DEFAULT, "fail_m": fail_m}, lengths=lengths)
+        if a["anchor_type"] == "tree" and a["sector_deg"][0] < 90 < a["sector_deg"][1]]
+    lengths = (100, 300)  # allow = min(Unwalkable ends, 0.5 L) with L = Unwalkable ends kept in the range
+    assert east(12, lengths, 10) == []
+    assert east(12, lengths, 15)[0]["takeoff_m"] == 15
+    assert east(20, lengths, 15) == []
+    assert east(20, lengths, 20)[0]["takeoff_m"] == 20
+    assert east(12, (15, 50), 15) == []  # L = 15 m: 0.5 L = 7.5 m
 
 
 def test_takeoff_bound_stays_finite_where_the_line_has_not_taken_off_yet():
-    """A tree 20 m back from the rim, 15-50 m lines (x_end 16.2 m): eastward the line is still over the
-    plateau at x_end, so no take-off (inf); find_pairs' lower bound is the last failing bin's start (16 m)."""
+    """A tree 20 m back from the rim, 15-50 m lines (x_end 16.2 m, `L` 32.5): eastward the line is still over the
+    plateau at x_end, so no take-off (inf); find_pairs' lower bound is the last failing bin's start (15 m)."""
     from backend.anchors import ISA_DEFAULT, fall_rules, prepare, takeoff
     grid, z, lidar, lu = _terrain()
     tree = ({"tree"}, {"natural": "tree", "height": "20"}, Point(RIM - 20, YTOP - 60), "node/1")
     k_ = prepare(grid, INNER, z, lidar, [tree], lu, reach=None)
     i = next(n for n, c in enumerate(k_.cand) if c[2] == "tree")
-    fall = fall_rules(ISA_DEFAULT, (15, 50))
-    assert np.isinf(takeoff(k_, fall)[i, 8]) and takeoff(k_, fall, bound=True)[i, 8] == 16  # direction 8 of 32: east
+    fall = fall_rules({**ISA_DEFAULT, "fail_m": 10}, (32.5, 32.5))
+    assert np.isinf(takeoff(k_, fall)[i, 8]) and takeoff(k_, fall, bound=True)[i, 8] == 15  # direction 8 of 32: east
 
 
 def test_flat_ground_has_no_anchors():
@@ -96,14 +101,15 @@ def test_tree_anchor_at_the_rim():
 
 
 def test_heat_shows_near_misses():
+    from backend.anchors import ISA_DEFAULT
     """The rim passes (heat 1); cells set back past the allowed take-off glow less
     (under twice it); the valley floor has no take-off. A need above the 30 m cliff
     (16 m leash: 32 m + sag) leaves no anchor and no heat."""
     grid, z, lidar, lu = _terrain()
-    tree = ({"tree"}, {"natural": "tree", "height": "20"}, Point(RIM - 12, YTOP - 60), "node/1")  # takes off at 12 m: 2 - 12 / 9.75
-    found, heat = _analyse(grid, INNER, z, lidar, [CLIFF, tree], lu)
+    tree = ({"tree"}, {"natural": "tree", "height": "20"}, Point(RIM - 12, YTOP - 60), "node/1")  # takes off at 15 m: 2 - 15 / 10
+    found, heat = _analyse(grid, INNER, z, lidar, [CLIFF, tree], lu, isa={**ISA_DEFAULT, "fail_m": 10}, lengths=(100, 300))
     assert found and heat.max() == 1
-    assert heat[60, int(RIM - 12 - X0)] == pytest.approx(2 - 12 / 9.75, abs=0.01)
+    assert heat[60, int(RIM - 12 - X0)] == pytest.approx(2 - 15 / 10, abs=0.01)
     assert heat[:, int(RIM - X0) + 5:].max() == 0
     found, heat = _analyse(grid, INNER, z, lidar, [CLIFF], lu, isa={"leash_m": 16, "sag_pct": 3})
     assert found == [] and heat.max() == 0
@@ -351,10 +357,10 @@ def test_edge_reads_the_ground_and_the_trees_still_block():
     assert not east(analyse(grid, INNER, z, lidar, [CLIFF], lu, S=canopy(35)))
 
 def test_dsm_own_crown_does_not_block_a_tree_anchor():
-    """A tree at the rim with its 20 m crown in S (radius 2.5 m) rigs at 1.5 m + a
-    quarter of its height (6.5 m, from the DSM) and still faces east. Its own crown counts out
+    """A tree at the rim with its 20 m crown in S (radius 2.5 m) rigs at a
+    a quarter of its height (5 m, from the DSM; at least 1.5 m) and still faces east. Its own crown counts out
     to max(3 m, 20 m / 4) = 5 m. A crown 5.5-8.5 m out, on a tree in the valley whose
-    top rises above the rig point (100 + 45 > 130 + 6.5), blocks it; one whose top
+    top rises above the rig point (100 + 45 > 130 + 5), blocks it; one whose top
     stays below (100 + 20) does not."""
     grid, z, lidar, lu = _terrain()
     tx, ty = RIM - 2, YTOP - 60
@@ -364,7 +370,7 @@ def test_dsm_own_crown_does_not_block_a_tree_anchor():
     S = np.where(own, z + 20, z).astype(np.float32)
     trees = lambda S: [a for a in analyse(grid, INNER, z, lidar, [tree], lu, S=S) if a["anchor_type"] == "tree"]
     east = lambda found: any(a["sector_width_deg"] >= 360 or a["sector_deg"][0] < 90 < a["sector_deg"][1] for a in found)
-    assert east(trees(S)) and trees(S)[0]["h_a"] == 6.5
+    assert east(trees(S)) and trees(S)[0]["h_a"] == 5.0
     other = np.hypot(xs - (tx + 7), ys - ty) <= 1.5
     S_low = np.where(own, z + 20, np.where(other, z + 20, z)).astype(np.float32)
     S_high = np.where(own, z + 20, np.where(other, z + 45, z)).astype(np.float32)
@@ -490,7 +496,7 @@ def test_view_returns_the_anchors_and_the_lines(monkeypatch):
     x0, y0 = 664_100.0, 5_103_100.0  # Trento, inside one 500 m tile
     a = lambda x, brg: {"x": x, "y": y0, "anchor_type": "cliff", "z": 100.0, "h_a": 0.0, "sector_deg": [brg - 45, brg + 45],
                         "sector_width_deg": 90.0, "max_drop_m": 100.0, "score": 0.8, "score_terms": {}, "warnings": [],
-                        "info": [], "dem_lowres": False, "osm_refs": [], "dot_only": False}
+                        "info": [], "dem_lowres": False, "osm_refs": []}
     found = [a(x0, 90.0), a(x0 + 30, 270.0)]
     monkeypatch.setattr(A, "tile", lambda tx, ty, *r: ((tx, ty), object()))
     monkeypatch.setattr(A, "tile_result", lambda key, k_, *r, **kw: (found if key == (1328, 10206) else [], None))
@@ -505,8 +511,8 @@ def test_view_returns_the_anchors_and_the_lines(monkeypatch):
 def test_cluster_lines_merge_clusters_when_any_two_anchors_are_close():
     from backend.anchors import cluster_lines
     a = lambda x, y=0.0, z=0.0: {"x": x, "y": y, "z": z, "h_a": 0.0}
-    # A: x = 0, 15, 30 (chained, 15 m apart, 30 m across); B: x = 100, 118 at y = 50; C: x = 100 but 12 m higher
-    found = [a(0), a(15), a(30), a(100, 50), a(118, 50), a(100, 50, 12), a(0, 0, 30), a(30, 0, 9)]
+    # A: x = 0, 15, 30 (chained, 15 m apart, 30 m across); B: x = 100, 115 at y = 50; C: x = 100 but 12 m higher
+    found = [a(0), a(15), a(30), a(100, 50), a(115, 50), a(100, 50, 12), a(0, 0, 30), a(30, 0, 9)]
     ln = lambda i, j, h=5.0: (i, j, 100.0, 0.0, 1.0, 1.0, 0.0, 0.0, h)
     keep, inner, lab, ckey = cluster_lines(found, [ln(0, 3), ln(1, 4, 9.0), ln(2, 3), ln(1, 5), ln(0, 6), ln(0, 2)])  # anchor 7 has no line; 0-2 is inside A
     assert lab[0] == lab[1] == lab[2] and lab[7] == -1 and lab[3] == lab[4] and len({lab[0], lab[3], lab[5], lab[6]}) == 4
@@ -557,7 +563,7 @@ def test_anchors_sit_on_the_highest_ground():
 
 
 def test_fall_zone_keeps_lines_off_a_ridge_beside_them():
-    """A 3 m wide ridge along the gorge floor (E-W, 125 m: 5 m below the lines). With
+    """A 3 m wide ridge along the gorge floor (E-W, 125 m: 5 m below the 1.5 m rig points). With
     a 10 m max drop the lines straight over it fail, and so do the lines that pass
     within ~7 m of it: the fall zone, a half-disc of 10 m below the line, hits it.
     Lines 10 m or more away stay."""
@@ -568,7 +574,7 @@ def test_fall_zone_keeps_lines_off_a_ridge_beside_them():
     xs, _ = grid.xy(np.zeros(N, int), np.arange(N))
     ridge = (np.abs(ys - y0) <= 1.5)[:, None] & ((xs > RIM + 3) & (xs < RIM + 22))[None, :]
     found, _ = _analyse(grid, INNER, z, lidar, cliffs, lu)
-    isa = {"leash_m": 1.5, "max_drop_m": 10.0}
+    isa = {"leash_m": 1.5, "max_drop_m": 10.0, "fail_m": 10}
     z2 = np.where(ridge, 125.0, z).astype(np.float32)
     pairs = find_pairs(grid, z2, found, (25, 60), isa=isa)
     def gap(p):  # the least distance from the ridge's axis over the inner part
@@ -626,32 +632,32 @@ def test_forest_from_the_dsm_canopy():
     assert forest([wood], np.full_like(S, np.nan)) and forest([wood], z.astype(np.float32)) == []  # no DSM: OSM; bare DSM: none
 
 
-def test_tree_rigs_at_1_5_m_plus_a_quarter_of_its_dsm_height():
-    """Flat ground, one 30 m tree in the DSM (no OSM): it rigs at 1.5 + 30 / 4 = 9 m,
-    so 9 m above the ground at 8 m out passes the 45 deg edge (8 m): an anchor for
+def test_tree_rigs_at_a_quarter_of_its_dsm_height_at_least_1_5_m():
+    """Flat ground, one 40 m tree in the DSM (no OSM): it rigs at max(1.5, 40 / 4) = 10 m,
+    so 10 m above the ground at 8 m out passes the 45 deg edge (8 m): an anchor for
     a line from tree to tree. The same tree from OSM with no DSM rigs at 1.5 m
     (RIG_BASE): no edge on flat ground."""
     grid, _, lidar, lu = _terrain()
     z = np.full((N, N), 100.0, np.float32)
     xs, ys = grid.xy(*np.indices(grid.shape))
     tx, ty = X0 + 60, YTOP - 60
-    S = np.where(np.hypot(xs - tx, ys - ty) <= 3, 130.0, z).astype(np.float32)
+    S = np.where(np.hypot(xs - tx, ys - ty) <= 3, 140.0, z).astype(np.float32)
     found = analyse(grid, INNER, z, lidar, [], lu, S=S)
-    assert found and all(a["h_a"] == 9.0 for a in found)
+    assert found and all(a["h_a"] == 10.0 for a in found)
     osm = ({"tree"}, {"natural": "tree", "height": "30"}, Point(tx, ty), "node/40")
     assert analyse(grid, INNER, z, lidar, [osm], lu) == []
 
 
 def test_own_crown_grows_with_the_tree():
-    """A 40 m tree in the DSM (rig at 1.5 + 10 = 11.5 m) with a 6 m wide crown: beyond 3 m but
-    within 40 / 4 = 10 m its own crown (140 m, above the 111.5 m rig point) does not
+    """A 40 m tree in the DSM (rig at 40 / 4 = 10 m) with a 6 m wide crown: beyond 3 m but
+    within 40 / 4 = 10 m its own crown (140 m, above the 110 m rig point) does not
     block; flat ground, so only its own crown could block any direction."""
     grid, _, lidar, lu = _terrain()
     z = np.full((N, N), 100.0, np.float32)
     xs, ys = grid.xy(*np.indices(grid.shape))
     tx, ty = X0 + 60, YTOP - 60
     S = np.where(np.hypot(xs - tx, ys - ty) <= 6, 140.0, z).astype(np.float32)
-    top = [a for a in analyse(grid, INNER, z, lidar, [], lu, S=S) if a["h_a"] == 11.5]
+    top = [a for a in analyse(grid, INNER, z, lidar, [], lu, S=S) if a["h_a"] == 10.0]
     # the canopy makes forest anchors all over the crown: the one at the trunk (one out at 5 m sees the far
     # side of the crown 11 m away, past its 10 m: blocked there, rightly)
     assert top and min(top, key=lambda a: math.hypot(a["x"] - tx, a["y"] - ty))["sector_width_deg"] >= 360
@@ -696,10 +702,22 @@ def test_cluster_line_is_the_highest_over_the_surface():
     assert len(keep) == 1 and keep[0][0][:2] == (0, 3)
 
 
-def test_mean_height_follows_the_gorge_floor():
+def test_line_height_follows_the_gorge_floor():
     deep, shallow = (dict(((p[0], p[1]), p[8]) for p in _pairs(z_floor=f)[1]) for f in (100.0, 110.0))
     both = deep.keys() & shallow.keys()
     assert both and all(deep[k] > shallow[k] > 0 for k in both)  # the same chord, the floor 10 m higher: lower
+
+
+def test_line_height_is_a_quantile_of_the_whole_line(monkeypatch):
+    """h_q (p[8]) lies between the line's least height (H_PCT 0: at the rims) and its greatest (H_PCT 1)."""
+    from backend import anchors
+    got = {}
+    for q in (0.0, anchors.H_PCT, 1.0):
+        monkeypatch.setattr(anchors, "H_PCT", q)
+        got[q] = {(p[0], p[1]): p[8] for p in _pairs()[1]}
+    lo, mid, hi = got.values()
+    assert mid and all(lo[k] < mid[k] <= hi[k] for k in mid)
+    assert all(lo[k] < 3 for k in lo)  # the least height: at an end, the rig point just over the rim
 
 
 def test_an_anchor_without_a_line_does_not_link_clusters():
@@ -735,11 +753,12 @@ def test_cluster_outline_is_smooth_and_keeps_every_anchor():
 
 def test_isa_sag_pct_is_the_sag_without_a_solve():
     """"Sag %" mode: the walker's mid-span sag is pct × L, whatever the rig; the ISA test follows it."""
-    from backend.anchors import find_pairs, isa_sag
+    from backend.anchors import fail_sag, find_pairs, isa_sag
     grid, z, lidar, lu, cliffs = _gorge()
     found, _ = _analyse(grid, INNER, z, lidar, cliffs, lu)
     isa = dict(pretension_n=3000, w_npm=1.4, ea_n=150_000, walker_n=80 * 9.81, leash_m=1.2)
-    assert isa_sag(np.array([40.0, 100.0]), np.array([0.0, 5.0]), {**isa, "sag_pct": 5}) == pytest.approx([2.0, 5.0])
+    assert isa_sag(np.array([40.0, 100.0]), np.array([0.0, 5.0]), {**isa, "sag_pct": 5}) == pytest.approx([2.0, 5.0])  # at mid-span
+    assert fail_sag(np.array([40.0, 100.0]), np.array([0.0, 5.0]), {**isa, "sag_pct": 5, "fail_m": 10}) == pytest.approx([2.0 * .75, 5.0 * .36])  # walker at fail_m (10 m): 4t(1-t)
     small = find_pairs(grid, z, found, (25, 60), isa={**isa, "sag_pct": 3})
     huge = find_pairs(grid, z, found, (25, 60), isa={**isa, "sag_pct": 30})  # 8-18 m sag: 2 (leash + sag) eats the room
     assert small and len(huge) < len(small)
@@ -751,7 +770,7 @@ def test_lines_report_the_isas_own_test():
     from backend.anchors import find_pairs
     grid, z, lidar, lu, cliffs = _gorge()
     found, _ = _analyse(grid, INNER, z, lidar, cliffs, lu)
-    isa = dict(ea_n=150_000, w_npm=1.4, walker_n=80 * 9.81, leash_m=1.2)
+    isa = dict(ea_n=150_000, w_npm=1.4, walker_n=80 * 9.81, leash_m=1.2, fail_m=20)
     pairs = find_pairs(grid, z, found, (25, 60), isa={**isa, "sag_pct": 50})
     ok = [p[9] for p in pairs]
     assert pairs and True in ok and False in ok
@@ -786,10 +805,10 @@ def test_isa_verdict_reports_a_line_whatever_it_says(monkeypatch):
     monkeypatch.setattr(main.anchors, "dsm_along", lambda la, lo: np.full(len(la), np.nan))
     e = EndsParams(lat_a=46.0, lon_a=11.0, lat_b=46.0, lon_b=11.0 + 100 / (111_320 * math.cos(math.radians(46))))
     line = LineParams(sag_pct=3)
-    v = _isa_verdict(line, e, 1.5, None)
+    v = _isa_verdict(line, e, 1.5, None, fail_m=10)
     assert v["isa_ok"] and v["isa_free_m"] > 25
-    assert v["isa_need_m"] == pytest.approx(2 * 1.5 + 3, abs=0.1)  # 2 leash + sag at mid-span
-    assert v["isa_std_ok"] and v["isa_std_need_m"] == pytest.approx(2 * (1.5 + 3), abs=0.1)  # the ISA's 2 (1.5 m + sag)
+    assert v["isa_need_m"] == pytest.approx(2 * 1.5 + 1.2 * 3 * 0.36, abs=0.1)  # 2 leash + 1.2 x the sag with the walker at fail_m (10 m of 100: 4 x .1 x .9)
+    assert v["isa_std_ok"] and v["isa_std_need_m"] == pytest.approx(2 * (1.5 + 3 * 0.36), abs=0.1)  # the ISA's 2 (1.5 m + sag)
     assert not _isa_verdict(line, e, 1.5, 60)["isa_ok"]  # a 60 m max drop does not fit 30 m
 
 
@@ -800,15 +819,15 @@ def test_isa_verdict_sees_the_tree_tops(monkeypatch):
     monkeypatch.setattr(main, "profile", lambda *a, **k: [0.0] * 201)  # a flat 100 m line
     e = EndsParams(lat_a=46.0, lon_a=11.0, lat_b=46.0, lon_b=11.0 + 100 / (111_320 * math.cos(math.radians(46))))
     line = LineParams(sag_pct=3)  # line 12 m up, sag 3 m: needs 2 × 1.5 + 3 = 6 m free
-    isa = lambda *a, **k: _isa_verdict(line, e, 1.5, None, *a, **{"top_a": 12.0, "top_b": 12.0, **k})
+    isa = lambda *a, **k: _isa_verdict(line, e, 1.5, None, *a, **{"top_a": 12.0, "top_b": 12.0, "fail_m": 10, **k})
     monkeypatch.setattr(main.anchors, "dsm_along", lambda la, lo: np.full(len(la), np.nan))
     v = isa()
     assert v["isa_ok"] and v["isa_surface"] == "ground"
     assert _isa_verdict(line, e, 1.5, None)["isa_free_m"] == 1.5  # a hand line, no DSM: each end 1.5 m up
     ends = np.zeros(201)
-    ends[[0, -1]] = 20  # 20 m trees at both ends: 1.5 + 20 / 4 = 6.5 m up
+    ends[[0, -1]] = 20  # 20 m trees at both ends: 20 / 4 = 5 m up
     monkeypatch.setattr(main.anchors, "dsm_along", lambda la, lo: ends[[0, -1]] if len(la) == 2 else ends)
-    assert _isa_verdict(line, e, 1.5, None)["isa_free_m"] == 6.5
+    assert _isa_verdict(line, e, 1.5, None)["isa_free_m"] == 5.0
     canopy = np.zeros(201)
     canopy[80:120] = 10  # 10 m trees mid-span: 2 m free under the chord
     monkeypatch.setattr(main.anchors, "dsm_along", lambda la, lo: canopy)
@@ -822,36 +841,50 @@ def test_isa_verdict_sees_the_tree_tops(monkeypatch):
     near[:25] = 13  # out to 12 m: the line touches them past its own crown
     assert not isa()["isa_ok"]
     low = np.zeros(201)
-    low[20:36] = 10  # 2 m free at 10-18 m: under the 6 m needed, but a fail zone at the end within FAIL_FRAC (20 m)
+    low[20:36] = 10  # 2 m free at 10-18 m: under the 6 m needed, but a fail zone at the end within 20 m
     monkeypatch.setattr(main.anchors, "dsm_along", lambda la, lo: low)
-    v = isa()
+    v = isa(fail_m=20)
     assert v["isa_ok"] and 17 < v["isa_fail_m"][0] < 20 and v["isa_fail_m"][1] == 0
-    assert not isa(fail_frac=0.05)["isa_ok"]  # 5 m allowed: too short
+    assert not isa()["isa_ok"]  # 10 m allowed (the default): too short
     monkeypatch.setattr(main.anchors, "dsm_along", lambda la, lo: canopy)
     v = isa(top_a=40.0, top_b=40.0)  # anchors up in the trees: 30 m free
     assert v["isa_ok"] and v["isa_free_m"] > 25
 
 
-def test_view_bands_show_a_steep_side_but_lines_keep_one_end_per_block():
-    from backend.anchors import best_per_block
-    # One 5 m block on a steep side: ground at 100, 101 (top band) and 108, 112 (the next two bands).
-    ids, xs, ys, zs = [0, 1, 2, 3], [1, 2, 3, 4], [1, 1, 1, 1], [100.0, 101.0, 108.0, 112.0]
-    rig = {i: z + 1.5 for i, z in zip(ids, zs)}
-    score = {0: 0.5, 1: 0.5, 2: 0.4, 3: 0.4}
-    assert best_per_block(ids, xs, ys, rig, score, 5.0) == ([3], [])  # the plan: the top wins the block
-    picks, extra = best_per_block(ids, xs, ys, rig, score, 5.0, zs)
-    assert picks == [3] and sorted(extra) == [1, 2]  # + the best of each other 5 m band; none from the pick's band
+def test_view_thins_to_non_overlapping_ellipsoids():
+    from backend.anchors import THIN_H, THIN_V, best_per_block, thin_ellipsoid
+    # A steep face: one column of rig points every 1 m of height, + one flat neighbour 4 m away at the top.
+    ids = list(range(12))
+    xs, ys = [0.0] * 11 + [4.0], [0.0] * 12
+    rig = {i: 100.0 + i for i in range(11)} | {11: 110.0}
+    score = {i: 0.5 for i in ids} | {10: 0.6}  # the top of the face beats its flat neighbour
+    assert best_per_block(ids, xs, ys, rig, score, 5.0) == [10]  # the plan blocks: the top wins, one per block
+    keep = thin_ellipsoid(ids, xs, ys, rig, score)
+    assert 10 in keep and 11 not in keep  # 4 m beside the top, same height: inside its 6 m ellipsoid
+    z = sorted(rig[i] for i in keep)
+    assert len(keep) >= 3 and all(b - a >= THIN_V for a, b in zip(z, z[1:]))  # one every THIN_V m down the face
+    P = np.array([(xs[i], ys[i], rig[i]) for i in keep])
+    d = (np.hypot(*(P[:, None, :2] - P[None, :, :2]).transpose(2, 0, 1)) / THIN_H) ** 2 + ((P[:, None, 2] - P[None, :, 2]) / THIN_V) ** 2
+    assert (d[~np.eye(len(keep), dtype=bool)] >= 1 - 1e-9).all()  # no two kept centres inside one ellipsoid
 
 
 def test_landuse_behind_the_anchor_does_not_block():
-    """Urban land on the plateau, ending 0.5 m behind a plateau anchor (x = 54.5 m,
-    corridor 2 m: its band reaches past the anchor): the anchor still faces east."""
+    """Urban land on the plateau, ending 0.5 m behind the rim anchor (x = 59.5 m, the cliff point:
+    rock rigs at the DSM, so only the rim faces east; corridor 2 m: its band reaches past the anchor):
+    the anchor still faces east."""
     from backend.landuse import _LABELS
     grid, z, lidar, lu = _terrain()
-    lu[:, :54] = _LABELS.index("urban")
+    lu[:, :59] = _LABELS.index("urban")
     east = [a for a in analyse(grid, INNER, z, lidar, [CLIFF], lu, legacy=[], clearance=2.0)
             if a["sector_deg"][0] < 90 < a["sector_deg"][1]]
-    assert any(a["x"] - X0 == 54.5 for a in east)
+    assert any(a["x"] - X0 == 59.5 for a in east)
+
+
+def test_rock_rigs_1_5_m_over_the_dsm():
+    """Rock types rig 1.5 m over the DSM (no DSM here: 1.5 m over the ground), not 1/4 CHM."""
+    grid, z, lidar, lu = _terrain()
+    rock = [a for a in analyse(grid, INNER, z, lidar, [CLIFF], lu, legacy=[]) if a["anchor_type"] in ("cliff", "rock_surface", "rock_wall")]
+    assert rock and all(a["h_a"] == 1.5 for a in rock)
 
 
 def test_block_top_only_off_blocking_landuse():
@@ -864,3 +897,64 @@ def test_block_top_only_off_blocking_landuse():
     lu[:, 56] = _LABELS.index("urban")
     found = analyse(grid, INNER, z, lidar, [CLIFF], lu, legacy=[])
     assert any(int(a["x"] - X0) == 57 and a["anchor_type"] == "rock_surface" for a in found)
+
+
+def test_backup_sag_counts_only_between_the_fail_zones(monkeypatch):
+    """The anchor test always uses the main's sag; a line's fall test uses the backup's only between its two
+    fail zones (the ends: the main's)."""
+    from backend import main
+    from backend.anchors import fall_rules
+    from backend.main import EndsParams, LineParams, _isa_verdict
+    isa = dict(ea_n=150_000, w_npm=1.0, walker_n=70 * 9.81, sag_pct=4, leash_m=1.5, fail_m=10)
+    assert fall_rules({**isa, "backup": True}, (100, 400)) == fall_rules(isa, (100, 400))
+    monkeypatch.setattr(main, "profile", lambda *a, **k: [0.0] * 201)  # a flat 100 m line
+    monkeypatch.setattr(main.anchors, "dsm_along", lambda la, lo: np.full(len(la), np.nan))
+    e = EndsParams(lat_a=46.0, lon_a=11.0, lat_b=46.0, lon_b=11.0 + 100 / (111_320 * math.cos(math.radians(46))))
+    line = LineParams(sag_pct=4, backup=True, dyn_factor=2.0, w_npm=1.0, walker_n=70 * 9.81)
+    v = _isa_verdict(line, e, 1.5, None, fail_m=10)
+    main_need = 2 * 1.5 + 1.2 * 0.04 * 100 * 4 * 0.1 * 0.9  # the main's sag, the walker at 10 m of 100
+    assert v["isa_need_m"] > main_need + 0.1  # the centre's need is the backup's, larger
+
+
+def test_the_anchor_line_may_rise_by_the_tilt_maximum():
+    """The anchor's line rises with the Line tilt maximum (best case: the pair step checks the real chord): a tree
+    12 m back from the rim (rig 1.5 m) takes off eastward at 15 m level, at 10 m with a 20° rise, at 5 m with 45°."""
+    from backend.anchors import ISA_DEFAULT, fall_rules, prepare, takeoff
+    grid, z, lidar, lu = _terrain()
+    tree = ({"tree"}, {"natural": "tree", "height": "20"}, Point(RIM - 12, YTOP - 60), "node/1")
+    k_ = prepare(grid, INNER, z, lidar, [tree], lu, reach=None)
+    i = next(n for n, c in enumerate(k_.cand) if c[2] == "tree")
+    east = lambda slope: takeoff(k_, fall_rules({**ISA_DEFAULT, "fail_m": 10, "max_slope": slope}, (100, 400)))[i, 8]  # direction 8 of 32: east
+    assert (east(0), east(20), east(45)) == (15, 10, 5)
+
+
+def test_unwalkable_ends_are_shared_by_the_two_ends(monkeypatch):
+    """Unwalkable ends (Unwalkable ends): the two fail zones of a line together may not pass it. A 100 m line 12 m up with
+    10 m trees over its first and last ~7 m: 14 m in all, out with 10 m, in with 20 m."""
+    from backend import main
+    from backend.main import EndsParams, LineParams, _isa_verdict
+    monkeypatch.setattr(main, "profile", lambda *a, **k: [0.0] * 201)
+    surf = np.zeros(201)
+    surf[:14] = 10
+    surf[-14:] = 10
+    monkeypatch.setattr(main.anchors, "dsm_along", lambda la, lo: surf)
+    e = EndsParams(lat_a=46.0, lon_a=11.0, lat_b=46.0, lon_b=11.0 + 100 / (111_320 * math.cos(math.radians(46))))
+    isa = lambda fail_m: _isa_verdict(LineParams(sag_pct=3), e, 1.5, None, top_a=12.0, top_b=12.0, fail_m=fail_m)
+    v = isa(20)
+    assert v["isa_ok"] and all(5 < z < 9 for z in v["isa_fail_m"])
+    assert not isa(10)["isa_ok"]
+
+
+def test_pair_takes_the_rig_combo_inside_the_angle_range():
+    """Two trees (rig 5 m, low 1.5 m), B 10 m higher, 40 m apart: top/top rises 14°. With the tilt capped at 10° only
+    A top / B low (9.2°) fits; with no cap the tops win."""
+    from backend.anchors import find_pairs
+    grid = Grid(X0, YTOP, N, N)
+    xs = np.arange(N) + 0.5
+    z = np.tile(100.0 + np.clip((xs - 20) / 4, 0, 10), (N, 1)).astype(np.float32)  # 100 m at x = 20, 110 m at x = 60
+    tree = lambda x, zz: {"x": X0 + x, "y": YTOP - 50, "z": zz, "h_a": 5.0, "h_lo": 1.5, "anchor_type": "tree"}
+    found = [tree(20, 100.0), tree(60, 110.0)]
+    ((_, _, _, _, _, _, _, _, _, _, ha, hb),) = find_pairs(grid, z, found, (25, 60), (0, 10))
+    assert (ha, hb) == (5.0, 1.5)
+    ((*_, ha, hb),) = find_pairs(grid, z, found, (25, 60))
+    assert (ha, hb) == (5.0, 5.0)

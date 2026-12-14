@@ -1,7 +1,8 @@
-import { searchState, drawLineState } from './state.js';
+import { searchState, drawLineState, selectionState } from './state.js';
 import { map, setData, ringPolygon, updateBlank, haversine } from './map.js';
 import { setStatus } from './status.js';
 import { _cancelDrawLine, toggleDrawLine } from './draw-line.js';
+import { backFromLine } from './detail.js';
 
 // ── The search area: the map toolbar's shapes (index.html #mapTools) ────────────
 // View: the map view, at once. Box: press, drag, release. Pin: press at the centre,
@@ -208,7 +209,8 @@ function cancelTool() {
 }
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-        cancelTool();
+        // A tool first; else the open line closes, as Back (not from a field: Esc there is the field's)
+        if (!cancelTool() && selectionState.selectedRef != null && !e.target.closest?.('input, select, textarea, [contenteditable]')) backFromLine();
         return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest?.('input, select, textarea, [contenteditable]')) return;

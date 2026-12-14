@@ -22,7 +22,6 @@ SHEET_MB = 8          # one PAT sheet download (ASCII grid); ~1 MB on disk after
 SHEETS_PER_MIN = 4    # measured 1-5 min per sheet on the PAT server, 8 connections at a time
 TILE_S = 1.4          # s per prepared tile with the process pool (take-off march, 6 processes: 16 tiles in 22 s, 2026-12-01)
 REGION_MIN = 3        # min to download and filter one OSM region (~600 MB)
-SHEETS = {"dtm": (dem.PAT05_URL, "pat05"), "dsm": (dem.PAT05_DSM_URL, "pat05_dsm")}
 MAX_KM2 = 100         # largest area of one job (~400 tiles, ~800 sheets with the DSM)
 
 
@@ -47,13 +46,11 @@ def _cells(g):
     return [k for k, hit in zip(keys, shapely.intersects(boxes, g)) if hit]
 
 
-def _missing_sheets(g, subdir):
+def _missing_sheets(g, surface):
     """(missing keys, total) of the PAT sheets under g (only those in the PAT extent)."""
     x0, y0, x1, y1 = dem.PAT_EXTENT
     keys = [k for k in _cells(g) if k[0] * 500 < x1 and (k[0] + 1) * 500 > x0 and k[1] * 500 < y1 and (k[1] + 1) * 500 > y0]
-    d = dem.CACHE_DIR / subdir
-    return [k for k in keys if not (d / f"{k[0]}_{k[1]}.tif").exists()
-            and not (d / f"{k[0]}_{k[1]}.missing").exists()], len(keys)
+    return [k for k in keys if dem.sheet_state(k, surface) is None], len(keys)
 
 
 def _missing_tiles(g, clearance, surface, reach):
@@ -73,8 +70,8 @@ def status(ring, clearance, surface, reach=anchors.REACH_DEFAULT):
     sheet_area = g.buffer(anchors.MARCH_PAD)  # a tile reads MARCH_PAD around itself
     regions = _regions(ring)
     osm_missing = [r for r in regions if osm.region_path(r, download_missing=False) is None]
-    dtm, dtm_n = _missing_sheets(sheet_area, "pat05")
-    dsm, dsm_n = _missing_sheets(sheet_area, "pat05_dsm") if surface == "dsm" else ([], 0)
+    dtm, dtm_n = _missing_sheets(sheet_area, "dtm")
+    dsm, dsm_n = _missing_sheets(sheet_area, "dsm") if surface == "dsm" else ([], 0)
     tiles, tiles_n = _missing_tiles(g, clearance, surface, reach)
     sheets = len(dtm) + len(dsm)
     return {
@@ -135,16 +132,16 @@ def _run(job_, ring, g, clearance, surface, get_osm, tiles, reach):
             regions = [r for r in _regions(ring) if osm.region_path(r, download_missing=False) is None]
             _stage(job_, "OSM region extract", regions, osm_local.setup, 1)
         pad = anchors.MARCH_PAD  # a tile reads MARCH_PAD around itself
-        subdirs = [SHEETS[s] for s in (("dtm", "dsm") if surface == "dsm" else ("dtm",))]
+        surfaces = ("dtm", "dsm") if surface == "dsm" else ("dtm",)
         cx, cy = g.centroid.x, g.centroid.y
         m = anchors.TILE_M
         keys = sorted(_cells(g), key=lambda k: math.hypot((k[0] + 0.5) * m - cx, (k[1] + 0.5) * m - cy))
 
         def one(t):  # its sheets (shared ones are downloaded once: dem locks them), then the tile
             box = shapely.box(t[0] * m, t[1] * m, (t[0] + 1) * m, (t[1] + 1) * m).buffer(pad)
-            for url, subdir in subdirs:
-                for k in _missing_sheets(box, subdir)[0]:
-                    dem.pat05_sheet(k, True, url, subdir)
+            for s in surfaces:
+                for k in _missing_sheets(box, s)[0]:
+                    dem.pat05_sheet(k, True, s)
             if tiles:
                 anchors.get_tile(*t, clearance, surface=surface, reach=reach)
         _stage(job_, "tiles", keys, one, 8)  # 8 sheet downloads at a time, as the PAT server allows
@@ -170,13 +167,10 @@ def cell_state(tx, ty, clearance, surface, reach=anchors.REACH_DEFAULT):
     m = anchors.TILE_M
     if not (tx * m < x1 and (tx + 1) * m > x0 and ty * m < y1 and (ty + 1) * m > y0):
         return "coarse"
-    dtm = dem.CACHE_DIR / "pat05" / f"{tx}_{ty}"
-    if dtm.with_suffix(".missing").exists():
+    dtm = dem.sheet_state((tx, ty))
+    if dtm == "missing":
         return "coarse"
-    if not dtm.with_suffix(".tif").exists():
-        return "fetch"
-    dsm = dem.CACHE_DIR / "pat05_dsm" / f"{tx}_{ty}"
-    if surface == "dsm" and not dsm.with_suffix(".tif").exists() and not dsm.with_suffix(".missing").exists():
+    if dtm is None or surface == "dsm" and dem.sheet_state((tx, ty), "dsm") is None:
         return "fetch"
     return "data"
 

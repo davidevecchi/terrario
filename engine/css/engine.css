@@ -30,7 +30,7 @@
    slightly via grade rather than via weight, since grade barely affects
    the glyph's advance width). opsz is the one axis that legitimately
    varies per icon: each usage site sets its own --msym-opsz next to its
-   font-size (see e.g. .trip-marker-poi-badge .msym in map-markers.css), tracking the
+   font-size, tracking the
    font's real hinted checkpoints (20/24/40/48). */
 .msym {
   font-family: "Material Symbols Outlined";
@@ -336,14 +336,19 @@
   position: relative;
 }
 .layer-switcher-btn {
-  width: 52px;
-  height: 52px;
+  --ls-h: 64px; /* same height as every .ls-legend */
+  position: relative;
+  overflow: hidden;
+  background-size: cover;
+  background-position: center;
+  width: var(--ls-h);
+  height: var(--ls-h);
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--bg-panel);
   border: 1px solid var(--border-strong);
-  border-radius: 14px;
+  border-radius: 12px;
   color: var(--text);
   padding: 0;
   cursor: pointer;
@@ -379,7 +384,8 @@
   left: 0;
   margin-bottom: 8px;
   min-width: 220px;
-  max-height: min(70vh, 480px);
+  box-sizing: border-box;
+  max-height: calc(100dvh - 100px);  /* window minus button, gaps and the switcher's bottom offset */
   overflow-y: auto;
   padding: 8px 10px;
   background: var(--bg-panel);
@@ -402,9 +408,6 @@
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 8px;
-  margin-bottom: 8px;
-  border-bottom: 1px solid var(--border);
 }
 .ls-categories::-webkit-scrollbar { display: none; }
 .ls-cat-btn {
@@ -537,10 +540,14 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
-  margin-bottom: 6px;
-  padding-bottom: 4px;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
 }
+/* One rhythm: 18px between sections, 10px from a heading to its content. */
+.ls-panel > .layer-switcher-title, .ls-panel > .ls-settings { margin-top: 18px; }
+.ls-panel > :first-child { margin-top: 0; }
+.ls-settings:not([open]) > summary { margin-bottom: 0; }
 .layer-switcher-row {
   display: flex;
   align-items: center;
@@ -677,6 +684,16 @@ select.ls-settings-input { flex: 0 0 auto; }
 .ls-dem-swatch { flex: 0 0 10px; height: 10px; border-radius: 2px; border: 1px solid var(--border); }
 .ls-dem-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ls-dem-res { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+.ls-cache-total { font-weight: 600; border-top: 1px solid var(--border); }
+.ls-cache-total .ls-dem-res { color: var(--text); }
+/* The cache bar: one segment per kind of data, 2px panel gaps, the rest of the budget recessive. */
+.ls-cache-bar { display: flex; gap: 2px; height: 10px; margin: 4px 0 8px; border-radius: 4px; overflow: hidden; }
+.ls-cache-bar > span { flex: none; min-width: 3px; }
+.ls-cache-bar > .ls-cache-free { flex: 1; min-width: 0; background: var(--bg-alt); }
+.ls-cache-downloads:not(:empty) { margin-bottom: 8px; }
+.ls-cache-group { font-weight: 600; }
+.ls-cache-kind { padding-left: 16px; min-height: 20px; }  /* under its type's swatch */
+.ls-cache-downloads progress { flex: 0 0 70px; height: 6px; }
 .layer-switcher-row:hover {
   background: var(--bg-alt);
 }
@@ -731,15 +748,40 @@ select.ls-settings-input { flex: 0 0 auto; }
 .ls-overlay-grid .layer-switcher-row.error { border-color: var(--sign-red); }
 
 /* Colour keys of the active overlays (js/map.js renderLegends), right of the switcher button */
-.ls-legends { position: absolute; left: 68px; bottom: 16px; z-index: 400; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; pointer-events: none; }
-.ls-legend { display: grid; gap: 3px; min-width: 120px; padding: 6px 9px; font-size: 11px; color: var(--text-muted); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 10px; }
-.ls-legend b { color: var(--text); font-size: 11px; }
-.ls-legend span { display: flex; align-items: center; gap: 6px; }
-.ls-legend i { width: 12px; height: 12px; border-radius: 3px; }
-.ls-legend input, .ls-legend button { pointer-events: auto; font: inherit; color: var(--text); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 6px; padding: 2px 6px; }
+.ls-legends { position: absolute; left: 88px; bottom: 16px; z-index: 400; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; pointer-events: none; }
+.ls-legend { box-sizing: border-box; height: 64px; align-content: start; display: grid; gap: 4px; min-width: 160px; padding: 8px 12px; font-size: 12px; color: var(--text-muted); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 2px 2px 0 var(--shadow-color); }
+.ls-legend b { color: var(--text); font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+.ls-legend span { display: flex; align-items: center; gap: 8px; }
+.ls-legend i { width: 14px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.ls-legend input, .ls-legend button { pointer-events: auto; font: inherit; color: var(--text); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 8px; padding: 3px 8px; }
 .ls-legend button { margin-left: 4px; cursor: pointer; }
-.ls-legend-bar { height: 8px; border-radius: 3px; }
-.ls-legend-labels { display: flex; justify-content: space-between; }
+.ls-legend button:hover { color: var(--accent); border-color: var(--accent); }
+.ls-legend-bar { height: 10px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.ls-legend-labels { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.ls-legend-labels span { white-space: nowrap; }
 
 /* Info button (attribution) left of the scale, on one row */
 .maplibregl-ctrl-bottom-right { display: flex; flex-direction: row; align-items: flex-end; }
+
+.ls-legend-classes { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+/* Active overlays' icons, over the basemap snapshot on the layers button */
+/* Up to 4 chips, 2 per row, centred on the button with equal gaps */
+.ls-btn-ov { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 6px; padding: 0 calc((100% - 2 * 22px - 6px) / 2); }
+.ls-btn-ico { position: relative; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--text); background: color-mix(in srgb, var(--bg-panel) 80%, transparent); box-shadow: 0 1px 2px var(--shadow-color); }
+.ls-btn-ico .msym { font-size: 16px; }
+.ls-btn-ico.more { font-size: 10px; font-weight: 700; }
+.ls-btn-ico sup { position: absolute; top: -4px; right: -4px; min-width: 12px; height: 12px; box-sizing: border-box; padding: 0 3px; border-radius: 6px; font-size: 9px; font-weight: 700; line-height: 12px; text-align: center; color: var(--accent-ink, #fff); background: var(--accent); }
+.ls-legend.ls-draggable { pointer-events: auto; cursor: ew-resize; touch-action: none; user-select: none; }
+.ls-legend.ls-draggable button { cursor: pointer; }
+.ls-overlay-grid .layer-switcher-row[draggable="true"] { cursor: grab; transition: opacity .15s; }
+.ls-overlay-grid .layer-switcher-row.dragging { opacity: .4; }
+.ls-overlay-sep { flex: 0 0 100%; height: 1px; margin: 4px 0; background: repeating-linear-gradient(90deg, var(--border) 0 6px, transparent 6px 10px); }
+.ls-overlay-grid { position: relative; } /* offsetParent of the chips, for the drag hit test */
+.ls-overlay-grid:not(.sorting) > .ls-overlay-sep:is(:first-child, :last-child) { display: none; }
+.ls-overlay-grid.sorting > .ls-overlay-sep:first-child { margin-top: 24px; }
+.ls-overlay-grid.sorting > .ls-overlay-sep:last-child { margin-bottom: 24px; }
+/* Small text button at the right end of a panel heading (Overlays: Clear) */
+.layer-switcher-title:has(.ls-title-btn) { display: flex; align-items: baseline; justify-content: space-between; }
+.ls-title-btn { padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--text-muted); cursor: pointer; }
+.ls-title-btn:hover { color: var(--accent); }
+.ls-title-btn[hidden] { display: none; }

@@ -96,7 +96,7 @@ export function elevProfileSvgCompact(elevs, elevA, elevB) {
     ${slackLine}</svg>`;
 }
 
-export function elevSvg(terrain, elevA, elevB, corridorFeatures, distance_m, W, H) {
+export function elevSvg(terrain, elevA, elevB, corridorFeatures, distance_m, W, H, safe) {
     if (!terrain) return '';
     const base = _buildElevBase(terrain, elevA, elevB);
     if (!base) return '';
@@ -166,6 +166,22 @@ export function elevSvg(terrain, elevA, elevB, corridorFeatures, distance_m, W, 
             `<text x="${(W - PR - 7).toFixed(1)}" y="${(parseFloat(yB) - 7).toFixed(1)}" font-size="9.5" fill="#c65f8d" text-anchor="end" font-weight="700">${Math.round(elevB)}m</text>`;
     }
 
+    // The room the fall test asks under the line at each x: walkable (the middle, green), where it may fail (the
+    // `allow` m at each end, amber). safe: {mid, end, allow} in m.
+    let safeBands = '';
+    if (safe && elevA != null && elevB != null && distance_m > 0) {
+        const al = Math.min(safe.allow, distance_m / 2), pm = iH / rng;
+        const yAt = f => py(elevA + (elevB - elevA) * f);
+        const band = (t0, t1, need, col, tip) => {
+            const [f0, f1] = [t0 / distance_m, t1 / distance_m], [x0, x1] = [px(f0 * (n - 1)), px(f1 * (n - 1))];
+            const pts = [[x0, yAt(f0)], [x1, yAt(f1)], [x1, Math.min(yAt(f1) + need * pm, xAxisY)], [x0, Math.min(yAt(f0) + need * pm, xAxisY)]];
+            return `<polygon points="${pts.map(q => q.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="${col}"><title>${tip}</title></polygon>`;
+        };
+        safeBands = band(0, al, safe.end, 'rgba(234,170,40,0.3)', `may fail: ${safe.end} m free asked`)
+            + band(al, distance_m - al, safe.mid, 'rgba(13,148,136,0.28)', `walkable: ${safe.mid} m free asked`)
+            + band(distance_m - al, distance_m, safe.end, 'rgba(234,170,40,0.3)', `may fail: ${safe.end} m free asked`);
+    }
+
     // Interactive cursor group (hidden until hover)
     const cursor = `<g class="elev-cursor" display="none">
     <line class="elev-cursor-line" x1="${PL}" y1="${PT}" x2="${PL}" y2="${xAxisY}" stroke="rgba(190, 182, 130,0.5)" stroke-width="1" stroke-dasharray="3 2"/>
@@ -190,6 +206,7 @@ export function elevSvg(terrain, elevA, elevB, corridorFeatures, distance_m, W, 
     ${strips}${grid}
     <path d="${fp}" fill="rgba(13,148,136,0.07)"/>
     <path d="${sp}" fill="none" stroke="#887d5c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    ${safeBands}
     ${slackLine}
     ${catOverlay}
     <line x1="${PL}" y1="${xAxisY}" x2="${W - PR}" y2="${xAxisY}" stroke="rgba(58, 50, 41,0.4)" stroke-width="1"/>

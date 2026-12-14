@@ -77,10 +77,10 @@ Do these steps in `apps/spotlines`.
 ## Run
 
 ```bash
-uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn backend.main:app --reload --host 0.0.0.0 --port 8081
 ```
 
-Open <http://localhost:8000>. There is no build step: after a frontend change,
+Open <http://localhost:8081>. There is no build step: after a frontend change,
 reload the page.
 
 - **Park lines:** pan to an area (at most 0.1° per side), set the filters, then
@@ -120,7 +120,6 @@ LiDAR sheets (about 1 minute per 8 MB sheet).
 | `POST`/`GET`/`DELETE /anchors/prefetch` | Starts, reads or stops an area download |
 | `GET /infra` | Aerial hazards (wires, lifts, tall structures) as GeoJSON |
 | `GET /climbing` | Climbing sites, cliffs and bare rock as GeoJSON |
-| `GET /dem/{z}/{x}/{y}.webp` | Terrain-RGB tiles from the PAT LiDAR (z ≥ 14; `?surface=dsm` for the DSM) |
 
 Main query parameters of `/spots`:
 
@@ -141,9 +140,9 @@ Main query parameters of `/anchors/*`:
 | `reach_m`, `reach_dz` | 500, 50 | Maximum distance and height difference to the nearest path (m). A change prepares the tiles again |
 | `area` | — | The searched area: a box `west,south,east,north` or a ring `lon,lat;lon,lat;...` |
 | `min_m`, `max_m` | 15, 50 | Length range of a line (m). The anchors use its mean |
-| `leash_m` | 2 | Leash length: the fall test needs 2 × leash + sag free under the line (m) |
-| `max_drop_m` | — | A fixed free height under the line in place of 2 × leash + sag (m) |
-| `fail_pct` | 30 | Share of a line, at its ends only (both ends together), where the fall test can fail (%, 0–45) |
+| `leash_m` | 2 | Leash length: the fall test needs 2 × leash + 1.2 × sag free under the line (m) |
+| `max_drop_m` | — | A fixed free height under the line in place of 2 × leash + 1.2 × sag (m) |
+| `fail_m` | 30 | Length of a line, at its ends only (both ends together), where the fall test can fail (m; at most 50 % of the line) |
 | `min_slope`, `max_slope` | 0, 90 | Angle range of a line (°, `/anchors/view` only) |
 
 The surface is always the DSM (tree tops, roofs). `/anchors/heat` and

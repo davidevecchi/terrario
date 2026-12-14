@@ -111,7 +111,7 @@ export function cssToRgb(css) {
 //     a band of halfWidth px facing the screen. `wall: [m, px]` (with `flat`): the ribbon's two side
 //     walls instead of its top, each from a long edge straight down on screen, m metres at the ribbon's
 //     scale, at least px. `drop: [m, px]` (with `flat`): the ribbon moved that far straight down on screen
-//     (its underside, under the walls). Both in absolute units, so ribbons of any width get the same. `bias`: its depth moved this fraction of its distance toward the
+//     (its underside, under the walls); with `wall` too, the walls start that far down (a band under a band). Both in absolute units, so ribbons of any width get the same. `bias`: its depth moved this fraction of its distance toward the
 //     camera (0.001 for a colour over its white edge when depthWrite is on: they are in one plane).
 //   project([lon, lat, m]) -> [x, y] in CSS px as last drawn, or null (not drawn
 //     yet, behind the camera, or mid globe transition) -- for hit testing.
@@ -229,10 +229,11 @@ export function addLines3dLayer(map, {id, beforeId, visible = () => true, depthF
             if (A[0] === B[0] && A[1] === B[1] && A[2] === B[2]) continue;
             // The far end sees the segment reversed, so its side sign flips too.
             const px = (t) => t && flat > 0 ? [t[0], t[1] * scale] : [0, 0];
-            const down = px(drop), up = [0, 0];
+            const down = px(drop);
             const v = (from, to, side, d = down) => out.push(from[0], from[1], to[0], to[1], from[2], to[2], side, ...rgba, hw, flat, bias, ...d);
             if (wall && flat > 0) {
-                const dw = px(wall);
+                // from the dropped edge (none: the top) down `wall` more
+                const up = down, dw = px(wall).map((x, k) => x + down[k]);
                 for (const s of [1, -1]) {  // edge s at A is edge -s at B
                     v(A, B, s, up); v(A, B, s, dw); v(B, A, -s, up);
                     v(A, B, s, dw); v(B, A, -s, dw); v(B, A, -s, up);

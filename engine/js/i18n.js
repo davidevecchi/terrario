@@ -49,8 +49,27 @@ const STRINGS = {
     loadFailed: {it: "Caricamento non riuscito", en: "Loading failed"},
     needHttpUrl: {it: "Serve un URL http(s)", en: "An http(s) URL is required"},
     now: {it: "Adesso", en: "Now"},
+    clear: {it: "Azzera", en: "Clear"},
+    clearOverlays: {it: "Ripristina i livelli predefiniti", en: "Restore the default overlays"},
     tileJsonNoTiles: {it: "TileJSON senza 'tiles'", en: "TileJSON has no 'tiles'"},
+    cacheUsage: {it: "Dati in cache sul server", en: "Cached data on the server"},
+    total: {it: "Totale", en: "Total"},
+    ofBudget: {it: (used, budget) => `${used} di ${budget}`, en: (used, budget) => `${used} of ${budget}`},
+    downloading: {it: "Download in corso", en: "Downloading"},
+    files: {it: (n) => `${n.toLocaleString("it")} file`, en: (n) => `${n.toLocaleString("en")} file${n === 1 ? "" : "s"}`},
 };
+
+// The engine's kinds of cached data (mapengine.cache.usage ids); others show their id.
+const CACHE_LABELS = {
+    "dem/pat05": {it: "DTM TN 0,5 m", en: "DTM TN 0.5 m"},
+    "dem/pat": {it: "DTM TN 1 m", en: "DTM TN 1 m"},
+    "dem/pat05_dsm": {it: "DSM TN 0,5 m", en: "DSM TN 0.5 m"},
+    "dem/pat05_dsm_clean": {it: "DSM TN senza cavi", en: "DSM TN without wires"},
+    "dem/mapterhorn": {it: "Tile Mapterhorn", en: "Mapterhorn tiles"},
+    "osm/geofabrik": {it: "Estratti OSM (Geofabrik)", en: "OSM extracts (Geofabrik)"},
+    "osm/overpass": {it: "Tile Overpass", en: "Overpass tiles"},
+};
+export const cacheLabel = (id) => tr(CACHE_LABELS[id]) ?? id;
 
 export function t(key, ...args) {
     const value = tr(STRINGS[key]);

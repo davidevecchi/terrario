@@ -7,7 +7,7 @@ import math
 import time
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
 import numpy as np
 
@@ -22,14 +22,14 @@ from .analysis import (
 )
 from .landuse import fetch_labels, check_landuse_blocker
 from mapengine import dem as _dem
-from mapengine.dem import bake_tile, prefetch_bbox as prefetch_dem
+from mapengine.dem import prefetch_bbox as prefetch_dem
 from .catenary import rig, strain_fn
 from .elevation import _interpolate, fetch_elevations, ground_profiles, merge_surface, profile
 from .geometry import build_all_indices, check_los, get_corridor_features, haversine_m
 from .overpass import Anchor, fetch_osm, parse_osm
 from shapely.geometry import Polygon
 
-from . import anchors, areas, climbing, dsm_clean, infra, prefetch
+from . import anchors, areas, climbing, infra, prefetch
 
 app = FastAPI(title="Spotlines")
 
@@ -224,51 +224,10 @@ async def _fetch_all(bbox: tuple, pct: int, out: dict):
 
 
 # ---------------------------------------------------------------------------
-# Terrain tiles + map engine config
+# Surface height overlay (the 3D terrain tiles come from the engine server, port 8080)
 # ---------------------------------------------------------------------------
 
-# The DSM (first return: tree tops, roofs) baked like the DTM, the DTM where a
-# DSM sheet is not cached (the sheets are despiked around wires, dsm_clean): the 3D terrain while the anchors' Surface is DSM.
-_DSM_SOURCES = [{"name": "Trentino LiDAR DSM (PAT)", "resolution": "0.5 m", "color": "#2e7d32",
-                 "attribution": "DSM &copy; Provincia autonoma di Trento (CC BY 4.0)",
-                 "bbox": (10.4, 45.6, 12.0, 46.6), "paths": dsm_clean.paths}] + list(_dem.SOURCES)
-
-
-DSM_DOWNLOAD_Z = 15   # DSM tiles from this zoom download their missing sheets (z15: at most 3 x 3)
-LIGHT_MAX_Z = 17      # outside the chosen areas: no tiles above this (Mapterhorn takes over), no downloads
-
-
-@lru_cache(maxsize=512)
-def _dem_tile(z: int, x: int, y: int, surface: str = "dtm", download: bool = True) -> bytes | None:
-    if surface == "dsm" and z >= DSM_DOWNLOAD_Z and download:  # the 3D button's DSM mode works without the anchors
-        w, s, e, n = _dem.transform_bounds("EPSG:3857", "EPSG:4326", *_dem.tile_bounds(z, x, y))
-        _dem.pat05_dsm_prefetch([(w, s, e, n)], 9)
-    # DSM display tiles (z18-19, finer than the 0.5 m data) are enlarged with a cubic
-    # B-spline: round tree crowns, heights moved by ~0.2 m (median), tops ~0.7 m lower.
-    # An interpolating cubic (exact at the raw points) was measured pointier than
-    # bilinear: the spikes are in the data, so a curve through them keeps them and
-    # overshoots. Display only: the anchor analysis reads the raw sheets.
-    if surface == "dsm":
-        return bake_tile(z, x, y, sources=_DSM_SOURCES, upsample=_dem.Resampling.cubic_spline)
-    return bake_tile(z, x, y, sources=_dem.SOURCES)
-
-
-@app.get("/dem/{z}/{x}/{y}.webp")
-async def dem_tile(z: int, x: int, y: int, surface: Literal["dtm", "dsm"] = "dtm"):
-    """High-res terrain-RGB tile from the PAT LiDAR files already cached (each
-    search prefetches its bbox); 404 elsewhere, so the map falls through to its
-    next DEM source. z >= 14 only: lower zooms would read too many files.
-    surface=dsm: the DSM sheets first (tree tops, roofs), then the DTM."""
-    if z < 14:
-        raise HTTPException(404)
-    inside = areas.covers_wgs(*_dem.transform_bounds("EPSG:3857", "EPSG:4326", *_dem.tile_bounds(z, x, y)))
-    if z > LIGHT_MAX_Z and not inside:
-        raise HTTPException(404)
-    loop = asyncio.get_running_loop()
-    tile = await loop.run_in_executor(None, _dem_tile, z, x, y, surface, inside)
-    if tile is None:
-        raise HTTPException(404)
-    return Response(content=tile, media_type="image/webp", headers={"Cache-Control": "public, max-age=3600"})
+LIGHT_MAX_Z = 17      # the surface height overlay: no tiles above this
 
 
 _NDSM_STOPS = np.array([0, 3, 8, 15, 30], float)  # m, stretched: most objects are 3-20 m
@@ -278,8 +237,8 @@ _NDSM_RGB = np.array([[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98],
 @lru_cache(maxsize=256)
 def _ndsm_tile(z: int, x: int, y: int) -> bytes | None:
     """Surface height above ground (DSM - DTM) as a transparent PNG: clear under 1 m, viridis up to 30 m."""
-    dsm, _ = _dem.render(z, x, y, _DSM_SOURCES, False)
-    dtm, used = _dem.render(z, x, y, _dem.SOURCES, False)
+    dsm, _ = _dem.render(z, x, y, _dem.DSM, False)
+    dtm, used = _dem.render(z, x, y, _dem.DTM, False)
     if dsm is None or dtm is None:
         return None
     ndsm = np.clip(dsm - dtm, 0, None)
@@ -342,28 +301,28 @@ async def get_rig(line: Line, e: Ends):
     return pair.rig or {}
 
 
-LEASH_M = 2.0      # the free-height test's default leash: need = 2 leash + S
+LEASH_M = 1.5      # the free-height test's leash: need = 2 leash + S
 
 
 def _isa_verdict(line: LineParams, e, leash_m: float, max_drop_m: float | None,
-                 top_a: float | None = None, top_b: float | None = None, fail_frac: float = anchors.FAIL_FRAC) -> dict:
+                 top_a: float | None = None, top_b: float | None = None, fail_m: float = anchors.FAIL_M) -> dict:
     """The fall test along one line (the finder's `find_pairs` rule along the chord): the line
-    must hang `need` above the surface, need = max_drop_m, else 2 leash + sag(t), sag(t) =
-    mid-span sag 4 t (1 - t); it may fail only at the ends, on fail_frac of the line in all,
-    and it must stay CLEAR_MIN above the surface outside each end's own crown (max(CROWN_R, rig - RIG_BASE):
+    must hang `need` above the surface, need = max_drop_m, else 2 leash + sag, sag = the walker's sag with the walker at fail_m
+    from an end (anchors.fail_sag), the same at every x; it may fail only at the ends, on fail_m of the line in all, both ends together (anchors.fail_allow: at most 50 %),
+    and it must stay CLEAR_MIN above the surface outside each end's own crown (max(CROWN_R, rig):
     max(3 m, CHM / 4), as find_pairs' _crown). The surface is
     the DSM (tree tops, roofs) where its sheets are cached, else the ground; the sideways
     cylinder is not checked (the finder does).
     The ends are at top_a / top_b (absolute heights: a finder line's anchors), else the ground + anchors.rig_height.
-    need: 2 leash + sag(t) (looser than the ISA's). Without max_drop_m, the ISA's own
-    2 (anchors.ISA_LEASH_M + sag(t)) is reported too, with the same fail zones rule: isa_std_need_m, isa_std_ok.
+    need: 2 leash + sag (looser than the ISA's). Without max_drop_m, the ISA's own
+    2 (anchors.ISA_LEASH_M + sag) is reported too, with the same fail zones rule: isa_std_need_m, isa_std_ok.
     Returns isa_need_m (at mid-span), isa_free_m (least height over the surface where the test passes),
     isa_ok, isa_surface, isa_fail_m ([at A, at B]: where the test fails)."""
     d = haversine_m(e.lat_a, e.lon_a, e.lat_b, e.lon_b)
     g = np.array([np.nan if v is None else v for v in profile(e.lat_a, e.lon_a, e.lat_b, e.lon_b)], float)
     if len(g) < 2 or d <= 0:
         return {}
-    if top_a is None or top_b is None:  # ends not given: ground + the rig height (1.5 m + CHM / 4)
+    if top_a is None or top_b is None:  # ends not given: ground + the rig height (max(1.5 m, CHM / 4))
         if np.isnan(g[[0, -1]]).any():
             return {}
         ra, rb = anchors.rig_height([e.lat_a, e.lat_b], [e.lon_a, e.lon_b], g[[0, -1]])
@@ -377,14 +336,19 @@ def _isa_verdict(line: LineParams, e, leash_m: float, max_drop_m: float | None,
     if known.any():  # a crown is wider than a sample: the highest within 1 m
         surf = np.nanmax(np.lib.stride_tricks.sliding_window_view(np.pad(surf, 2, mode="edge"), 5), axis=1)
     free = top_a + (top_b - top_a) * f - surf
-    S = float(anchors.isa_sag(np.array([d]), np.array([top_b - top_a]), dict(line.model_dump(), ea_n=_stiffness(line), leash_m=leash_m))[0])
-    if not np.isfinite(S):
+    rig = dict(line.model_dump(), ea_n=_stiffness(line), leash_m=leash_m, fail_m=fail_m)
+    rise = np.array([top_b - top_a])
+    S = float(anchors.fail_sag(np.array([d]), rise, rig)[0])  # with the backup's sag if any
+    S_end = float(anchors.fail_sag(np.array([d]), rise, {**rig, "backup": False})[0])  # the main's
+    if not (np.isfinite(S) and np.isfinite(S_end)):
         return {}
     t, step, half = f * d, d / (len(g) - 1), d / 2
-    sag = S * 4 * f * (1 - f)
-    need = np.full_like(f, max_drop_m) if max_drop_m is not None else 2 * leash_m + sag
-    # Each end's own crown, as find_pairs' _crown: max(CROWN_R, rig - RIG_BASE) = max(3 m, CHM / 4)
-    ca, cb = (max(anchors.CROWN_R, float(np.nan_to_num(top - g0 - anchors.RIG_BASE))) for top, g0 in ((top_a, g[0]), (top_b, g[-1])))
+    sag = np.full_like(f, S)  # the sag with the walker at fail_m, the same at every x
+    allow = anchors.fail_allow(fail_m, d)
+    centre = (t >= allow) & (t <= d - allow)  # between the two fail zones: the backup's sag; the ends: the main's, as the anchors
+    need = np.full_like(f, max_drop_m) if max_drop_m is not None else 2 * leash_m + anchors.SAG_K * np.where(centre, S, S_end)
+    # Each end's own crown, as find_pairs' _crown: max(CROWN_R, rig) = max(3 m, CHM / 4)
+    ca, cb = (max(anchors.CROWN_R, float(np.nan_to_num(top - g0))) for top, g0 in ((top_a, g[0]), (top_b, g[-1])))
     inner = (t > ca) & (t < d - cb)
     if not np.isfinite(free[inner]).any():
         return {}
@@ -394,11 +358,12 @@ def _isa_verdict(line: LineParams, e, leash_m: float, max_drop_m: float | None,
         fail = ~(free >= need)  # no data: fails
         za = float(np.max(np.where(fail & (t < half), np.minimum(t + step, half), 0)))
         zb = float(np.max(np.where(fail & (t >= half), d - np.maximum(t - step, half), 0)))
-        return za, zb, not touch and za + zb <= fail_frac * d
+        return za, zb, not touch and za + zb <= anchors.fail_allow(fail_m, d)
 
     za, zb, ok = zones(need)
     passing = (t >= za) & (t <= d - zb)
-    out = {"isa_need_m": round(float(need.max()), 1), "isa_free_m": round(float(np.nanmin(free[passing])), 1) if passing.any() else None,
+    out = {"isa_need_m": round(float(need.max()), 1), "isa_need_end_m": round(float(need[0]), 1), "isa_allow_m": round(allow, 1),  # the chart's bands: the ends' need, the fail zones' length each side
+           "isa_need_mid_m": round(float(need[len(need) // 2]), 1), "isa_free_m": round(float(np.nanmin(free[passing])), 1) if passing.any() else None,
            "isa_ok": ok, "isa_surface": "dsm" if known.any() else "ground", "isa_fail_m": [round(za, 1), round(zb, 1)]}
     if max_drop_m is None:
         std = 2 * (anchors.ISA_LEASH_M + sag)
@@ -414,11 +379,11 @@ async def get_isa(
     max_drop_m: float | None = Query(default=None, ge=0, le=500),
     top_a_m: float | None = None,  # the ends' absolute heights (a finder line's anchors); else ground + rig
     top_b_m: float | None = None,
-    fail_pct: float = Query(default=anchors.FAIL_FRAC * 100, ge=0, le=45),  # the fall test may fail on this % of the line, at the ends
+    fail_m: float = Query(default=anchors.FAIL_M, ge=0, le=500),  # the fall test may fail on this many m of the line, at the ends
 ):
     """Fall verdict of one line, kept whatever it says (the selected line, a line by hand):
     a search drops the failing lines, this only reports. See `_isa_verdict`."""
-    return await asyncio.get_running_loop().run_in_executor(None, _isa_verdict, line, e, leash_m, max_drop_m, top_a_m, top_b_m, fail_pct / 100)
+    return await asyncio.get_running_loop().run_in_executor(None, _isa_verdict, line, e, leash_m, max_drop_m, top_a_m, top_b_m, fail_m)
 
 
 # ---------------------------------------------------------------------------
@@ -654,17 +619,18 @@ AnchorRules = Annotated[AnchorParams, Query()]
 
 class FallParams(BaseModel):
     """The fall rules (anchors.fall_rules, find_pairs), applied live on the cached march:
-    the fall test may fail on fail_pct % of a line, at its ends only."""
+    the fall test may fail on fail_m of a line, at its ends only (at most 50 % of it)."""
     leash_m: float = Field(LEASH_M, ge=0, le=5)          # need = 2 leash + sag (rig from `line`)...
     max_drop_m: float | None = Field(None, ge=0, le=500)  # ...or this, as given
-    fail_pct: float = Field(anchors.FAIL_FRAC * 100, ge=0, le=45)
+    fail_m: float = Field(anchors.FAIL_M, ge=0, le=500)
+    max_slope: float = Field(5, ge=0, le=90)             # the line tilt maximum (deg): the anchors' sag is for a line rising this much
     min_m: float = Field(15, ge=1, le=4000)              # line length range (the anchors use its mean)
     max_m: float = Field(50, ge=1, le=4000)
 
     def isa(self, line: LineParams) -> dict:
         """The rule dict of anchors.fall_rules / find_pairs."""
         return dict(line.model_dump(), ea_n=_stiffness(line), leash_m=self.leash_m, max_drop_m=self.max_drop_m,
-                    fail_frac=self.fail_pct / 100)
+                    fail_m=self.fail_m, max_slope=self.max_slope)
 
     @property
     def lengths(self):
@@ -694,19 +660,18 @@ def anchor_view(
     p: AnchorRules,
     f: FallRules,
     line: Line,
-    min_slope: float = Query(default=0, ge=0, le=90),    # line angle range (between the rig points)
-    max_slope: float = Query(default=90, ge=0, le=90),
+    min_slope: float = Query(default=0, ge=0, le=90),    # line angle range (between the rig points); the maximum is the fall rules' max_slope
     lines: bool = True,
 ):
     """Anchors and lines of a map view (per 0.02° area cell in the UI), from the cached tiles."""
-    if f.min_m >= f.max_m or min_slope > max_slope:
+    if f.min_m >= f.max_m or min_slope > f.max_slope:
         raise HTTPException(400, "min_m must be less than max_m, min_slope not more than max_slope")
     if max(haversine_m(bbox.south, bbox.west, bbox.north, bbox.west),
            haversine_m(bbox.south, bbox.west, bbox.south, bbox.east)) > 12000:
         raise HTTPException(400, "View too large for anchors: zoom in (max 12 km per side)")
     t0 = time.perf_counter()
     pts, lns, hulls, pending = anchors.view(bbox.south, bbox.west, bbox.north, bbox.east, p.clearance_m, f.lengths,
-                                     (min_slope, max_slope), lines, p.reach, p.surface, p.wsen, isa=f.isa(line))
+                                     (min_slope, f.max_slope), lines, p.reach, p.surface, p.wsen, isa=f.isa(line))
     print(f"ANCHORS view {len(pts['features'])} anchors, {len(lns['features'])} lines in {time.perf_counter() - t0:.1f}s"
           + (f", {pending} tile(s) DTM until the DSM is in" if pending else ""), flush=True)
     return {"anchors": pts, "lines": lns, "hulls": hulls, "dsm_pending": pending,

@@ -32,9 +32,9 @@ apps/sterrario/
 
 - **Quickest way to try it locally:** open a terminal in this folder and run:
   ```
-  python3 -m http.server 8000
+  python3 -m http.server 8082
   ```
-  then open http://localhost:8000 in a browser. This rebuilds `data/.generated/trips.json.gz`
+  then open http://localhost:8082 in a browser. This rebuilds `data/.generated/trips.json.gz`
   from whatever's in `data/*.gpx` once, at startup, then serves the site — so
   restarting the server is how you pick up new/edited GPX files. (Opening
   `index.html` by double-clicking it usually won't work — browsers block
@@ -87,7 +87,17 @@ model, using the best source that covers each spot:
    downloads about 8 MB per 500 m sheet (~57 GB for a 1.5 km corridor around
    today's tracks), kept as ~1 MB GeoTIFFs in `cache/dem/pat05/`. Re-run it
    after adding GPX files; only new sheets are downloaded.
-2. The links under Map layers > Impostazioni > Sorgenti DEM. This is
+
+   For a DSM (tree tops and roofs), run
+   `python3 scripts/build_dem.py --surface dsm`. It writes
+   `data/.generated/dem_dsm/` and downloads the DSM sheets, at the same size
+   as the DTM sheets.
+2. The engine server (`python -m mapengine.serve`, port 8080; see the repo's
+   `CLAUDE.md`). It bakes Trentino LiDAR tiles on demand where step 1 has
+   none, and downloads their sheets from zoom 15. With it, the engine's 3D
+   button has 3 states: off, DSM, DTM, and Settings shows the cache size.
+   Without it, the map uses only the baked tiles and the links below.
+3. The links under Map layers > Impostazioni > Sorgenti DEM. This is
    pre-filled with Mapterhorn: Austria, Slovenia and Slovakia at 1 m, South
    Tyrol at 2.5 m, TINITALY at 10 m, and 30 m elsewhere. You can add your
    own XYZ or TileJSON terrain links there and show each one's coverage on

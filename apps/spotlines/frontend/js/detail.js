@@ -1,6 +1,6 @@
-import { detailState, selectionState } from './state.js';
+import { detailState, selectionState, drawLineState, searchState } from './state.js';
 import { setStep, currentStep, stepBeforeLine } from './status.js';
-import { map, setData, pointFeature, hideTip } from './map.js';
+import { map, setData, pointFeature, hideTip, mapLayersReady } from './map.js';
 import { elevSvg, elevProfileSvgCompact, _smoothElevs, _svgDims } from './elev-profile.js';
 import { _updateCatenaryAt, lineQuery } from './catenary-ui.js';
 import {
@@ -10,7 +10,7 @@ import {
 } from './corridor.js';
 import { _dimOthers, _restoreAll } from './selection.js';
 import { isTerrainActive } from '../engine/js/map.js';
-import { pickSelected3d } from './lines-3d.js';
+import { pickSelected3d, pickLine3d, pickPair3d } from './lines-3d.js';
 
 // "↗4.2°" rising A→B, "↘" falling, "→" flat; '' without a slope.
 function _slopeTxt(p) {
@@ -261,7 +261,8 @@ export function buildDetailHtml(p, coords) {
     ${anchorTagsSection}
     ${rigRow}
     ${p.dem_lowres ? '<div class="rig-row data-note">⚠ No LiDAR here: heights and clearance come from a coarser DEM</div>' : ''}
-    ${elevSvg(p.terrain_profile || p.terrain_elevs, ..._lineEnds(p), p.corridor_features, p.distance_m)}
+    ${elevSvg(p.terrain_profile || p.terrain_elevs, ..._lineEnds(p), p.corridor_features, p.distance_m, undefined, undefined,
+        p.isa_need_m != null && p.isa_allow_m != null ? {mid: p.isa_need_mid_m ?? p.isa_need_m, end: p.isa_need_end_m, allow: p.isa_allow_m} : null)}
     ${corridorSection}
   </div>`;
 }
@@ -293,7 +294,7 @@ function _redraw(p) {
 // Why the line can't be used, or null: blocked by OSM/landuse, or the rig fails.
 function _blockLabel(p) {
     if (p.los_blocked || p.blocked_by_landuse) return 'Blocked';
-    if (p.isa_ok === false) return 'Not enough free height (2 × leash + sag)';
+    if (p.isa_ok === false) return 'Not enough free height (2 × leash + 1.2 × sag)';
     if (p.rig_ok === false) return 'Too low';  // the only rig limit left: clearance (no load limit)
     return null;
 }
@@ -322,7 +323,7 @@ function _fetchIsa(cur, qs) {
     if (!_highTab()) return null;
     const {p, coords: [[lonA, latA], [lonB, latB]]} = cur;
     const q = new URLSearchParams(qs ?? {lat_a: latA, lon_a: lonA, lat_b: latB, lon_b: lonB, ...lineQuery()});
-    q.set('fail_pct', document.getElementById('failPct').value || 0);  // the fall test may fail on this % of the line, at the ends
+    q.set('fail_m', document.getElementById('failM').value || 0);  // the fall test may fail on this many m of the line, at the ends
     const drop = document.getElementById('maxDropM').value;
     if (drop !== '') q.set('max_drop_m', drop);
     if (p.z_a != null && p.h_a != null && p.z_b != null && p.h_b != null) {
@@ -377,6 +378,16 @@ export function backFromLine() {
     document.getElementById('elev-tip').style.display = 'none';
     _hideDetailWrap();
 }
+
+// A map click on no line closes the open line, as Back. A click on a line opens that one instead
+// (lines.js, anchors.js); the A / B labels stop their clicks (selection.js).
+mapLayersReady.then(() => map.on('click', (e) => {
+    if (selectionState.selectedRef == null || drawLineState.active || searchState.areaMode) return;
+    const layers = ['lines-hit', 'anchor-pairs'].filter(id => map.getLayer(id));
+    if (map.queryRenderedFeatures(e.point, {layers}).length) return;
+    if (pickLine3d(e.point) != null || pickPair3d(e.point) != null || pickSelected3d(e.point) != null) return;
+    backFromLine();
+}));
 
 export function closeDetail() {
     _mapHover(false);

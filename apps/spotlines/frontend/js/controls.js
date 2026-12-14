@@ -16,7 +16,7 @@ const panel = document.getElementById('panel-filters');
 const TAB_FIELDS = ['clearanceM', 'backupW', 'sagPct'];
 const TAB_DEFAULTS = {
     park: {length: [15, 40], clearanceM: 3, backupW: 0, sagPct: 2},
-    high: {length: [100, 400], clearanceM: 2, backupW: 45, sagPct: 5},  // highlines: a softer rig
+    high: {length: [100, 400], clearanceM: 2, backupW: 45, sagPct: 4},  // highlines: a softer rig
 };
 const MODE_COLOR = {park: '#759299', high: '#c65f8d'};  // --teal, --pink
 const tabValues = {};
@@ -175,7 +175,7 @@ fillLine(linePreset.value);  // Static (autocomplete="off": a reload does not re
 ['tensionMA', 'forceUnit'].forEach(id => document.getElementById(id).addEventListener('input', _getLineParams));
 _getLineParams();
 // Rig limits: no live curve change, but the open line's rig/badge follow them.
-// Max drop: the open line's ISA verdict, and its placeholder (2 leash + sag).
+// Max drop: the open line's ISA verdict, and its placeholder (2 leash + 1.2 sag).
 ['maxDropM'].forEach(id => document.getElementById(id)?.addEventListener('input', () => { _getLineParams(); refreshRig(); }));
 
 // The Line section's length slider <-> the range (length.js; the Simulator sets it too).

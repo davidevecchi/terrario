@@ -40,6 +40,7 @@ from shapely.geometry import Point, box, mapping, shape
 from shapely.prepared import prep
 from shapely.strtree import STRtree
 
+from . import cache
 from .cache import CACHE_ROOT
 
 GEOFABRIK_DIR = CACHE_ROOT / "osm" / "geofabrik"
@@ -89,13 +90,15 @@ def download(url, dest, on_progress=None):
                 total = resp.headers.get("Content-Length")
                 total_mb = int(total) / 2 ** 20 if total else None
                 done, last = 0, 0.0
-                while chunk := resp.read(2 ** 20):
-                    f.write(chunk)
-                    done += len(chunk)
-                    if on_progress and time.monotonic() - last >= 0.2:
-                        mb = done / 2 ** 20
-                        on_progress(f"{mb:.0f}/{total_mb:.0f} MB ({100 * mb / total_mb:.0f}%)" if total_mb else f"{mb:.0f} MB")
-                        last = time.monotonic()
+                with cache.Download(dest, int(total) if total else None) as shown:
+                    while chunk := resp.read(2 ** 20):
+                        f.write(chunk)
+                        done += len(chunk)
+                        shown.add(len(chunk))
+                        if on_progress and time.monotonic() - last >= 0.2:
+                            mb = done / 2 ** 20
+                            on_progress(f"{mb:.0f}/{total_mb:.0f} MB ({100 * mb / total_mb:.0f}%)" if total_mb else f"{mb:.0f} MB")
+                            last = time.monotonic()
             tmp.replace(dest)
             return dest
         except Exception as exc:
@@ -332,7 +335,7 @@ def _overpass_tile(keys, tile):
         try:
             req = urllib.request.Request(endpoint, data=body, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=100) as resp:
-                content = resp.read()
+                content = cache.read(resp, path)
             data = json.loads(content)
             if "error" in data.get("remark", ""):  # 200 with partial data on server timeout
                 raise RuntimeError(data["remark"])

@@ -25,7 +25,7 @@ or a very steep slope.
 The **rig point** is the point where the line attaches. It is the ground
 height plus the rig height `h_A`:
 
-- Every anchor type: `h_A` = 1.5 m + CHM / 4. The CHM (canopy height model) is
+- Every anchor type: `h_A` = max(1.5 m, CHM / 4). The CHM (canopy height model) is
   DSM − DTM at the anchor. Where there is no DSM, the CHM is 0, thus `h_A` = 1.5 m.
 
 ## Where the data comes from
@@ -65,13 +65,13 @@ types:
 
 | Type | How the search finds it | Rig height | Confidence |
 |---|---|---|---|
-| Climbing route top | OSM `climbing=route_top`, or a bolted crag | 1.5 m + CHM/4 | 1.0 |
-| Tree | OSM `natural=tree`; trees thinner than 60 cm (circumference) or lower than 8 m are not used. Also OSM tree rows, a point every 3 m | 1.5 m + CHM/4 | 0.8 |
-| Cliff | OSM `natural=cliff`, a point every 3 m along the line | 1.5 m + CHM/4 | 0.6 |
-| Guard rail | OSM `barrier=guard_rail`, a point every 3 m | 1.5 m + CHM/4 | 0.6 |
-| Rock surface | A grid point with a rock signal of 0.5 or more | 1.5 m + CHM/4 | 0.4 |
-| Rock wall | A rock surface point with no flat ground near it (see step 6) | 1.5 m + CHM/4 | 0.4 |
-| Forest | A grid point in a forest that is not rock | 1.5 m + CHM/4 | 0.3 |
+| Climbing route top | OSM `climbing=route_top`, or a bolted crag | max(1.5 m, CHM/4) | 1.0 |
+| Tree | OSM `natural=tree`; trees thinner than 60 cm (circumference) or lower than 8 m are not used. Also OSM tree rows, a point every 3 m | max(1.5 m, CHM/4) | 0.8 |
+| Cliff | OSM `natural=cliff`, a point every 3 m along the line | max(1.5 m, CHM/4) | 0.6 |
+| Guard rail | OSM `barrier=guard_rail`, a point every 3 m | max(1.5 m, CHM/4) | 0.6 |
+| Rock surface | A grid point with a rock signal of 0.5 or more | max(1.5 m, CHM/4) | 0.4 |
+| Rock wall | A rock surface point with no flat ground near it (see step 6) | max(1.5 m, CHM/4) | 0.4 |
+| Forest | A grid point in a forest that is not rock | max(1.5 m, CHM/4) | 0.3 |
 
 The grid points (rock and forest) are on a 2 m lattice.
 

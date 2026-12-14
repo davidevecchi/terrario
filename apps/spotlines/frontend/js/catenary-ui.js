@@ -11,7 +11,7 @@ const UNITS = {kN: [1000, 2], kgf: [GRAVITY, 0]};
 // Walker's force × this = the peak anchor load when bouncing. Rule of thumb 1.5–2 for tight
 // jump/trick lines (Bergfreunde slackline forces calculator); 2 is the conservative end.
 const BOUNCE = 2;
-const LEASH_M = 2;
+const LEASH_M = 1.5;
 const BACKUP_SLACK = 0.01;  // the backup past the main's length under the bounce (backend anchors.BACKUP_SLACK)  // the free-height test's leash (backend main.LEASH_M): 2 leash + S
 const PARK_DROP_M = 0.3;  // Max drop's default on a Park line (Highline: the ISA formula)
 const gpm = (npm) => Math.round(npm * 1000 / GRAVITY);  // N/m -> g/m
@@ -42,7 +42,7 @@ function rigInputs() {
     // ponytail: per metre of the main, not × the backup's few % extra length (< 1 g/m off).
     const backupGpm = Math.max(0, parseFloat($('backupW')?.value) || 0);
     const wBackup = backupGpm * GRAVITY / 1000;
-    return {line, W, backupGpm, wBackup, w: line.w + wBackup, sag: num('sagPct', 3) / 100};
+    return {line, W, backupGpm, wBackup, w: line.w + wBackup, sag: num('sagPct', 4) / 100};
 }
 
 // The webbing on its own weight (nobody on it) over span d, rise h (B above A), at the
@@ -115,9 +115,9 @@ export function _getLineParams() {
 function paintInfo(i, mbs) {
     const box = $('rigInfo');
     if (!box) return;
-    // Max drop's placeholder (its default): Park line 0.3 m; Highline 2 leash + sag (on the backup) for this line
+    // Max drop's placeholder (its default): Park line 0.3 m; Highline 2 leash + 1.2 sag (on the backup) for this line
     const drop = $('maxDropM');
-    if (drop) drop.placeholder = $('panel-filters').dataset.tab === 'park' ? String(PARK_DROP_M) : i ? `2L+S=${(2 * LEASH_M + (i.sagB ?? i.sagM)).toFixed(0)}` : '2L+S';
+    if (drop) drop.placeholder = $('panel-filters').dataset.tab === 'park' ? String(PARK_DROP_M) : i ? `2L+1.2S=${(2 * LEASH_M + 1.2 * (i.sagB ?? i.sagM)).toFixed(0)}` : '2L+1.2S';
     const ma = num('tensionMA', 3);
     const text = !i ? 'No solution for these values' : [
         `${Math.round(i.d)} m line${!i.solved ? ' (this sag is out of reach)' : ''}`,
@@ -140,7 +140,7 @@ export function lineQuery() {
     };
     return {
         ea_n: _secant(EA), el: el.map(p => p.join(':')).join(';'), w_npm: w, pretension_n: H0, walker_n: W, dyn_factor: BOUNCE,
-        // each end rigs at 1.5 m + CHM / 4 (server). Park line: the Max drop is the walker's least gap over the DSM; Highline's test is /isa
+        // each end rigs at max(1.5 m, CHM / 4) (server). Park line: the Max drop is the walker's least gap over the DSM; Highline's test is /isa
         min_clearance_m: $('panel-filters').dataset.tab === 'park' ? num('maxDropM', PARK_DROP_M) : PARK_DROP_M,
         ...isaQuery(),
     };
@@ -150,7 +150,7 @@ export function lineQuery() {
 // with a backup (Weight > 0) its loaded sag is S, from the webbing, the weights, the walker and Longer by %.
 export function isaQuery() {
     const {line, W, backupGpm, w} = rigInputs();
-    return {sag_pct: num('sagPct', 3), ...(backupGpm > 0 && {backup: true, dyn_factor: BOUNCE,
+    return {sag_pct: num('sagPct', 4), ...(backupGpm > 0 && {backup: true, dyn_factor: BOUNCE,
         el: line.el.map(p => p.join(':')).join(';'), w_npm: w, walker_n: W})};
 }
 
@@ -235,7 +235,10 @@ export function _updateCatenaryAt(t) {
     }
 
     const {pts, walkerPt, TA, TB} = result;
-    setSag3d({coords: detailState.currentPair.coords, d, h, pts, walkerPt, rigA: p.rig_a_m, rigB: p.rig_b_m});
+    // bkLen: the backup's natural length (the Rig read-out's), null without a backup
+    const bk = memo.info?.bkPct;
+    setSag3d({coords: detailState.currentPair.coords, d, h, pts, walkerPt, rigA: p.rig_a_m, rigB: p.rig_b_m,
+        bkLen: bk != null ? memo.info.L0 * (1 + bk / 100) : null});
 
     catLine.setAttribute('points', pts.map(({x, y}) => toSvg(x, y).join(',')).join(' '));
     const [wx, wy] = toSvg(walkerPt.x, walkerPt.y);

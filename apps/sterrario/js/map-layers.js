@@ -24,12 +24,11 @@ import {markerAt} from "./map-markers.js";
 import {addTrackGhostLayer, setTrackGhostFeatures, setTrackGhostTrackIds} from "./track-ghost.js";
 import {
   cameraForBoundsCorrected,
-  hideHoverTooltip,
   isTerrainActive,
   mapPadding,
-  moveHoverTooltip,
+  newTooltipPopup,
   setMapLayerFloor,
-  showHoverTooltip,
+  showTooltipPopup,
   whenMapReady,
 } from "../engine/js/map.js";
 
@@ -759,10 +758,19 @@ export function tripMarkerTooltipHtml(trip, dayNumber, dateIso, activity, poiLis
 // implemented exactly once. Either `trackId` (narrows the halo to just
 // this track) or `tripId` (previews the whole trip) is given, matching
 // showTrackHoverHighlight/showTripHoverHighlight's own split.
+// The hover tooltip (the day card): one shared Popup for every track and
+// marker -- with one per track segment, crossing segment boundaries left the
+// previous tooltip fading out while the next faded in (a visible ghost).
+let hoverPopup = null;
+const showHoverTooltip = (latlng, html, opts) => showTooltipPopup(hoverPopup ??= newTooltipPopup(), latlng, html, opts);
+const moveHoverTooltip = (latlng) => hoverPopup?.isOpen() && hoverPopup.setLngLat([latlng.lng, latlng.lat]);
+const hideHoverTooltip = () => hoverPopup?.remove();
+
 export function beginTrackHover(latlng, tooltipHtml, tooltipOpts, {trackId, tripId} = {}) {
     if (trackId) showTrackHoverHighlight(trackId);
     else if (tripId) showTripHoverHighlight(tripId);
-    showHoverTooltip(latlng, tooltipHtml, tooltipOpts);
+    // The day card on hover is off for now: uncomment to show it again.
+    // showHoverTooltip(latlng, tooltipHtml, tooltipOpts);
 }
 
 export function endTrackHover() {

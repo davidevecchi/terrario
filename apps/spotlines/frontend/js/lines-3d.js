@@ -5,7 +5,7 @@
 // layers are hidden and the same features are drawn by the engine's undraped
 // layer instead (engine/js/lines3d.js):
 //   - every line from anchor to anchor, each end its rig height (the server's
-//     rig_a_m / rig_b_m: 1.5 m + CHM / 4; ANCHOR_HEIGHT_M before it answers) above
+//     rig_a_m / rig_b_m: max(1.5 m, CHM / 4); ANCHOR_HEIGHT_M before it answers) above
 //     its ground (the server's elev_a / elev_b, else the terrain as drawn), hanging on its own weight, nobody on
 //     it (catenary-ui.js hangCurve: the Rig section's webbing, backup and
 //     pre-tension for its Sag %);
@@ -24,7 +24,7 @@
 //
 // The anchor lines (anchors.js, "anchor-pairs") go the same way: hanging from
 // rig point to rig point, each end its own rig height above the ground as drawn
-// (1.5 m + a quarter of the canopy height, `h_a`), the centre coloured by length and the edge by tilt (anchors.js drawPairs), without ghosts: they hide behind the terrain. Their
+// (max(1.5 m, a quarter of the canopy height, `h_a`), the centre coloured by length and the edge by tilt (anchors.js drawPairs), without ghosts: they hide behind the terrain. Their
 // draped layers are hidden by anchors.js while terrain is on; hover through
 // pickPair3d. The "Lines" and "Hide warned" checkboxes apply here too. Their
 // ends use the backend's ground (DTM) height, not the drawn terrain, which may
@@ -139,7 +139,38 @@ function hung(a, b) {
 function onSag(a, b) {
     const fix = b[2] - a[2] - sag.h;
     const at = ({x, y}) => [...lerp(a, b, x / sag.d), a[2] - y + x / sag.d * fix];
-    return {pts: sag.pts.map(at), ts: sag.pts.map(p => p.x / sag.d), walker: at(sag.walkerPt)};
+    return {pts: sag.pts.map(at), ts: sag.pts.map(p => p.x / sag.d), walker: at(sag.walkerPt), bkLen: sag.bkLen};
+}
+
+// The backup under the open line `pts` ([lon, lat, m], as drawn), `len` m long: taped to the main every
+// TAPE_M m of its arc (TAPE_SHORT_M on a main shorter than SHORT_M); each piece between two tapes hangs below the main as a parabola of its share of the
+// extra length (piece arc a, length l = a × len / arc: sag √(3a(l − a)/8)). → {pts, tapes: [u], at(u)} (u: m along the main).
+// ponytail: the backup's own stretch and weight left out of the shape; the read-out has the numbers.
+// A tape is TAPE_LEN_M long, at least TAPE_PX on screen (re-measured when the map stops), at most TAPE_MAX_M.
+const TAPE_M = 10, TAPE_SHORT_M = 5, SHORT_M = 20, TAPE_LEN_M = 0.3, TAPE_MAX_M = 2.5, TAPE_PX = 4, BK_N = 8;
+function backup(pts, len) {
+    const s = [0];
+    for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(haversine(pts[i - 1], pts[i]), pts[i][2] - pts[i - 1][2]));
+    const L = s[s.length - 1], r = Math.max(1, len / L);
+    const at = (u) => {
+        let i = 1;
+        while (i < s.length - 1 && s[i] < u) i++;
+        const t = Math.max(0, Math.min(1, (u - s[i - 1]) / (s[i] - s[i - 1] || 1)));
+        return pts[i - 1].map((v, k) => v + t * (pts[i][k] - v));
+    };
+    const marks = [];
+    const step = L < SHORT_M ? TAPE_SHORT_M : TAPE_M;
+    for (let u = 0; u < L - 0.5; u += step) marks.push(u);
+    marks.push(L);
+    const out = [pts[0]];
+    for (let j = 1; j < marks.length; j++) {
+        const a = marks[j] - marks[j - 1], sg = Math.sqrt(3 * a * (a * r - a) / 8);
+        for (let k = 1; k <= BK_N; k++) {
+            const t = k / BK_N, p = at(marks[j - 1] + t * a);
+            out.push([p[0], p[1], p[2] - sg * 4 * t * (1 - t)]);
+        }
+    }
+    return {pts: out, tapes: marks.slice(1, -1), at};
 }
 
 // [lon, lat, m] points of a line as drawn, with their fraction t along it.
@@ -269,6 +300,26 @@ function build(infraToo = true) {
     if (sel) segs.push(...polyline(sel.pts, [...WHITE, 1], SELECTED.outline), ...polyline(sel.pts, [...sel.rgb, 1], SELECTED.color, 0, ON_TOP));
     const open = sel || pairs.find(p => p.sel);  // the selected line, or the open finder line's ribbon
     setDropTip(open?.walker);
+    if (open?.bkLen) {
+        // The backup: a white band as wide as the main (ribbon + edge) and as thick (`tk`: a finder line's
+        // band thickness, a search line's lower px edge), its top against the main's underside, behind it
+        // where they touch; black tape every TAPE_M m (5 m under 20 m) all round both (top, walls, underside).
+        const pair = open !== sel;
+        const [flat, halfWidth, tk] = pair
+            ? [PAIR.flatEdge * open.w, PAIR.outline * open.w, THICK] : [1e-3, SELECTED.outline, [0, SELECTED.outline]];  // 1e-3 m: px-floored
+        const tk2 = tk.map(x => 2 * x);
+        const bk = backup(open.pts, open.bkLen);
+        // as the main's band: underside, walls, top, each a step (ON_TOP) in front of the one before
+        segs.push(...polyline(bk.pts, [...WHITE, 1], halfWidth, flat)
+            .flatMap(s => [{...s, drop: tk2, bias: -5 * ON_TOP}, {...s, drop: tk, wall: tk, bias: -4 * ON_TOP}, {...s, drop: tk, bias: -3 * ON_TOP}]));
+        for (const u of bk.tapes) {
+            const p = layer.project(bk.at(u - 1)), q = layer.project(bk.at(u + 1));
+            const pxPerM = p && q ? Math.hypot(q[0] - p[0], q[1] - p[1]) / 2 : 0;
+            const half = Math.min(TAPE_MAX_M / 2, Math.max(TAPE_LEN_M, pxPerM > 0 ? TAPE_PX / pxPerM : 0) / 2);
+            const tape = {a: bk.at(u - half), b: bk.at(u + half), rgba: [0, 0, 0, 1], halfWidth, flat, bias: 3 * ON_TOP};
+            segs.push(tape, {...tape, wall: tk2}, {...tape, drop: tk2});
+        }
+    }
     if (open?.walker) {
         const w = open.walker;
         segs.push({a: w, b: [w[0], w[1], ground(w)], rgba: [...DARK, 0.6], halfWidth: 0.75},

@@ -5,30 +5,42 @@ terrain-RGB lossless WebP tiles plus an index.json (tile list, sources used,
 coverage outlines). Spotlines bakes single tiles on demand (bake_tile) and
 samples heights for its line-of-sight analysis (sample_points).
 
-Sources are tried best first (SOURCES), then the Copernicus GLO-30 base fills
+Two surfaces: DTM (bare ground) and DSM (first return: tree tops, roofs). Each
+is a source list tried best first -- the Trentino LiDAR (PAT) only; the DSM's
+list ends with the DTM's, so the DSM is the ground where it has no sheet. Where
+no LiDAR file is cached, Mapterhorn (a DTM), then the Copernicus GLO-30 base fill
 whatever is left of a tile; point samples fall back to Mapterhorn's tiles. Source files are downloaded once into CACHE_ROOT/dem/<source>/
 (Copernicus COGs are read in place over HTTP, only the blocks needed).
 """
+import hashlib
+import heapq
+import inspect
+import itertools
 import json
 import math
 import os
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from contextlib import contextmanager
 from functools import lru_cache, partial
 from io import BytesIO
 
 import numpy as np
 import rasterio
-from rasterio.transform import from_bounds, from_origin, rowcol
+from numpy.lib.stride_tricks import sliding_window_view
+from rasterio.features import rasterize
+from rasterio.transform import array_bounds, from_bounds, from_origin, rowcol
 from rasterio.warp import reproject, Resampling, transform, transform_bounds
 from PIL import Image
 from shapely.geometry import box, mapping
 from shapely.ops import unary_union
 from shapely.prepared import prep
 
+from . import cache
 from .cache import CACHE_ROOT
 
 DIM = 256
@@ -61,7 +73,7 @@ def tiles_covering(geom, z):
 
 # ---- sources ----
 
-def copernicus_paths(bbox, download=True):
+def copernicus_paths(bbox):
     """Copernicus GLO-30 (DSM, 1x1 degree COGs on AWS Open Data)."""
     w, s, e, n = bbox
     for lat in range(math.floor(s), math.floor(n) + 1):
@@ -71,7 +83,51 @@ def copernicus_paths(bbox, download=True):
             yield f"/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{name}/{name}.tif"
 
 
-BASE = {"name": "Copernicus GLO-30", "paths": copernicus_paths}
+def _fetch(url, dest, missing=None, timeout=300, types=None, log=True, stop=None, paused=None):
+    """url's body (shown as a download of dest, see cache.Download), or None: an HTTP
+    error (a 404 with `missing` makes that marker file, so nobody asks again), no
+    connection, a Content-Type without any of `types`, or stop() turned true. paused: a
+    file for the bytes of a stopped download, which the next call continues (Range)."""
+    head = b""
+    if paused:
+        try:
+            head = paused.read_bytes()
+        except FileNotFoundError:
+            pass
+    headers = {"User-Agent": USER_AGENT} | ({"Range": f"bytes={len(head)}-"} if head else {})
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+            if types and not any(t in r.headers.get("Content-Type", "") for t in types):
+                return None
+            data = cache.read(r, dest, stop, head if r.status == 206 else b"")  # 200: sent whole
+        if paused:
+            paused.unlink(missing_ok=True)
+        return data
+    except cache.Stopped as err:
+        if paused:
+            _write_atomic(paused, err.data)
+    except urllib.error.HTTPError as err:
+        if paused:  # e.g. 416: the paused bytes are no use
+            paused.unlink(missing_ok=True)
+        if err.code == 404 and missing:
+            missing.parent.mkdir(parents=True, exist_ok=True)
+            missing.touch()
+            return None
+        if log:
+            print(f"    skipped ({err}): {url[:120]}")
+    except (urllib.error.URLError, TimeoutError) as err:
+        if log:
+            print(f"    skipped ({err}): {url[:120]}")
+    return None
+
+
+def _write_atomic(dest, data):
+    """dest, written whole or not at all: other threads and processes may write it at the same time."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_suffix(f".{os.getpid()}.{threading.get_ident()}.part")
+    part.write_bytes(data)
+    part.rename(dest)
+
 
 def http_get(url, dest, params=None):
     """Fetch url (+ query params) into dest once; None if the server sent no raster."""
@@ -80,18 +136,10 @@ def http_get(url, dest, params=None):
     if params:
         url = f"{url}?{urllib.parse.urlencode(params, doseq=True)}"
     print(f"    fetch {dest.relative_to(CACHE_ROOT)}")
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=300) as r:
-            if "tif" not in r.headers.get("Content-Type", "") and "octet-stream" not in r.headers.get("Content-Type", ""):
-                return None
-            data = r.read()
-    except urllib.error.URLError as err:
-        print(f"    skipped ({err}): {url[:120]}")
+    data = _fetch(url, dest, types=("tif", "octet-stream"))
+    if data is None:
         return None
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.with_suffix(".part").write_bytes(data)
-    dest.with_suffix(".part").rename(dest)
+    _write_atomic(dest, data)
     return dest
 
 
@@ -116,16 +164,64 @@ PAT05_URL = "https://siatservices.provincia.tn.it/stemdata/2014_lidar_dtm_asc/5h
 # format. Found through the STEM portal's download index (geoserver/wfs, layers
 # stem:inqlid2014_*), which also lists dsm_last, a building model (dbm) and laz.
 PAT05_DSM_URL = "https://siatservices.provincia.tn.it/stemdata/2014_lidar_dsmfirst_asc/5h{e:04d}{n:05d}_DSMFirst.asc"
+PAT05 = {"dtm": (PAT05_URL, "pat05"), "dsm": (PAT05_DSM_URL, "pat05_dsm")}  # surface -> (url, cache subdir)
 
 
 _sheet_locks: dict = {}
+_sheet_wanted: dict = {}  # dest -> the `gone` checks of the requests that wait for it
 _sheet_locks_lock = threading.Lock()
 
 
-def pat05_sheet(key, download=True, url_fmt=PAT05_URL, subdir="pat05"):
-    """The sheet's GeoTIFF, downloaded once. Callers that ask for the same sheet at
-    the same time (warm-up, requests, a prefetch job) wait for one download."""
+def sheet_state(key, surface="dtm"):
+    """A raw 0.5 m sheet on disk: "tif", "missing" (the server lacks it) or None (not asked yet)."""
+    dest = CACHE_DIR / PAT05[surface][1] / f"{key[0]}_{key[1]}.tif"
+    return "tif" if dest.exists() else "missing" if dest.with_suffix(".missing").exists() else None
+
+
+# At most SHEET_SLOTS sheet downloads at once (per process), the lowest rank first --
+# the time the request that needs it came in. The browser asks for the tiles closest to
+# the camera first, thus their sheets finish first, instead of all sharing the bandwidth.
+SHEET_SLOTS = 8
+PAUSE_S = 5  # a download pauses once no request has wanted it this long: a tile the page drops and asks for again keeps it going
+_slots = threading.Condition()
+_slots_used = 0
+_slots_queue = []  # heap of (rank, seq)
+_slots_seq = itertools.count()
+
+
+@contextmanager
+def _sheet_slot(rank, stop=None):
+    """Raises cache.Stopped if stop() turns true while it waits (checked every second)."""
+    global _slots_used
+    me = (rank, next(_slots_seq))
+    with _slots:
+        heapq.heappush(_slots_queue, me)
+        while not (_slots_used < SHEET_SLOTS and _slots_queue[0] == me):
+            if stop and stop():
+                _slots_queue.remove(me)
+                heapq.heapify(_slots_queue)
+                _slots.notify_all()
+                raise cache.Stopped
+            _slots.wait(1)
+        heapq.heappop(_slots_queue)
+        _slots_used += 1
+        _slots.notify_all()  # the next in the queue may fit too
+    try:
+        yield
+    finally:
+        with _slots:
+            _slots_used -= 1
+            _slots.notify_all()
+
+
+def pat05_sheet(key, download=True, surface="dtm", rank=None, gone=None):
+    """The sheet's GeoTIFF (surface "dtm" or "dsm"), downloaded once. Callers that ask
+    for the same sheet at the same time (warm-up, requests, a prefetch job) wait for one
+    download. rank: see _sheet_slot (None: now). gone: the caller's "nobody waits for me
+    now" check (None: always wanted); once every caller of a sheet is gone for PAUSE_S,
+    its download pauses (None returned), and the next call resumes it."""
     tx, ty = key
+    url_fmt, subdir = PAT05[surface]
     dest = CACHE_DIR / subdir / f"{tx}_{ty}.tif"
     missing = dest.with_suffix(".missing")
     if dest.exists():
@@ -134,28 +230,46 @@ def pat05_sheet(key, download=True, url_fmt=PAT05_URL, subdir="pat05"):
         return None
     with _sheet_locks_lock:
         lock = _sheet_locks.setdefault(dest, threading.Lock())
-    with lock:
-        if dest.exists():  # another thread got it meanwhile
-            return dest
-        return _download_sheet(tx, ty, dest, missing, url_fmt)
+        wanted = _sheet_wanted.setdefault(dest, [])
+        wanted.append(gone)
 
+    since = None  # when the last caller went
 
-def _download_sheet(tx, ty, dest, missing, url_fmt):
-    url = url_fmt.format(e=tx * 5, n=ty * 5)  # sheet name = SW corner in hectometres
+    def stop():
+        nonlocal since
+        with _sheet_locks_lock:
+            if not all(g is not None and g() for g in wanted):
+                since = None
+                return False
+        since = since or time.monotonic()
+        return time.monotonic() - since >= PAUSE_S
+
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=300) as r:
-            text = r.read().decode("ascii")
-    except urllib.error.HTTPError as err:
-        if err.code == 404:
-            missing.parent.mkdir(parents=True, exist_ok=True)
-            missing.touch()
-        else:
-            print(f"    skipped ({err}): {url}")
+        while not lock.acquire(timeout=1):
+            if gone is not None and gone():
+                return None
+        try:
+            if dest.exists():  # another thread got it meanwhile
+                return dest
+            with _sheet_slot(time.monotonic() if rank is None else rank, stop):
+                return _download_sheet(tx, ty, dest, missing, url_fmt, stop)
+        except cache.Stopped:
+            return None
+        finally:
+            lock.release()
+    finally:
+        with _sheet_locks_lock:
+            wanted.remove(gone)
+            if not wanted:
+                del _sheet_wanted[dest]
+
+
+def _download_sheet(tx, ty, dest, missing, url_fmt, stop=None):
+    data = _fetch(url_fmt.format(e=tx * 5, n=ty * 5), dest, missing,  # sheet name = SW corner in hectometres
+                  stop=stop, paused=dest.with_suffix(".paused"))
+    if data is None:
         return None
-    except (urllib.error.URLError, TimeoutError) as err:
-        print(f"    skipped ({err}): {url}")
-        return None
-    lines = text.split("\n", 6)
+    lines = data.decode("ascii").split("\n", 6)
     header = {k.lower(): float(v) for k, v in (line.split() for line in lines[:6])}
     rows, cols, cell = int(header["nrows"]), int(header["ncols"]), header["cellsize"]
     heights = np.array(lines[6].split(), dtype=np.float32).reshape(rows, cols)
@@ -171,36 +285,125 @@ def _download_sheet(tx, ty, dest, missing, url_fmt):
     return dest
 
 
-def pat05_paths(bbox, download=True, url_fmt=PAT05_URL, subdir="pat05"):
+def pat05_paths(bbox, download=True):
     for key in utm32_keys(bbox, 500, PAT_EXTENT):
-        path = pat05_sheet(key, download, url_fmt, subdir)
+        path = pat05_sheet(key, download)
         if path:
             yield str(path)
 
 
-def pat05_prefetch(bboxes, max_new=None, url_fmt=PAT05_URL, subdir="pat05"):
-    keys = sorted({k for bbox in bboxes for k in utm32_keys(bbox, 500, PAT_EXTENT)})
-    todo = [k for k in keys if not (CACHE_DIR / subdir / f"{k[0]}_{k[1]}.tif").exists()
-            and not (CACHE_DIR / subdir / f"{k[0]}_{k[1]}.missing").exists()]
-    if not todo:
-        return
-    if max_new is not None and len(todo) > max_new:
-        print(f"  PAT 0.5 m {subdir}: {len(todo)} sheet(s) missing, over the {max_new} limit -- not downloading")
-        return
-    print(f"  PAT 0.5 m {subdir}: {len(keys)} sheet(s) of 500 m, {len(todo)} to download (~8 MB each)")
-    with ThreadPoolExecutor(8) as pool:
-        for i, _ in enumerate(pool.map(partial(pat05_sheet, url_fmt=url_fmt, subdir=subdir), todo), 1):
-            if i % 100 == 0:
-                print(f"    {i}/{len(todo)} sheets")
+def _prefetch(bboxes, size, have, fetch, label, max_new, gone=None):
+    """Download, 8 at a time, the size-meter PAT files over bboxes that have(key) says
+    are not asked yet (None; else "tif", or "missing": the server lacks it) -- none if
+    they are more than max_new; none started once gone() is true. Returns where the
+    files still lack, for the next source: a WGS84 point bbox at each such file's
+    centre. ponytail: points suit the PAT grids (500 m sheets nest in 1 km cells);
+    send boxes if a finer fallback grid ever comes."""
+    keys = sorted({k for bbox in bboxes for k in utm32_keys(bbox, size, PAT_EXTENT)})
+    todo = [k for k in keys if have(k) is None]
+    if todo and max_new is not None and len(todo) > max_new:
+        print(f"  {label}: {len(todo)} file(s) missing, over the {max_new} limit -- not downloading")
+    elif todo:
+        if max_new is None:  # a batch job; a page's tile requests show in its Settings instead
+            print(f"  {label}: {len(keys)} file(s) of {size} m, {len(todo)} to download")
+        with ThreadPoolExecutor(8) as pool:
+            for i, _ in enumerate(pool.map(lambda k: None if gone and gone() else fetch(k), todo), 1):
+                if i % 100 == 0:
+                    print(f"    {i}/{len(todo)} files")
+    lack = [k for k in keys if have(k) != "tif"]
+    if not lack:
+        return []
+    lons, lats = transform("EPSG:25832", "EPSG:4326", [(tx + 0.5) * size for tx, _ in lack], [(ty + 0.5) * size for _, ty in lack])
+    return [(lon, lat, lon, lat) for lon, lat in zip(lons, lats)]
 
 
-def pat05_dsm_paths(bbox, download=True):
-    """Cached PAT DSM (first return) sheets touching a WGS84 bbox."""
-    return pat05_paths(bbox, download, PAT05_DSM_URL, "pat05_dsm")
+def pat05_prefetch(bboxes, max_new=None, surface="dtm", gone=None, rank=None):
+    """~8 MB per sheet; the whole call shares one rank (see _sheet_slot; None: now)."""
+    rank = time.monotonic() if rank is None else rank
+    return _prefetch(bboxes, 500, partial(sheet_state, surface=surface), partial(pat05_sheet, surface=surface, rank=rank, gone=gone),
+                     f"PAT 0.5 m {surface}", max_new, gone)
 
 
-def pat05_dsm_prefetch(bboxes, max_new=None):
-    pat05_prefetch(bboxes, max_new, PAT05_DSM_URL, "pat05_dsm")
+pat05_dsm_prefetch = partial(pat05_prefetch, surface="dsm")
+
+
+# ---- PAT DSM (first return: tree tops, roofs), optionally despiked ----
+#
+# First returns also hit overhead wires: thin ridges 10-20 m over the ground. An
+# app that knows where its wires are sets DSM_WIRES = fn(utm_bounds) -> [UTM
+# LineString]; each sheet is then despiked once (the pixels within DESPIKE_M of a
+# wire become the median of the 2 * DESPIKE_M square around them) and cached in a
+# folder named after the filter's and the hook's code. Without the hook the raw
+# sheets are read. Callers read through dsm_paths only.
+DSM_WIRES = None
+DESPIKE_M = 8.0  # band half-width and window half-side
+DESPIKE_PCT = 50  # the median
+
+
+def despike(a, tf, lines, nodata=None, radius=DESPIKE_M):
+    """a (float32 grid, affine tf) with the pixels within `radius` m of the
+    LineStrings `lines` (a's CRS) replaced by the DESPIKE_PCT percentile of the
+    2 * radius square around them. Only the band pixels are computed (~0.1 s per
+    wire on a 1000 px sheet; a full percentile_filter is ~8 s)."""
+    if not lines:
+        return a
+    res = abs(tf.a)
+    mask = rasterize([(ln.buffer(radius), 1) for ln in lines], a.shape, transform=tf,
+                     dtype="uint8", all_touched=True).astype(bool)
+    r = int(round(radius / res))
+    bad = ~np.isfinite(a) if nodata is None else (~np.isfinite(a) | (a == nodata))
+    # ponytail: nodata counts as +inf (a high value), so it lifts the percentile a little
+    # near sheet holes; per-window valid counts if that matters.
+    win = sliding_window_view(np.pad(np.where(bad, np.inf, a), r, mode="edge"), (2 * r + 1,) * 2)
+    iy, ix = np.nonzero(mask & ~bad)
+    n = (2 * r + 1) ** 2
+    k = n * DESPIKE_PCT // 100
+    out = a.copy()
+    for s in range(0, len(iy), 4096):  # chunks: 4096 windows of 33 x 33 floats = 18 MB
+        y, x = iy[s:s + 4096], ix[s:s + 4096]
+        v = np.partition(win[y, x].reshape(-1, n), k, axis=1)[:, k]
+        out[y, x] = np.where(np.isfinite(v), v, a[y, x])
+    return out
+
+
+def dsm_version():
+    """"raw", or a hash of the despike filter and the wire hook: names the cleaned sheets' folder."""
+    if DSM_WIRES is None:
+        return "raw"
+    src = inspect.getsource(despike) + inspect.getsource(DSM_WIRES) + repr((DESPIKE_M, DESPIKE_PCT))
+    return hashlib.sha1(src.encode()).hexdigest()[:8]
+
+
+def dsm_sheet(key, download=True):
+    """The DSM sheet to read: raw, or its despiked copy (built on first use); None without the raw sheet."""
+    raw = pat05_sheet(key, download, "dsm")
+    if not raw or DSM_WIRES is None:
+        return raw
+    dest = CACHE_DIR / f"pat05_dsm_clean_{dsm_version()}" / f"{key[0]}_{key[1]}.tif"
+    if dest.exists():
+        return dest
+    with rasterio.open(raw) as ds:
+        prof, a = ds.profile, ds.read(1)
+        x0, y0, x1, y1 = ds.bounds
+        try:
+            lines = DSM_WIRES((x0 - DESPIKE_M, y0 - DESPIKE_M, x1 + DESPIKE_M, y1 + DESPIKE_M))
+        except Exception as err:  # no wires now: the raw sheet, not cached, so the next read tries again
+            print(f"    despike: no wires for sheet {key} ({err}), raw sheet used", flush=True)
+            return raw
+        a = despike(a, ds.transform, lines, ds.nodata)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_suffix(f".{os.getpid()}.{threading.get_ident()}.part")
+    with rasterio.open(part, "w", **prof) as out:
+        out.write(a, 1)
+    part.rename(dest)
+    return dest
+
+
+def dsm_paths(bbox, download=True):
+    for key in utm32_keys(bbox, 500, PAT_EXTENT):
+        path = dsm_sheet(key, download)
+        if path:
+            yield str(path)
 
 
 # Same DTM through the province's ArcGIS ImageServer: only whole meters
@@ -229,21 +432,13 @@ def pat_paths(bbox, download=True):
             yield str(path)
 
 
-def pat_prefetch(bboxes, max_new=None):
-    """~10 s per cell server-side, so fetch the whole corridor 8 at a time."""
-    keys = sorted({k for bbox in bboxes for k in utm32_keys(bbox, 1000, PAT_EXTENT)})
-    keys = [k for k in keys if not (CACHE_DIR / "pat" / f"{k[0]}_{k[1]}.tif").exists()]
-    if not keys:
-        return
-    if max_new is not None and len(keys) > max_new:
-        print(f"  PAT 1 m: {len(keys)} cell(s) missing, over the {max_new} limit -- not downloading")
-        return
-    print(f"  PAT 1 m: {len(keys)} cell(s) of 1 km to download")
-    with ThreadPoolExecutor(8) as pool:
-        list(pool.map(pat_cell, keys))
+def pat_prefetch(bboxes, max_new=None, gone=None, rank=None):
+    """~10 s per cell server-side. rank: unused (no download slots here)."""
+    return _prefetch(bboxes, 1000, lambda k: "tif" if pat_cell(k, download=False) else None, pat_cell,
+                     "PAT 1 m", max_new, gone)
 
 
-# Best first. Each: name, resolution (label), attribution (HTML, shown in the
+# Best first, per surface. Each: name, resolution (label), attribution (HTML, shown in the
 # map's attribution), color (coverage outline), bbox (WGS84 w,s,e,n quick
 # filter), paths(bbox, download) -> GDAL-openable paths of the files touching
 # bbox (download=False: only what's already cached), and optionally
@@ -251,14 +446,29 @@ def pat_prefetch(bboxes, max_new=None):
 # interactive_max: how many new files prefetch_bbox may download for one
 # request (the PAT sheet server gives ~140 KB/s per connection, ~1 min per
 # 8 MB sheet).
-SOURCES = [
-    {"name": "Trentino LiDAR (PAT)", "resolution": "0.5 m", "color": "#e53935",
+DTM = [
+    {"name": "TN LiDAR (PAT)", "resolution": "0.5 m", "color": "#e53935",
      "attribution": "DTM &copy; Provincia autonoma di Trento (CC BY 4.0)",
      "bbox": (10.4, 45.6, 12.0, 46.6), "paths": pat05_paths, "prefetch": pat05_prefetch, "interactive_max": 40},
-    {"name": "Trentino LiDAR (PAT, 1 m integer)", "resolution": "1 m", "color": "#fb8c00",
+    {"name": "TN LiDAR (PAT, 1 m integer)", "resolution": "1 m", "color": "#fb8c00",
      "attribution": "DTM &copy; Provincia autonoma di Trento (CC BY 4.0)",
      "bbox": (10.4, 45.6, 12.0, 46.6), "paths": pat_paths, "prefetch": pat_prefetch, "interactive_max": 150},
 ]
+# The DSM where its sheets are cached, the ground (DTM) elsewhere.
+DSM_LIDAR = {"name": "TN LiDAR DSM (PAT)", "resolution": "0.5 m", "color": "#2e7d32",
+             "attribution": "DSM &copy; Provincia autonoma di Trento (CC BY 4.0)",
+             "bbox": (10.4, 45.6, 12.0, 46.6), "paths": dsm_paths, "prefetch": pat05_dsm_prefetch, "interactive_max": 9}
+DSM = [DSM_LIDAR] + DTM
+SURFACES = {"dtm": DTM, "dsm": DSM}
+# What prefetch_bbox downloads per surface: the DSM's own sheets only, thus a page that
+# shows the DSM never waits for DTM sheets (its gaps take the DTM already cached, else Mapterhorn).
+DOWNLOADS = {"dtm": DTM, "dsm": [DSM_LIDAR]}
+# How a surface is enlarged past its data (display tiles finer than 0.5 m). The
+# DSM: a cubic B-spline, round tree crowns, heights moved by ~0.2 m (median), tops
+# ~0.7 m lower; an interpolating cubic (exact at the raw points) was measured
+# pointier than bilinear: the spikes are in the data, so a curve through them
+# keeps them and overshoots.
+UPSAMPLE = {"dtm": Resampling.bilinear, "dsm": Resampling.cubic_spline}
 
 
 # ---- rendering ----
@@ -281,28 +491,17 @@ def warp_fill(dst, paths, bounds, upsample=Resampling.bilinear):
     upsample: how data coarser than the tile is enlarged (cubic: an interpolating
     spline, smooth between the source points and exact at them)."""
     filled = False
+    lat = math.degrees(math.atan(math.sinh((bounds[1] + bounds[3]) / 2 / R)))
+    dst_m = (bounds[2] - bounds[0]) / DIM * math.cos(math.radians(lat))
     for path in paths:
         ds = open_ds(path)
         if ds is None:
             continue
-        tmp = np.full_like(dst, np.nan)
         # Average when shrinking finer data (0.5 m LiDAR into ~0.8 m pixels),
         # so slope isn't aliased; bilinear when enlarging coarser data.
         src_m = ds.res[0] * (111_000 if ds.crs.is_geographic else 1)
-        lat = math.degrees(math.atan(math.sinh((bounds[1] + bounds[3]) / 2 / R)))
-        dst_m = (bounds[2] - bounds[0]) / DIM * math.cos(math.radians(lat))
-        reproject(
-            source=rasterio.band(ds, 1), destination=tmp,
-            src_nodata=ds.nodata, dst_nodata=np.nan,
-            dst_transform=from_bounds(*bounds, DIM, DIM), dst_crs="EPSG:3857",
-            resampling=Resampling.average if src_m < dst_m else upsample,
-        )
-        # Some DTMs mark nodata with a huge negative instead of a nodata tag.
-        tmp[(tmp < -1000) | (tmp > 9000)] = np.nan
-        hole = np.isnan(dst) & ~np.isnan(tmp)
-        if hole.any():
-            dst[hole] = tmp[hole]
-            filled = True
+        filled |= warp_into(dst, rasterio.band(ds, 1), ds.nodata, from_bounds(*bounds, DIM, DIM), "EPSG:3857",
+                            Resampling.average if src_m < dst_m else upsample)
         if not np.isnan(dst).any():
             break
     return filled
@@ -328,6 +527,32 @@ def render(z, x, y, sources, download=True, upsample=Resampling.bilinear):
     return h, used
 
 
+def warp_into(dst, source, nodata, dst_transform, dst_crs, resampling, **src):
+    """Warp `source` (a rasterio band, or an array with src_transform/src_crs) into
+    the still-NaN pixels of dst; True if it filled any."""
+    tmp = np.full_like(dst, np.nan)
+    reproject(source=source, destination=tmp, src_nodata=nodata, dst_nodata=np.nan,
+              dst_transform=dst_transform, dst_crs=dst_crs, resampling=resampling, **src)
+    # Some DTMs mark nodata with a huge negative instead of a nodata tag.
+    tmp[(tmp < -1000) | (tmp > 9000)] = np.nan
+    hole = np.isnan(dst) & ~np.isnan(tmp)
+    dst[hole] = tmp[hole]
+    return bool(hole.any())
+
+
+def lidar_grid(shape, dst_transform, dst_crs, sources, resampling=Resampling.bilinear):
+    """Heights on a grid from the cached files of `sources` only (no download, no
+    fallback): NaN where none covers a pixel."""
+    wsen = transform_bounds(dst_crs, "EPSG:4326", *array_bounds(*shape, dst_transform))
+    z = np.full(shape, np.nan, np.float32)
+    for src in sources:
+        for path in src["paths"](wsen, False):
+            ds = open_ds(path)
+            if ds is not None:
+                warp_into(z, rasterio.band(ds, 1), ds.nodata, dst_transform, dst_crs, resampling)
+    return z
+
+
 def fill_base(h, z, x, y):
     """Fill the NaN pixels of tile (z, x, y) from Mapterhorn -- a DTM that matches
     the LiDAR and is what the browser shows past the baked tiles, so zooming
@@ -347,8 +572,27 @@ def fill_base(h, z, x, y):
             break
     else:
         bounds = tile_bounds(z, x, y)
-        warp_fill(h, list(BASE["paths"](transform_bounds("EPSG:3857", "EPSG:4326", *bounds))), bounds)
+        warp_fill(h, list(copernicus_paths(transform_bounds("EPSG:3857", "EPSG:4326", *bounds))), bounds)
     h[np.isnan(h)] = 0
+
+
+def base_mosaic(wsen, z=15):
+    """Mapterhorn (else Copernicus) heights over a WGS84 bbox as one EPSG:3857
+    array and its transform; NaN where nothing answers -- the fallback under
+    lidar_grid."""
+    w, s, e, n = wsen
+    size = 2 * ORIGIN / 2 ** z
+    (mx0, my0), (mx1, my1) = merc(w, s), merc(e, n)
+    tx0, tx1 = int((mx0 + ORIGIN) // size), int((mx1 + ORIGIN) // size)
+    ty0, ty1 = int((ORIGIN - my1) // size), int((ORIGIN - my0) // size)
+    m = np.empty(((ty1 - ty0 + 1) * DIM, (tx1 - tx0 + 1) * DIM), np.float32)
+    for ty in range(ty0, ty1 + 1):
+        for tx in range(tx0, tx1 + 1):
+            h = np.full((DIM, DIM), np.nan, np.float32)
+            fill_base(h, z, tx, ty)
+            m[(ty - ty0) * DIM:(ty - ty0 + 1) * DIM, (tx - tx0) * DIM:(tx - tx0 + 1) * DIM] = h
+    m[m == 0] = np.nan  # fill_base's "nothing answered"; no real 0 m ground in the Alps
+    return m, from_origin(-ORIGIN + tx0 * size, ORIGIN - ty0 * size, size / DIM, size / DIM)
 
 
 def downsample_children(out_dir, z, x, y, built):
@@ -429,7 +673,7 @@ def _downsample_to(out_dir, z, item):
     encode(h, tile_path(out_dir, z, x, y))
 
 
-def bake_area(area, out_dir, maxzoom=17, sources=SOURCES, minzoom=MINZOOM, resume=False):
+def bake_area(area, out_dir, maxzoom=17, sources=DTM, minzoom=MINZOOM, resume=False):
     """Bake every maxzoom tile touching `area` (an EPSG:3857 geometry) that has
     high-res data, then each lower zoom down to minzoom from its children, into
     out_dir/{z}/{x}/{y}.webp plus out_dir/index.json for engine/js/dem.js.
@@ -439,11 +683,7 @@ def bake_area(area, out_dir, maxzoom=17, sources=SOURCES, minzoom=MINZOOM, resum
     footprints = {s["name"]: [] for s in sources}
     todo = list(tiles_covering(area, maxzoom))
     print(f"z{maxzoom}: {len(todo)} tile(s) in area")
-    bboxes = [transform_bounds("EPSG:3857", "EPSG:4326", *tile_bounds(maxzoom, x, y)) for x, y in todo]
-    for src in sources:
-        if "prefetch" in src:
-            w, s_, e, n = src["bbox"]
-            src["prefetch"]([b for b in bboxes if not (b[2] < w or b[0] > e or b[3] < s_ or b[1] > n)])
+    _prefetch_chain([transform_bounds("EPSG:3857", "EPSG:4326", *tile_bounds(maxzoom, x, y)) for x, y in todo], sources)
     # One process per core: threads stall on the GIL (measured 1.8x on 22 cores).
     with ProcessPoolExecutor() as pool:
         job = partial(_bake_tile_to, out_dir, maxzoom, sources, resume)
@@ -483,23 +723,42 @@ def bake_area(area, out_dir, maxzoom=17, sources=SOURCES, minzoom=MINZOOM, resum
     return index
 
 
-def bake_tile(z, x, y, sources=SOURCES, download=False, upsample=Resampling.bilinear):
-    """One terrain-RGB WebP tile straight from the sources (any zoom: finer data
-    is area-averaged), or None where no high-res source has data. By default
-    only from files already cached -- see prefetch_bbox."""
-    h, _ = render(z, x, y, sources, download, upsample)
+def bake_tile(z, x, y, surface="dtm", download=False):
+    """One terrain-RGB WebP tile of a surface ("dtm" or "dsm") straight from its
+    sources (any zoom: finer data is area-averaged), or None where no high-res
+    source has data. By default only from files already cached -- see prefetch_bbox."""
+    h, _ = render(z, x, y, SURFACES[surface], download, UPSAMPLE[surface])
     return None if h is None else encode_bytes(h)
 
 
-def prefetch_bbox(south, west, north, east, sources=SOURCES):
-    """Download what each source has for a WGS84 bbox, unless that's more new
-    files than the source's interactive_max (then the cached ones and the
-    fallbacks have to do)."""
-    bbox = (west, south, east, north)
+def _prefetch_chain(bboxes, sources, interactive=False, gone=None):
+    """Each source's prefetch over WGS84 bboxes, best first: a fallback only where the
+    sources before it lack files (and past their bbox). interactive: at most each
+    source's interactive_max new files (then the cached ones and the fallbacks have to
+    do). gone: see pat05_sheet. One rank for all (see _sheet_slot)."""
+    rank = time.monotonic()
     for src in sources:
+        if not bboxes or (gone and gone()):
+            return
+        if "prefetch" not in src:
+            continue
         w, s, e, n = src["bbox"]
-        if "prefetch" in src and not (east < w or west > e or north < s or south > n):
-            src["prefetch"]([bbox], src.get("interactive_max"))
+        out = [b for b in bboxes if b[2] < w or b[0] > e or b[3] < s or b[1] > n]
+        inside = [b for b in bboxes if b not in out]
+        bboxes = out + (src["prefetch"](inside, src.get("interactive_max") if interactive else None, gone=gone, rank=rank) if inside else [])
+
+
+def prefetch_bbox(south, west, north, east, surface="dtm", gone=None):
+    """Download what a surface's sources have for a WGS84 bbox (DOWNLOADS): see _prefetch_chain."""
+    _prefetch_chain([(west, south, east, north)], DOWNLOADS[surface], True, gone)
+
+
+def missing_sheets(south, west, north, east, surface="dtm"):
+    """How many of the surface's 0.5 m sheets over a WGS84 bbox are not on disk yet (not
+    asked, or downloading): a tile over them is partial, it can still change.
+    prefetch_bbox downloads them when they are at most DOWNLOADS[surface][0]'s interactive_max.
+    ponytail: the first source only; a 1 m PAT fallback cell can still arrive after it."""
+    return sum(sheet_state(k, surface) is None for k in utm32_keys((west, south, east, north), 500, PAT_EXTENT))
 
 
 # Mapterhorn: open terrain tiles (terrarium WebP, 512 px), a composite of the
@@ -518,21 +777,10 @@ def _mapterhorn_tile(z, x, y):
     if missing.exists():
         return None
     if not path.exists():
-        url = MAPTERHORN_URL.format(z=z, x=x, y=y)
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=60) as r:
-                data = r.read()
-        except urllib.error.HTTPError as err:
-            if err.code == 404:
-                missing.parent.mkdir(parents=True, exist_ok=True)
-                missing.touch()
+        data = _fetch(MAPTERHORN_URL.format(z=z, x=x, y=y), path, missing, timeout=60, log=False)
+        if data is None:
             return None
-        except (urllib.error.URLError, TimeoutError):
-            return None
-        path.parent.mkdir(parents=True, exist_ok=True)
-        part = path.with_suffix(f".{os.getpid()}.part")  # bake workers may race on a tile
-        part.write_bytes(data)
-        part.rename(path)
+        _write_atomic(path, data)
     rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
     return rgb[..., 0] * 256 + rgb[..., 1] + rgb[..., 2] / 256 - 32768
 
@@ -556,10 +804,10 @@ def _sample_mapterhorn(lat, lon):
     return None
 
 
-def sample_points(lats, lons, sources=SOURCES, download=False, with_source=False):
+def sample_points(lats, lons, sources=DTM, download=False, with_source=False, fallback=True):
     """Heights (m) at WGS84 points: the best source covering each (by default only
-    from files already cached -- see prefetch_bbox), else Mapterhorn's tiles;
-    None where nothing answers. Nearest cell for the cached files (0.5-1 m);
+    from files already cached -- see prefetch_bbox), else Mapterhorn's tiles
+    (fallback=False: not); None where nothing answers. Nearest cell for the cached files (0.5-1 m);
     bilinear on Mapterhorn's coarser tiles. with_source: also return the name of
     the source that answered each point ("Mapterhorn", or None)."""
     out = [None] * len(lats)
@@ -598,7 +846,7 @@ def sample_points(lats, lons, sources=SOURCES, download=False, with_source=False
                 if v != ds.nodata and -1000 < v < 9000:
                     out[i], src_of[i] = float(v), src["name"]
     for i, v in enumerate(out):
-        if v is None:
+        if v is None and fallback:
             out[i] = _sample_mapterhorn(lats[i], lons[i])
             src_of[i] = "Mapterhorn" if out[i] is not None else None
     return (out, src_of) if with_source else out

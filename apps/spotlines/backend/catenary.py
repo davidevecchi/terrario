@@ -183,7 +183,7 @@ def rig(d, ground, rig_a, rig_b, min_clear, H0, w, EA, W, dyn=1.0, sag=None):
 
     d: (P,) spans [m]. ground: (P, K) ground heights from A to B, K evenly spaced.
     rig_a, rig_b: (P,) or scalar rig heights above the ends' ground [m]
-    (anchors.rig_height: 1.5 m + CHM / 4). The walker (static weight W) must keep
+    (anchors.rig_height: max(1.5 m, CHM / 4)). The walker (static weight W) must keep
     min_clear above the ground wherever they stand.
     w is the weight per metre hanging on the main line: its own plus a backup's.
     With sag (the walker's mid-span sag as a fraction of the span) the pre-tension is solved

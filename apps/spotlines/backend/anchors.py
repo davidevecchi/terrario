@@ -4,7 +4,7 @@ A point is an anchor when something can hold the line there (a tree, rock, a
 cliff edge, a guard rail...) and, in at least one direction, a level line from its
 rig point takes off soon enough: it passes the fall test (2 leash + sag above the
 surface, or the Max drop) from a distance t on, out to MARCH_M, without touching the
-surface on the way; t at most fail_frac x the mean line length. Works on a 1 m grid in EPSG:25832 (the
+surface on the way; t at most the Unwalkable ends length (fail_allow of the mean line length). Works on a 1 m grid in EPSG:25832 (the
 PAT LiDAR grid). prepare() does the costly ray march once per area (measured
 from the ground), evaluate() applies the fall rules to it; both are pure,
 so tests can feed them a synthetic terrain. The map reads 500 m UTM tiles of
@@ -27,7 +27,6 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
-import rasterio
 import shapely
 from numpy.lib.stride_tricks import sliding_window_view
 from rasterio import features
@@ -43,7 +42,7 @@ from shapely.strtree import STRtree
 from mapengine import dem, osm
 from mapengine.cache import CACHE_ROOT
 
-from . import areas, catenary, climbing, dsm_clean, infra
+from . import areas, catenary, climbing, infra
 from .geometry import _element_geom, build_all_indices
 from .landuse import _BLOCKED, _LABELS, get_or_fetch_raster
 from .landuse import labels as _labels
@@ -52,10 +51,11 @@ from .overpass import above_ground, fetch_osm, parse_osm
 UTM = "EPSG:25832"
 N_DIRS = 32
 EXTRA_KEYS = frozenset({"sport", "climbing", "boundary", "hazard", "communication", "trolley_wire"})  # not in feature_map's keys
-STRIDE = 2             # cell candidates on a 2 m lattice, each at its block's highest cell (the view thins to PAIR_THIN = 5 m)
+STRIDE = 2             # cell candidates on a 2 m lattice, each at its block's highest cell (the view thins them: thin_ellipsoid)
 
-# Rig height h_A of every anchor: RIG_BASE + RIG_CHM x the canopy height (CHM = DSM - DTM
-# at the anchor; 0 where there is no DSM): 1.5 m on bare rock, 6.5 m in a 20 m tree.
+# Rig height h_A: a tree or forest anchor (and a hand line's end): max(RIG_BASE, RIG_CHM x the canopy height)
+# (CHM = DSM - DTM at the anchor; 0 where there is no DSM): 5 m in a 20 m tree, 1.5 m at least from the ground.
+# Every other anchor (rock, guard rail): max(DSM, DTM + RIG_BASE) (CHM or RIG_BASE, the higher).
 RIG_BASE, RIG_CHM = 1.5, 0.25
 
 # Rock signal term (measured on 8 cached LiDAR areas).
@@ -83,13 +83,13 @@ ROCK_TAGS = {"bare_rock", "rock", "stone", "arete", "scree", "earth_bank", "bloc
 # anchor folds the trust in the point: type x rock signal (rock types) x 0.3 on the
 # coarse DEM x 0.5 if the OSM cliff faces elsewhere. Access is the reach filter's job.
 WEIGHTS = {"takeoff": 0.4, "anchor": 0.3, "sector": 0.3}
-# Points: one per block of PAIR_THIN x PAIR_THIN m (UTM-aligned; it divides TILE_M), the
-# green cell with the best pick score: the anchor score + TOP_W x top, top = 1 at the
-# block's highest rig point, 0 at TOP_M below it. The view also shows the best of each
-# other PAIR_THIN m height band of the block (display only, not line ends).
+# Points (the view): greedy by the pick score, each kept rig point owns an ellipsoid of
+# THIN_H x THIN_H x THIN_V m (diameters) that no other kept one overlaps (thin_ellipsoid). Pick
+# score: the anchor score + TOP_W x top, top = 1 at the highest rig point within the exclusion,
+# 0 at TOP_M below it. analyse() thins to plan blocks instead (best_per_block).
 TOP_W, TOP_M = 0.3, 1.0
 WARN_FACTOR = 0.7
-PAIR_THIN = 5.0  # m: one point per block of this side
+THIN_H, THIN_V = 10.0, 5.0  # m: the ellipsoid's diameters in the plan and in height: kept centres at least this far apart
 
 
 # ---------------------------------------------------------------------------
@@ -175,17 +175,12 @@ def ground(grid: Grid):
     """(z, lidar): DTM heights on the grid and where they come from PAT LiDAR.
     0.5 m sheets go in with a 2×2 maximum (higher ground is the safe side for both
     tests); Mapterhorn fills the rest (bilinear)."""
-    wsen = transform_bounds(UTM, "EPSG:4326", grid.x0, grid.ytop - grid.ny, grid.x0 + grid.nx, grid.ytop)
-    z = np.full(grid.shape, np.nan, np.float32)
-    for src in dem.SOURCES:
-        for path in src["paths"](wsen, False):  # the endpoint prefetched them
-            ds = dem.open_ds(path)
-            if ds is not None:
-                _fill(z, rasterio.band(ds, 1), ds.nodata, grid, Resampling.max)
+    z = dem.lidar_grid(grid.shape, grid.transform, UTM, dem.DTM, Resampling.max)  # the endpoint prefetched them
     lidar = ~np.isnan(z)
     if not lidar.all():
-        m, mt = _mapterhorn_mosaic(wsen)
-        _fill(z, m, np.nan, grid, Resampling.bilinear, src_transform=mt, src_crs="EPSG:3857")
+        wsen = transform_bounds(UTM, "EPSG:4326", grid.x0, grid.ytop - grid.ny, grid.x0 + grid.nx, grid.ytop)
+        m, mt = dem.base_mosaic(wsen)
+        dem.warp_into(z, m, np.nan, grid.transform, UTM, Resampling.bilinear, src_transform=mt, src_crs="EPSG:3857")
     return z, lidar
 
 
@@ -199,65 +194,21 @@ def dsm_surface(grid: Grid, z, fill=True):
     """The PAT DSM (first return: tree tops, roofs) on the grid, 2 x 2 maximum of
     the 0.5 m sheets; the DTM z where a sheet is missing, and never below z
     (fill=False: NaN where a sheet is missing, for prepare's canopy)."""
-    wsen = transform_bounds(UTM, "EPSG:4326", grid.x0, grid.ytop - grid.ny, grid.x0 + grid.nx, grid.ytop)
-    S = np.full(grid.shape, np.nan, np.float32)
-    for path in dsm_clean.paths(wsen, False):  # the caller prefetched the raw sheets
-        ds = dem.open_ds(path)
-        if ds is not None:
-            _fill(S, rasterio.band(ds, 1), ds.nodata, grid, Resampling.max)
+    S = dem.lidar_grid(grid.shape, grid.transform, UTM, [dem.DSM_LIDAR], Resampling.max)  # the caller prefetched them
     return np.where(np.isnan(S), z, np.fmax(S, z)).astype(np.float32) if fill else S
 
 
 def rig_height(lats, lons, ground):
-    """The rig height of a line end at WGS84 points, as every finder anchor's: RIG_BASE +
-    RIG_CHM x CHM, CHM = the cached DSM (dsm_along) - ground; 0 where the DSM is unknown."""
-    return RIG_BASE + RIG_CHM * np.fmax(dsm_along(lats, lons) - np.asarray(ground, float), 0)
+    """The rig height of a line end at WGS84 points, as a finder tree's (a hand line's end has no type): max(RIG_BASE,
+    RIG_CHM x CHM), CHM = the cached DSM (dsm_along) - ground; 0 where the DSM is unknown."""
+    return np.maximum(RIG_BASE, RIG_CHM * np.fmax(dsm_along(lats, lons) - np.asarray(ground, float), 0))
 
 
 def dsm_along(lats, lons):
     """DSM heights (first return: tree tops, roofs; despiked) at WGS84 points from the cached PAT
     sheets (no download); NaN where no sheet covers a point."""
-    out = np.full(len(lats), np.nan)
-    for path in dsm_clean.paths((min(lons), min(lats), max(lons), max(lats)), False):
-        ds = dem.open_ds(path)
-        if ds is None:
-            continue
-        xs, ys = transform("EPSG:4326", ds.crs, list(lons), list(lats))
-        r, c = rasterio.transform.rowcol(ds.transform, xs, ys)
-        r, c = np.array(r), np.array(c)
-        inside = (r >= 0) & (r < ds.height) & (c >= 0) & (c < ds.width)
-        if inside.any():
-            a = ds.read(1)
-            v = a[r[inside], c[inside]].astype(float)
-            v[(v == ds.nodata) | (v < -1000) | (v > 9000)] = np.nan
-            out[inside] = np.where(np.isnan(out[inside]), v, out[inside])
-    return out
-
-
-def _fill(dst, source, nodata, grid, resampling, **src):
-    tmp = np.full_like(dst, np.nan)
-    reproject(source=source, destination=tmp, src_nodata=nodata, dst_nodata=np.nan,
-              dst_transform=grid.transform, dst_crs=UTM, resampling=resampling, **src)
-    tmp[(tmp < -1000) | (tmp > 9000)] = np.nan
-    hole = np.isnan(dst) & ~np.isnan(tmp)
-    dst[hole] = tmp[hole]
-
-
-def _mapterhorn_mosaic(wsen, z=15):
-    """Mapterhorn (else Copernicus) heights over a WGS84 bbox as one EPSG:3857 array."""
-    w, s, e, n = wsen
-    size = 2 * dem.ORIGIN / 2 ** z
-    (mx0, my0), (mx1, my1) = dem.merc(w, s), dem.merc(e, n)
-    tx0, tx1 = int((mx0 + dem.ORIGIN) // size), int((mx1 + dem.ORIGIN) // size)
-    ty0, ty1 = int((dem.ORIGIN - my1) // size), int((dem.ORIGIN - my0) // size)
-    m = np.empty(((ty1 - ty0 + 1) * dem.DIM, (tx1 - tx0 + 1) * dem.DIM), np.float32)
-    for ty in range(ty0, ty1 + 1):
-        for tx in range(tx0, tx1 + 1):
-            h = np.full((dem.DIM, dem.DIM), np.nan, np.float32)
-            dem.fill_base(h, z, tx, ty)
-            m[(ty - ty0) * dem.DIM:(ty - ty0 + 1) * dem.DIM, (tx - tx0) * dem.DIM:(tx - tx0 + 1) * dem.DIM] = h
-    m[m == 0] = np.nan  # fill_base's "nothing answered"; no real 0 m ground in the Alps
-    return m, from_origin(-dem.ORIGIN + tx0 * size, dem.ORIGIN - ty0 * size, size / dem.DIM, size / dem.DIM)
+    v = dem.sample_points(list(lats), list(lons), [dem.DSM_LIDAR], fallback=False)
+    return np.array([np.nan if h is None else h for h in v], float)
 
 
 _lab_memo: OrderedDict = OrderedDict()  # id(image) -> (image, labels)
@@ -490,12 +441,14 @@ def _wedge(x, y, a_deg, width_deg, r):
 # t is the take-off distance. prepare() marches MARCH_M in N_DIRS directions and keeps per
 # distance bin the highest surface and the highest park-line blocker above z(p);
 # evaluate() applies the fall rules (Fall) to them by arithmetic.
-MARCH_M = 32.0
+MARCH_M = 30.0
 MARCH_PAD = math.ceil(MARCH_M + 5)  # m a tile's grid reads around the tile
-BINS = np.array([2, 4, 6, 8, 12, 16, 24, 32], float)  # bin far ends (m); a bin holds the maximum over it
+BINS = np.array([2, 5, 10, 15, 20, 25, 30], float)  # bin far ends (m, 5 m steps = the Unwalkable ends field's); a bin holds the maximum over it
 BIN0 = np.r_[0.0, BINS[:-1]]  # bin starts: the take-off distances
-FAIL_FRAC = 0.3  # default: the share of a line where the fall test may fail, at its ends only, both ends together (10 % + 20 %...)
-X_END_MIN = 5.0  # m: the take-off test runs to half the mean length, at least this (half the Highline scale's 10 m)
+FAIL_M = 30.0  # m, default: the length of a line where the fall test may fail, at its ends only, both ends together (Unwalkable ends)
+SAG_K = 1.2  # the custom fall test: need = 2 leash + SAG_K x sag (the ISA's own is 2 (leash + sag), reported only)
+FAIL_CAP = 0.5  # ...but at most this share of the line: the passing part holds the midpoint
+X_END_MIN = 5.0  # m: the take-off test runs to half the shortest length, at least this (half the Highline scale's 10 m)
 WIRE_HALF_M = 11.0  # m: the aerial corridor's half-width (22 m wide) round an aerial way: no anchor in it, no ray through it
 # Reach: an anchor must be at most a distance from the nearest highway=* (road,
 # track, path) and at most a height above or below that point. Measured in
@@ -505,33 +458,41 @@ REACH_M = 1000.0
 REACH_DEFAULT = (500.0, 50.0)  # (m, m), the UI's defaults
 
 
+def fail_allow(fail_m, L):
+    """The fail zones' allowed length at the two ends of a line of length L together (sa + sb): fail_m, at most FAIL_CAP x L."""
+    return np.minimum(fail_m, FAIL_CAP * L)
+
+
 class Fall(NamedTuple):
     """The fall rules of the anchor stage: at x m from the anchor the level line must be
-    need0 + smid 4 (x/L)(1 - x/L) above the surface (smid: the walker's mid-span sag on a
-    line of the mean length L), from the take-off on out to x_end (half of L: a line's
+    need0 + smid 4 (x/L)(1 - x/L) above the surface (smid: 0 with the sag in need0: the walker's
+    sag with the walker at fail_m, fail_sag, on a line of the shortest length L), from the take-off on out to x_end (half of L: a line's
     passing part holds its midpoint; X_END_MIN..MARCH_M); allow: the take-off distance
-    allowed (fail_frac x L)."""
+    allowed (fail_m, not capped by L)."""
     need0: float
     smid: float
     L: float
     allow: float
     x_end: float
+    tilt: float = 0.0  # tan of the line tilt maximum: the line rises this much per metre away from the anchor (best case; find_pairs checks the real chord)
 
 
 def fall_rules(isa=None, lengths=(15.0, 50.0)):
     """Fall from the line rules (isa: as find_pairs'; None: the line need only stay above
-    the surface) for the mean of the length range."""
+    the surface) for L = max(min length, min(max length, Unwalkable ends))."""
     isa = isa or {}
-    L = (lengths[0] + lengths[1]) / 2
+    L = max(lengths[0], min(lengths[1], float(isa.get("fail_m", FAIL_M))))  # the anchor's line length: Unwalkable ends, kept in the range
     if isa.get("max_drop_m") is not None:
         need0, smid = float(isa["max_drop_m"]), 0.0
     elif "leash_m" in isa:
-        need0 = 2 * isa["leash_m"]
-        smid = float(np.nan_to_num(isa_sag(np.array([L]), np.array([0.0]), isa)[0], nan=1e3))
+        rise = L * math.tan(math.radians(min(isa.get("max_slope", 0.0), 89.0)))  # the line's maximum rise (up), not level
+        need0 = 2 * isa["leash_m"] + SAG_K * float(np.nan_to_num(fail_sag(np.array([L]), np.array([rise]), {**isa, "backup": False})[0], nan=1e3))
+        smid = 0.0
     else:
         need0, smid = 0.0, 0.0
-    return Fall(round(need0, 2), round(smid, 2), round(L, 1), round(isa.get("fail_frac", FAIL_FRAC) * L, 1),
-                float(np.clip(round(L / 2, 1), X_END_MIN, MARCH_M)))
+    return Fall(round(need0, 2), round(smid, 2), round(L, 1), round(float(fail_allow(isa.get("fail_m", FAIL_M), L)), 1),  # the anchor's take-off: min(Unwalkable ends, 0.5 L)
+                float(np.clip(round(max(L / 2, 2 * float(fail_allow(isa.get("fail_m", FAIL_M), L))), 1), X_END_MIN, MARCH_M)),
+                math.tan(math.radians(min(isa.get("max_slope", 0.0), 89.0))))  # past the take-off allowed, and twice it for the heat's near misses
 
 
 class Core:
@@ -544,7 +505,7 @@ def prepare(grid: Grid, inner, z, lidar, feats, lu, legacy=None, clearance=1.0,
             ground_at=None, S=None, reach=REACH_DEFAULT):
     """The ray march for every candidate, measured from its own ground, so that
     evaluate() can apply any fall rules without marching again. The rig height
-    hc = RIG_BASE + RIG_CHM x CHM at the candidate's cell. S: the top surface (dsm_surface,
+    hc = max(RIG_BASE, RIG_CHM x CHM) at the candidate's cell. S: the top surface (dsm_surface,
     or None: the DTM z itself); the rig point, slopes, rock signal, reach and the
     ground under blockers read the ground z. Shapes (P, N_DIRS, len(BINS)):
     sprof = the highest rise of S above z(p) in each distance bin, except within
@@ -577,14 +538,14 @@ def prepare(grid: Grid, inner, z, lidar, feats, lu, legacy=None, clearance=1.0,
     built = sum(rast(r, 2.0) for r in ("building", "built", "structure", "bridge")) > 0
     canopy = has_dsm & (S - z >= CANOPY_M) & ~built
     chm = S - z  # 0 where there is no DSM
-    rig_h = RIG_BASE + RIG_CHM * chm
+    rig_h = np.maximum(RIG_BASE, RIG_CHM * chm)
     forest = canopy | (~has_dsm & ((rast("forest") > 0) | (lu == _LABELS.index("forest"))))
 
     # Prefilter (safe): a live direction needs the level line CLEAR_MIN above the
     # surface out to MARCH_M, so some cell within MARCH_M must lie that low: the lowest
     # S over a square that holds every cell the bilinear samples read.
     Smin = _sep(S, math.ceil(MARCH_M) + 2, np.min, mode="const", fill=np.inf)
-    pre = z + rig_h - CLEAR_MIN - Smin >= 0
+    pre = z + np.fmax(rig_h, chm) - CLEAR_MIN - Smin >= 0  # the higher of the two rigs (the others: max(DSM, DTM + RIG_BASE))
     cx0, cy0, cx1, cy1 = inner
     gx, gy = grid.xy(np.arange(grid.ny), np.arange(grid.nx))
     inside = ((gy >= cy0) & (gy < cy1))[:, None] & ((gx >= cx0) & (gx < cx1))[None, :]
@@ -645,9 +606,10 @@ def prepare(grid: Grid, inner, z, lidar, feats, lu, legacy=None, clearance=1.0,
     rr, cc = grid.rc(px, py)
     ok_in = (rr >= 0) & (rr < grid.ny) & (cc >= 0) & (cc < grid.nx)
     hc = np.zeros(len(cand))
-    hc[ok_in] = rig_h[rr[ok_in], cc[ok_in]]  # each candidate's rig height
-    keep = np.zeros(len(cand), bool)
     ri, ci = rr[ok_in], cc[ok_in]
+    forest_c = np.array([k[2] in ("tree", "forest") for k in cand], bool)[ok_in]
+    hc[ok_in] = np.where(forest_c, rig_h[ri, ci], np.maximum(chm[ri, ci], RIG_BASE))  # each candidate's rig height: forest 1/4 CHM (at least 1.5 m), the others max(DSM, DTM + 1.5 m)
+    keep = np.zeros(len(cand), bool)
     keep[ok_in] = inside[ri, ci] & ~bad[ri, ci] & ~lu_bad[ri, ci] & (grid.sampler(z)(px[ok_in], py[ok_in]) + hc[ok_in] - CLEAR_MIN - Smin[ri, ci] >= 0)
     idx = np.nonzero(keep)[0]
     cand = [cand[i] for i in idx]
@@ -780,31 +742,38 @@ def near_path(px, py, zc, paths, reach, ground_at):
     return ok
 
 
-def best_per_block(ids, xs, ys, rig, score, b, zs=None):
-    """(picks, extra). picks: one id per block of b x b m (b <= 0: all), the best by
-    score + TOP_W x top, top = 1 at the highest rig point among the ids compared, 0 at
-    TOP_M below it. extra (zs, the ground heights, given): in each block, the best of
-    each b m height band (z // b) that holds no pick, so that a steep side shows more
-    than one point per block; [] without zs."""
+def best_per_block(ids, xs, ys, rig, score, b):
+    """One id per block of b x b m (b <= 0: all), the best by score + TOP_W x top,
+    top = 1 at the highest rig point among the ids compared, 0 at TOP_M below it."""
     def pick(m):
         top = max(rig[i] for i in m)
         return max(m, key=lambda i: score[i] + TOP_W * max(0.0, 1 - (top - rig[i]) / TOP_M))
     if b <= 0:
-        return list(ids), []
+        return list(ids)
     blocks = {}
     for i, x, y in zip(ids, xs, ys):
         blocks.setdefault((x // b, y // b), []).append(i)
-    out = [pick(m) for m in blocks.values()]
-    if zs is None:
-        return out, []
-    z, extra = dict(zip(ids, zs)), []
-    for m, p in zip(blocks.values(), out):
-        bands = {}
-        for i in m:
-            bands.setdefault(z[i] // b, []).append(i)
-        bands.pop(z[p] // b)
-        extra += [pick(n) for n in bands.values()]
-    return out, extra
+    return [pick(m) for m in blocks.values()]
+
+
+def thin_ellipsoid(ids, xs, ys, rig, score):
+    """The ids kept so that no two rig points (x, y, rig) lie within one ellipsoid of THIN_H
+    across and THIN_V high of each other (each owns half of that, none overlap), greedy by
+    score + TOP_W x top, top = 1 at the highest rig point within that ellipsoid, 0 at TOP_M
+    below it: a steep face keeps a point every THIN_V m of height, flat ground one per ~140 m².
+    ponytail: per tile, so two points on the two sides of a tile edge can both stay."""
+    if not len(ids):
+        return []
+    r = np.array([rig[i] for i in ids])
+    nb = cKDTree(np.c_[xs, ys, r * (THIN_H / THIN_V)]).query_ball_point(
+        np.c_[xs, ys, r * (THIN_H / THIN_V)], THIN_H * (1 - 1e-9))  # inside the ellipsoid (itself included)
+    pri = [score[i] + TOP_W * max(0.0, 1 - (r[n].max() - r[k]) / TOP_M) for k, (i, n) in enumerate(zip(ids, nb))]
+    alive, out = np.ones(len(ids), bool), []
+    for k in np.argsort(pri, kind="stable")[::-1]:
+        if alive[k]:
+            out.append(ids[k])
+            alive[nb[k]] = False
+    return out
 
 
 def takeoff(k_: Core, fall: Fall, bound=False):
@@ -824,6 +793,7 @@ def takeoff(k_: Core, fall: Fall, bound=False):
     nl = int(np.searchsorted(BIN0, fall.x_end))  # the bins before x_end: a prefix
     x = np.clip(BINS[:nl] / fall.L, 0, 1)
     thr = k_.hc[pi, None].astype(np.float32) - (fall.need0 + fall.smid * 4 * x * (1 - x)).astype(np.float32)  # surface at most this
+    thr += (BIN0[:nl] * fall.tilt).astype(np.float32)  # the rising line: its height at the bin's start, the lowest in the bin
     fail = k_.sprof[pi, di, :nl].astype(np.float32) > thr
     last = nl - 1 - fail[:, ::-1].argmax(axis=1)  # the last failing bin: the take-off is at its end
     if bound:
@@ -838,7 +808,7 @@ def takeoff(k_: Core, fall: Fall, bound=False):
     return t
 
 
-def evaluate(k_: Core, fall: Fall | None = None, stats=None, thin_r=2.0, heat_only=False, bands=False):
+def evaluate(k_: Core, fall: Fall | None = None, stats=None, thin_r=2.0, heat_only=False, ellipsoid=False):
     """(anchors, heat) of a prepare() result for the fall rules (default: fall_rules(ISA_DEFAULT)):
     only arithmetic on the cached arrays, then hazards and score for the anchors kept.
     A direction passes when its take-off distance (takeoff) is at most fall.allow.
@@ -848,12 +818,9 @@ def evaluate(k_: Core, fall: Fall | None = None, stats=None, thin_r=2.0, heat_on
     0 where no direction takes off within MARCH_M (the reach is prepare's filter).
     thin_r: the block size of the points: one green cell (an anchor) per
     thin_r x thin_r m block, the best by the score before the warnings + TOP_W x
-    its height against the block's top: 2 x the corridor half-width (analyse) or
-    PAIR_THIN (view; per tile, so two anchors on the two sides of a tile edge both
-    stay). heat_only: ([], heat), without the anchors' loop (sector, score,
-    hazards): the heat tiles need only the arithmetic. bands: also the best of each
-    other thin_r m height band of a block (best_per_block's extra), marked
-    "dot_only": shown on the map, not line ends."""
+    its height against the block's top: 2 x the corridor half-width (analyse).
+    ellipsoid: thin_ellipsoid instead (the view; thin_r unused). heat_only: ([], heat),
+    without the anchors' loop (sector, score, hazards): the heat tiles need only the arithmetic."""
     fall = fall or fall_rules(ISA_DEFAULT)
     stats = {} if stats is None else stats
     stats.update(k_.stats)
@@ -876,8 +843,8 @@ def evaluate(k_: Core, fall: Fall | None = None, stats=None, thin_r=2.0, heat_on
     tally("takeoff", (k[2] for k, ok in zip(cand, okd.any(axis=1)) if ok))
     tally("standing", (k[2] for k, ok in zip(cand, is_anchor) if ok))
 
-    # Points: one green cell (an anchor) per block of thin_r m, the best by the score
-    # before warnings + the top term (best_per_block). Then the hazards for the kept
+    # Points: thin_ellipsoid (view) or one per block of thin_r m (best_per_block), by the score
+    # before warnings + the top term. Then the hazards for the kept
     # ones only: those queries cost the most, and they hardly differ within a block.
     idx = np.nonzero(is_anchor)[0]
     step_deg = 360 / N_DIRS
@@ -905,10 +872,9 @@ def evaluate(k_: Core, fall: Fall | None = None, stats=None, thin_r=2.0, heat_on
     pre = {i: sum(WEIGHTS[k] * v for k, v in best[i][3].items()) for i in best}  # the score before warnings
     rig = {i: k_.zc[i] + hv[i] for i in best}
     ids = list(best)
-    keep, extra = best_per_block(ids, k_.px[ids], k_.py[ids], rig, pre, thin_r, k_.zc[ids] if bands else None)
+    keep = (thin_ellipsoid if ellipsoid else lambda *a: best_per_block(*a, thin_r))(ids, k_.px[ids], k_.py[ids], rig, pre)
     tally("thinned", (best[i][5] for i in keep))
-    extra = set(extra)
-    best = {i: best[i] for i in keep + list(extra)}
+    best = {i: best[i] for i in keep}
 
     trees = k_.hz["trees"]
     hit = lambda role, geom: len(trees[role].query(geom, predicate="intersects")) > 0
@@ -949,14 +915,14 @@ def evaluate(k_: Core, fall: Fall | None = None, stats=None, thin_r=2.0, heat_on
             "sector_width_deg": round(width, 1), "takeoff_m": round(t_best, 1),
             "score": round(score, 3), "score_terms": {t: round(v, 2) for t, v in terms.items()},
             "warnings": warns, "info": info, "dem_lowres": not bool(k_.lidar[i]),
+            "h_lo": round(RIG_BASE if typ in ("tree", "forest") else h_a, 2),  # the low rig: a tree's 1.5 m; the others have one height
             "t_dirs": tuple(float(v) for v in t_lb[i]),  # a lower bound of the take-off per direction: find_pairs
             "osm_refs": [ref] if ref else [],
-            "dot_only": i in extra,
         })
     return out, heat
 
 
-ISA_DEFAULT = {"leash_m": 1.5, "sag_pct": 3.0, "fail_frac": FAIL_FRAC}  # the UI's defaults: analyse's and evaluate's
+ISA_DEFAULT = {"leash_m": 1.5, "sag_pct": 4.0, "fail_m": FAIL_M}  # the UI's defaults: analyse's and evaluate's
 
 
 def analyse(grid: Grid, inner, z, lidar, feats, lu, isa=ISA_DEFAULT, lengths=(15.0, 50.0),
@@ -974,26 +940,33 @@ COARSE_N = 8         # inner-part stations of the quick reject, before the 1 m c
 FINE_CHUNK = 400_000  # 1 m samples per chunk of lines (x 9 across: bounds the memory)
 
 
-def isa_sag(L, rise, isa):
-    """Walker sag below the chord at mid-span [m] for lines of length L and rise
+def isa_sag(L, rise, isa, t=0.5):
+    """Walker sag below the chord [m], the walker at the fraction t of the span (default mid-span), for lines of length L and rise
     (B above A) under the rig `isa` (dict: pretension_n, w_npm, ea_n, walker_n);
     catenary.py, the frontend's model. NaN where the solver fails. With `sag_pct` (the UI's
-    "Sag %" mode: the walker's mid-span sag as % of the span) the main's sag is given: no solve.
+    "Sag %" mode: the walker's mid-span sag as % of the span) the main's sag is given: no solve (at t: x 4t(1 - t)).
     With `backup` too, S is the backup's loaded sag instead (`backup_sag`)."""
     if isa.get("sag_pct"):
-        main = isa["sag_pct"] / 100 * np.asarray(L, float)
-        return np.maximum(main, backup_sag(L, rise, isa)) if isa.get("backup") else main
+        main = isa["sag_pct"] / 100 * np.asarray(L, float) * 4 * t * (1 - t)
+        return np.maximum(main, backup_sag(L, rise, isa, t)) if isa.get("backup") else main
     L0 = catenary.solve_unloaded(L, rise, isa["pretension_n"], isa["w_npm"], isa["ea_n"])
     sag, _, _ = catenary.solve_loaded(L, rise, L0, isa["w_npm"], isa["ea_n"], isa["walker_n"],
-                                      isa["pretension_n"], 0.5)
-    return sag + 0.5 * rise  # sag is below A; the chord at mid-span is rise / 2 above A
+                                      isa["pretension_n"], t)
+    return sag + t * rise  # sag is below A; the chord at t is t x rise above A
+
+
+def fail_sag(L, rise, isa):
+    """The sag the fall test counts, the same at every x: the walker's sag with the walker at fail_m from an anchor
+    (fail_allow(fail_m, L); the fail zone's far end), not at mid-span."""
+    L = np.asarray(L, float)
+    return isa_sag(L, rise, isa, fail_allow(isa.get("fail_m", FAIL_M), L) / L)
 
 
 ISA_LEASH_M = 1.5  # the ISA's own fall test, H > 2 (L + S), with this leash: only reported (a line's isa_std_ok, /isa)
 BACKUP_SLACK = 0.01  # the backup's length past the main's under the walker's bounce: this share of the main's natural length
 
 
-def backup_sag(L, rise, isa):
+def backup_sag(L, rise, isa, t=0.5):
     """The ISA's S: the walker's mid-span sag below the chord [m] on the backup after the main fails. The backup's
     length: the main's (its pre-tension solved per line for the Sag %) stretched under the walker's bounce
     (walker × dyn_factor at mid-span) + BACKUP_SLACK of its natural length: the backup takes no load while
@@ -1001,9 +974,10 @@ def backup_sag(L, rise, isa):
     the main's stiffness, at no pre-tension. Where the solver fails, the V of the backup's length (no stretch).
     ponytail: solved level, once per 1 m of chord, then / cos(tilt) (a tilted line sags as a level one of its chord,
     across it): ~1 % off at the 15° tilt maximum; per (L, rise) is ~20× slower on a large view."""
-    L, rise = np.broadcast_arrays(np.asarray(L, float), np.asarray(rise, float))
+    L, rise, t = np.broadcast_arrays(np.asarray(L, float), np.asarray(rise, float), np.asarray(t, float))
     c = np.hypot(L, rise)
-    u, inv = np.unique(np.maximum(np.round(c.ravel()), 1.0), return_inverse=True)
+    uq, inv = np.unique(np.c_[np.maximum(np.round(c.ravel()), 1.0), np.round(t.ravel(), 3)], axis=0, return_inverse=True)
+    u, tu, inv = uq[:, 0], uq[:, 1], inv.ravel()
     EA, w, W = isa["ea_n"], isa["w_npm"], isa["walker_n"]
     with np.errstate(all="ignore"):
         H0 = catenary.solve_h0_for_sag(u, 0.0, w, EA, W, isa["sag_pct"] / 100)
@@ -1011,23 +985,21 @@ def backup_sag(L, rise, isa):
         Lb = catenary.solve_loaded(u, 0.0, L0, w, EA, W * isa.get("dyn_factor", 2.0), H0, 0.5, arc=True)[3] + BACKUP_SLACK * L0
         vee = 0.5 * np.sqrt(np.maximum(Lb ** 2 - u ** 2, 0))
         H = (W + w * L0 / 2) * u / (4 * np.maximum(vee, isa["sag_pct"] / 100 * u))  # the V's tension: Newton's start
-        s = catenary.solve_loaded(u, 0.0, Lb, w * L0 / Lb, EA, W, H, 0.5)[0]
+        s = catenary.solve_loaded(u, 0.0, Lb, w * L0 / Lb, EA, W, H, tu)[0]
         s = np.where(np.isfinite(s), s, vee) / u  # NaN (no main solve): find_pairs drops the line
-    return (s[inv.ravel()].reshape(L.shape) * c * c / np.maximum(L, 1e-9))  # the sag as a share of the chord, vertical
+    return (s[inv].reshape(L.shape) * c * c / np.maximum(L, 1e-9))  # the sag as a share of the chord, vertical
 
 
 HULL_SMOOTH_M = 8.0  # m: the outline's closing radius (notches narrower than twice this fill in)
 HULL_PAD_M = 3.0  # m: the outline's half-width round the anchors and along the chains between them (cluster_outline)
-CLUSTER_H, CLUSTER_V = 20.0, 2.0  # m: two anchors at most this far apart in the plan and in height (rig points) are one cluster; chains link
+CLUSTER_H, CLUSTER_V = 20.0, 10.0  # m: the link ellipsoid's semi-axes: two rig points with (d/CLUSTER_H)² + (dz/CLUSTER_V)² <= 1 link; chains link
+H_PCT = 0.75  # the shown line per cluster pair: the highest this-quantile height of the chord over S (1 m samples, whole line)
 CHAIN_MIN_M = 10.0  # m: the clusters chain on the anchors of the lines from this length up (the Highline scale's start), whatever the min length
 
 
 def _links(P):
-    """(k, 2) index pairs of the rows of P (x, y, rig top) at most CLUSTER_H apart in the plan and CLUSTER_V in height."""
-    sc = np.array([1, 1, CLUSTER_H / CLUSTER_V])  # height scaled so a box of CLUSTER_H holds the cylinder
-    q = cKDTree(P * sc).query_pairs(CLUSTER_H, p=np.inf, output_type="ndarray")  # a box first, then the exact test
-    d = P[q[:, 0]] - P[q[:, 1]]
-    return q[(np.hypot(d[:, 0], d[:, 1]) <= CLUSTER_H) & (np.abs(d[:, 2]) <= CLUSTER_V)]
+    """(k, 2) index pairs of the rows of P (x, y, rig top) within the ellipsoid of semi-axes CLUSTER_H (plan), CLUSTER_V (height)."""
+    return cKDTree(P * [1, 1, CLUSTER_H / CLUSTER_V]).query_pairs(CLUSTER_H, output_type="ndarray")  # height scaled: a ball
 
 
 def cluster_outline(P):
@@ -1048,8 +1020,8 @@ def cluster_outline(P):
 def cluster_lines(found, pairs, chain=None):
     """Clusters of the anchors that end a line of `chain` (default: `pairs`; single linkage: any two of them within
     CLUSTER_H in the plan and CLUSTER_V in height join their clusters; an anchor with no line links nothing) and
-    one line of `pairs` per pair of clusters: the one highest over the surface, by its mean height on the whole line
-    (find_pairs' mean_h: the area between the chord and S over L; a real line between two real anchors, no score).
+    one line of `pairs` per pair of clusters: the one highest over the surface, by the H_PCT quantile of its height
+    on the whole line (find_pairs' h_q; a real line between two real anchors, no score).
     The view chains on the lines from CHAIN_MIN_M up, so the min length does not change the clusters. The lines
     inside one cluster are one more group: a chain can join both ends of a long line. Returns ([(the kept pair, all
     the pairs between its two clusters)], the lines inside one cluster, the cluster label of each anchor (-1: no
@@ -1083,43 +1055,45 @@ def cluster_lines(found, pairs, chain=None):
 
 def _crown(a):
     """The anchor's own crown radius on its lines: max(CROWN_R, CHM / 4) for a tree or forest, CROWN_R else."""
-    return max(CROWN_R, a["h_a"] - RIG_BASE) if a["anchor_type"] in ("tree", "forest") else CROWN_R
+    return max(CROWN_R, a["h_a"]) if a["anchor_type"] in ("tree", "forest") else CROWN_R
 
 
 def find_pairs(grid: Grid, z, found, lengths=(15.0, 50.0), angles=(0.0, 90.0), stats=None, isa=None):
     """Lines between anchors (analyse's dicts, UTM x, y): [(i, j, length, angle,
-    min clearance, margin, sa, sb, mean_h, isa_std_ok)] with i, j indexes into `found`; sa, sb: the
-    lengths at each end where the fall test fails; mean_h: the mean height of the chord
-    over the surface on the whole line (its area over L). A pair passes when
+    min clearance, margin, sa, sb, h_q, isa_std_ok)] with i, j indexes into `found`; sa, sb: the
+    lengths at each end where the fall test fails; h_q: the H_PCT quantile (75 %) of the chord's
+    height over the surface, 1 m samples on the whole line. A pair passes when
       - its length is in `lengths` and its angle (between the rig points) in `angles`;
       - the two take-off lower bounds toward each other (t_dirs: takeoff(bound=True), the
         anchor stage's level line and mean length; the least of the nearest ray and its two
-        neighbours) together are at most fail_frac x L;
+        neighbours) add up to at most fail_allow(fail_m, L);
       - the straight line between the rig points stays CLEAR_MIN above the surface
         (z) everywhere but within each anchor's own crown (_crown);
-      - the fall test fails only at the ends, on sa + sb <= fail_frac x L in all
-        (isa['fail_frac'], default FAIL_FRAC). The fall test: with `isa` (dict: leash_m
+      - the fall test fails only at the ends, on sa + sb <= fail_allow(fail_m, L)
+        (isa['fail_m'], default FAIL_M). The fall test: with `isa` (dict: leash_m
         + the rig of isa_sag, optional max_drop_m) the line is at least the walker's
-        max drop above the surface: max_drop_m if given, else 2 leash + sag(x), room
+        max drop above the surface: max_drop_m if given, else 2 leash + sag, room
         for a leash fall into the backup (S: the backup's loaded sag, isa_sag). Looser
         than the ISA's H > 2 (L + S) (ISA, "Midlines - low highlines", 2015:
         https://slacklineinternational.org/wp-content/uploads/2015/11/Midlines-low_highlines_ISA_2015.11.05_en_v5.pdf), and that all
         around: no surface inside the cylinder of radius need(x) around the line,
-        sampled at the line and at 8 points across under it. sag(x) = sag at mid-span
-        x 4 x (L - x) / L^2 (a point load on a taut line). Without isa: need 0.
-        A fail zone longer than L / 2 is never allowed (fail_frac < 0.5), so the
+        sampled at the line and at 8 points across under it. sag = the walker's sag with the walker at
+        fail_m from an anchor (fail_sag), the same at every x. Without isa: need 0.
+        A fail zone longer than L / 2 is never allowed (FAIL_CAP <= 0.5), so the
         passing part holds the midpoint: sa = the end of the last fail before it,
         sb = from the first fail after it.
-    isa_std_ok: the ISA's own 2 (ISA_LEASH_M + sag(x)) straight under the line (no cylinder, as /isa), with the
+    isa_std_ok: the ISA's own 2 (ISA_LEASH_M + sag) straight under the line (no cylinder, as /isa), with the
     same fail zones rule; only reported (None with a max_drop_m or without isa).
     Cheap tests first: range, take-off and angle on all pairs; then COARSE_N samples
     on the middle that must pass (a safe reject); then every 1 m on the rest."""
     stats = {} if stats is None else stats
     if len(found) < 2:
         return []
-    frac = (isa or {}).get("fail_frac", FAIL_FRAC)
+    fail_m = (isa or {}).get("fail_m", FAIL_M)
     X = np.array([a["x"] for a in found]); Y = np.array([a["y"] for a in found])
-    TOP = np.array([a["z"] + a["h_a"] for a in found])
+    Z = np.array([a["z"] for a in found])
+    HI = np.array([a["h_a"] for a in found])  # each end's rig height: the top (h_a) or the low one (h_lo): the 4 combos
+    LO = np.array([a.get("h_lo", a["h_a"]) for a in found])
     T = np.array([a.get("t_dirs", (0.0,) * N_DIRS) for a in found], float)  # (n, N_DIRS)
     CR = np.array([_crown(a) for a in found])
     lo, hi = lengths
@@ -1132,7 +1106,7 @@ def find_pairs(grid: Grid, z, found, lengths=(15.0, 50.0), angles=(0.0, 90.0), s
     # within hi in x, and the take-off and angle tests run inside the chunk.
     order = np.argsort(X, kind="stable")
     Xs = X[order]
-    ii, jj, n_range = [], [], 0
+    ii, jj, hha, hhb, n_range = [], [], [], [], 0
     for s0 in range(0, len(found), 256):
         s1 = min(len(found), s0 + 256)
         c1 = int(np.searchsorted(Xs, Xs[s1 - 1] + hi, side="right"))
@@ -1142,23 +1116,39 @@ def find_pairs(grid: Grid, z, found, lengths=(15.0, 50.0), angles=(0.0, 90.0), s
         n_range += len(r)
         a, b = order[s0 + r], order[s0 + c]
         brg = np.degrees(np.arctan2(X[b] - X[a], Y[b] - Y[a])) % 360
-        ang = np.degrees(np.arctan(np.abs(TOP[b] - TOP[a]) / L[r, c]))
-        k = (t_at(a, brg) + t_at(b, (brg + 180) % 360) <= frac * L[r, c]) & (ang >= angles[0]) & (ang <= angles[1])
-        ii.append(a[k]); jj.append(b[k])
-    i, j = np.concatenate(ii), np.concatenate(jj)
+        k = t_at(a, brg) + t_at(b, (brg + 180) % 360) <= fail_allow(fail_m, L[r, c])
+        a, b, Lc = a[k], b[k], L[r, c][k]
+        # The 4 combos of low/top rig at the two ends: the chord's clearance only grows with each end's height, so a
+        # combo matters only where a higher one breaks the angle range: keep the combos in range that no other in range tops.
+        ha, hb = np.stack([LO[a], HI[a]], 1), np.stack([LO[b], HI[b]], 1)
+        ang = np.degrees(np.arctan(np.abs(Z[b, None, None] + hb[:, None, :] - Z[a, None, None] - ha[:, :, None]) / Lc[:, None, None]))
+        v = (ang >= angles[0]) & (ang <= angles[1])
+        v[:, 0, :] &= (LO[a] != HI[a])[:, None]  # an end with one height has one combo
+        v[:, :, 0] &= (LO[b] != HI[b])[:, None]
+        keep = v.copy()
+        keep[:, 1, 0] &= ~v[:, 1, 1]; keep[:, 0, 1] &= ~v[:, 1, 1]
+        keep[:, 0, 0] &= ~(v[:, 1, 1] | v[:, 1, 0] | v[:, 0, 1])
+        q, ea, eb = np.nonzero(keep)
+        ii.append(a[q]); jj.append(b[q]); hha.append(ha[q, ea]); hhb.append(hb[q, eb])
+    i, j, HA, HB = (np.concatenate(v) for v in (ii, jj, hha, hhb))
+    TA, TB = Z[i] + HA, Z[j] + HB  # each line's rig points
     stats["pairs_in_range"] = n_range
     L = np.hypot(X[j] - X[i], Y[j] - Y[i])
-    angle = np.degrees(np.arctan(np.abs(TOP[j] - TOP[i]) / L))
+    angle = np.degrees(np.arctan(np.abs(TB - TA) / L))
     stats["pairs_takeoff_and_angle"] = len(i)
 
     Su = grid.sampler(np.where(np.isnan(z), np.inf, z))  # no data: never clear (bilinear)
-    # The corridor's radius along each line: need(t) = h0 + hamp 4 t (L - t) / L^2:
-    # 2 leash + sag(t) (the sag once: not the ISA's 2 (leash + sag)), or the Max drop as given (0 without isa).
+    # The corridor's radius along each line: need = h0 + hamp, the same at every t (hamp: the sag with the walker at fail_m, fail_sag):
+    # 2 leash + 1.2 sag (the sag once: not the ISA's 2 (leash + sag)), or the Max drop as given (0 without isa).
     need0 = 0.0 if isa is None else float(isa["max_drop_m"] if isa.get("max_drop_m") is not None else 2 * isa["leash_m"])
     h0, hamp = np.full(len(i), need0), np.zeros(len(i))
     if isa is not None and isa.get("max_drop_m") is None:
-        hamp = np.nan_to_num(isa_sag(L, TOP[j] - TOP[i], isa), nan=np.inf)
-    DX, DY, DZ = X[j] - X[i], Y[j] - Y[i], TOP[j] - TOP[i]
+        hamp = SAG_K * np.nan_to_num(fail_sag(L, TB - TA, isa), nan=np.inf)  # the centre: the backup's sag if any
+    hamp_end = hamp  # the fail zones at the ends: the main's sag, as the anchor test
+    if isa is not None and isa.get("backup") and isa.get("max_drop_m") is None:
+        hamp_end = SAG_K * np.nan_to_num(fail_sag(L, TB - TA, {**isa, "backup": False}), nan=np.inf)
+    allow_l = fail_allow(fail_m, L)  # the fail zones together: each end's is at most this, so the centre is [allow, L - allow]
+    DX, DY, DZ = X[j] - X[i], Y[j] - Y[i], TB - TA
     # No surface inside the cylinder of radius need around the line: at a sideways
     # offset y = fr need, the surface stays need sqrt(1 - fr^2) below the chord.
     across = [(fr, math.sqrt(1 - fr * fr)) for fr in ((-1.0, -0.75, -0.5, -0.25, 0.25, 0.5, 0.75, 1.0) if isa else ())]
@@ -1168,10 +1158,10 @@ def find_pairs(grid: Grid, z, found, lengths=(15.0, 50.0), angles=(0.0, 90.0), s
         surface, the least room left in its cylinder: < 0 fails the fall test,
         touches: the line within CLEAR_MIN of the surface outside the own crowns)."""
         f = t / L[k]
-        chord = TOP[i[k]] + DZ[k] * f
+        chord = TA[k] + DZ[k] * f
         cx, cy = X[i[k]] + DX[k] * f, Y[i[k]] + DY[k] * f
         mid = chord - Su(cx, cy)
-        need = h0[k] + hamp[k] * 4 * f * (1 - f)
+        need = h0[k] + np.where((t >= allow_l[k]) & (t <= L[k] - allow_l[k]), hamp[k], hamp_end[k])
         ux, uy = DX[k] / L[k], DY[k] / L[k]
         low = mid - need
         for fr, depth in across:
@@ -1191,16 +1181,17 @@ def find_pairs(grid: Grid, z, found, lengths=(15.0, 50.0), angles=(0.0, 90.0), s
             yield kc, np.repeat(kc, nc), t, first, nc
             c0 = c1
 
-    bad = ~np.isfinite(hamp)  # the rig has no solution: no line
+    bad = ~np.isfinite(hamp) | ~np.isfinite(hamp_end)  # the rig has no solution: no line
     clear = np.full(len(i), np.inf)  # min clearance outside the own crowns
     margin = np.full(len(i), np.inf)  # the least room left in the cylinder where the fall test passes
     sa, sb = np.zeros(len(i)), np.zeros(len(i))  # the fail zones at each end
-    mean_h = np.zeros(len(i))  # the mean height over the surface on the whole line
+    h_q = np.zeros(len(i))  # the H_PCT quantile of the height over the surface on the whole line
     std = isa is not None and isa.get("max_drop_m") is None  # the ISA's own test: reported, not a filter
     sa2, sb2 = np.zeros(len(i)), np.zeros(len(i))  # its fail zones
     # Coarse: COARSE_N stations on the middle, which no fail zone may reach; any fail rejects the line.
     k = np.nonzero(~bad)[0]
-    t = L[k, None] * (frac + (1 - 2 * frac) * np.linspace(0, 1, COARSE_N)[None, :])
+    fr = fail_allow(fail_m, L[k])[:, None] / L[k, None]  # the share the ends may take, together: one alone at most this
+    t = L[k, None] * (fr + (1 - 2 * fr) * np.linspace(0, 1, COARSE_N)[None, :])
     _, low, touch = room(np.repeat(k[:, None], COARSE_N, axis=1), t)
     ok = (low.min(axis=1) >= 0) & ~touch.any(axis=1)
     bad[k[~ok]] = True
@@ -1216,17 +1207,22 @@ def find_pairs(grid: Grid, z, found, lengths=(15.0, 50.0), angles=(0.0, 90.0), s
         inside = (t > CR[i[kk]]) & (t < L[kk] - CR[j[kk]])
         clear[kc] = np.minimum.reduceat(np.where(inside, mid, np.inf), first)
         margin[kc] = np.minimum.reduceat(np.where(fail, np.inf, low), first)
-        mean_h[kc] = np.add.reduceat(mid, first) / nc  # ponytail: 1 m samples, the last step shorter; trapezoids if it matters
+        o = np.lexsort((mid, np.repeat(np.arange(len(nc)), nc)))  # each line's samples sorted, in place
+        h_q[kc] = mid[o][first + np.round(H_PCT * (nc - 1)).astype(np.int64)]  # nearest rank
         if std:
             f = t / L[kk]
-            fail2 = ~(mid >= 2 * (ISA_LEASH_M + hamp[kk] * 4 * f * (1 - f)))  # no data: fails
+            fail2 = ~(mid >= 2 * (ISA_LEASH_M + hamp[kk] / SAG_K))  # no data: fails
             sa2[kc] = np.maximum.reduceat(np.where(fail2 & (t < half), np.minimum(t + 1, half), 0), first)
             sb2[kc] = np.maximum.reduceat(np.where(fail2 & (t >= half), L[kk] - np.maximum(t - 1, half), 0), first)
-    bad |= sa + sb > frac * L
+    bad |= sa + sb > fail_allow(fail_m, L)  # shared
     stats["pairs"] = int((~bad).sum())
-    std_ok = sa2 + sb2 <= frac * L
-    return [(int(a), int(b_), float(l), float(g), float(c), float(m), float(x0), float(x1), float(h), bool(o) if std else None)
-            for a, b_, l, g, c, m, x0, x1, h, o, x in zip(i, j, L, angle, clear, margin, sa, sb, mean_h, std_ok, bad) if not x]
+    std_ok = sa2 + sb2 <= fail_allow(fail_m, L)
+    best = {}  # per pair the combo with the most clearance (outside the crowns) among those that pass
+    for a, b_, l, g, c, m, x0, x1, h, o, ha, hb, x in zip(i, j, L, angle, clear, margin, sa, sb, h_q, std_ok, HA, HB, bad):
+        if not x and ((a, b_) not in best or c > best[a, b_][4]):
+            best[a, b_] = (int(a), int(b_), float(l), float(g), float(c), float(m), float(x0), float(x1), float(h), bool(o) if std else None,
+                           float(ha), float(hb))
+    return list(best.values())
 
 
 # ---------------------------------------------------------------------------
@@ -1347,14 +1343,14 @@ def fingerprint():
     import inspect
     from . import climbing as _cl, feature_map as _fm, geometry, infra as _in, landuse as _lu, overpass
     h = hashlib.sha1()
-    for obj in (Grid, _sep, slope_deg, ground, dsm_surface, _fill, _mapterhorn_mosaic, landuse_labels,
+    for obj in (Grid, _sep, slope_deg, ground, dsm_surface, landuse_labels,
                 _num, roles, osm_features, _to_utm, legacy_blockers, _blocker_rasters, _lines, _resample,
                 Core, prepare, near_path, _landuse_block, _make_block, _prepare_tile, _prepare_cpu, _ground_at_utm,
                 geometry, overpass, _cl, _in, _lu, _fm):
         h.update(inspect.getsource(obj).encode())
     h.update(repr((N_DIRS, sorted(EXTRA_KEYS), STRIDE, RIG_BASE, RIG_CHM, MARCH_M, tuple(BINS), X_END_MIN, STEEP_DEG, CANOPY_M, sorted(_NO_STANDING),
                    sorted(ROCK_TAGS), sorted(_MOTOR), sorted(_RAIL), CLEAR_MIN, REACH_M,
-                   TILE_M, BLOCK_TILES, BLOCK_PAD, ACCESS_M, CROWN_R, WIRE_HALF_M, dem.PAT05_DSM_URL, dsm_clean.VERSION)).encode())
+                   TILE_M, BLOCK_TILES, BLOCK_PAD, ACCESS_M, CROWN_R, WIRE_HALF_M, dem.PAT05_DSM_URL, dem.dsm_version())).encode())
     here = os.path.dirname(__file__)
     for name in ("feature_map.csv", "osmlanduse.json"):
         with open(os.path.join(here, name), "rb") as f:
@@ -1498,9 +1494,7 @@ def _tile_wsen(tx, ty, pad=0):
 
 def _dsm_ready(tx, ty, pad=0):
     """Every PAT DSM sheet that a tile (+ pad) reads is on disk, or known to be absent."""
-    d = dem.CACHE_DIR / "pat05_dsm"
-    return all((d / f"{a}_{b}.tif").exists() or (d / f"{a}_{b}.missing").exists()
-               for a, b in dem.utm32_keys(_tile_wsen(tx, ty, pad), 500, dem.PAT_EXTENT))
+    return all(dem.sheet_state(k, "dsm") for k in dem.utm32_keys(_tile_wsen(tx, ty, pad), 500, dem.PAT_EXTENT))
 
 
 # DSM worker: downloads the DSM sheets of the tiles served as DTM meanwhile, the
@@ -1638,10 +1632,10 @@ def _warm_worker():
             print(f"anchor warm-up: tile {tx},{ty} failed ({exc})", flush=True)
 
 
-def tile_result(key, k_: Core, fall: Fall, thin_r=2.0, bands=False):
+def tile_result(key, k_: Core, fall: Fall, thin_r=2.0, ellipsoid=False):
     """(anchors in UTM, heat at 2 m over the tile, north up) for one prepared tile
-    (key: tile()'s; bands: evaluate's)."""
-    return _cached(_evals, EVAL_CACHE, (key, fall, thin_r, bands), lambda: _tile_eval(k_, fall, thin_r, bands=bands))
+    (key: tile()'s; ellipsoid: evaluate's)."""
+    return _cached(_evals, EVAL_CACHE, (key, fall, thin_r, ellipsoid), lambda: _tile_eval(k_, fall, thin_r, ellipsoid=ellipsoid))
 
 
 def tile_heat(key, k_: Core, fall: Fall):
@@ -1649,8 +1643,8 @@ def tile_heat(key, k_: Core, fall: Fall):
     return _cached(_evals, EVAL_CACHE, ("heat", key, fall), lambda: _tile_eval(k_, fall, 0, heat_only=True)[1])
 
 
-def _tile_eval(k_, fall, thin_r, heat_only=False, bands=False):
-    found, heat = evaluate(k_, fall, thin_r=thin_r, heat_only=heat_only, bands=bands)
+def _tile_eval(k_, fall, thin_r, heat_only=False, ellipsoid=False):
+    found, heat = evaluate(k_, fall, thin_r=thin_r, heat_only=heat_only, ellipsoid=ellipsoid)
     g, (cx0, cy0, cx1, cy1) = k_.grid, k_.inner
     r0, c0 = int(g.ytop - cy1), int(cx0 - g.x0)
     h = heat[r0:r0 + TILE_M, c0:c0 + TILE_M]
@@ -1744,8 +1738,7 @@ def view(south, west, north, east, clearance=1.0,
     15) prepares only the VIEW_MAX_COMPUTE missing tiles nearest its centre; the
     rest come from the warm-up and the heat tiles, and show on the next move.
     Returns GeoJSON FeatureCollections of the anchors in the view (every rule
-    passes; thinned to PAIR_THIN, + the best of each other PAIR_THIN m height band
-    of a block: display only) and of the lines, and how many of the tiles show
+    passes; thin_ellipsoid: THIN_H x THIN_H x THIN_V m each) and of the lines, and how many of the tiles show
     the DTM while their DSM downloads. With an area (area_poly: a WGS84
     box or polygon) only its tiles are read and only its anchors used. The lines
     The lines: one shown per pair of anchor clusters (`cluster_lines`, chained on the lines from CHAIN_MIN_M up), with a hull round each cluster. isa: the leash and the rig for
@@ -1758,14 +1751,13 @@ def view(south, west, north, east, clearance=1.0,
     with ThreadPoolExecutor(PROCS) as pool:
         cores = list(pool.map(lambda t: tile(*t, clearance, t in in_view, surface, reach), keys))
     fall = fall_rules(isa, lengths)
-    found = [a for key, k_ in cores if k_ is not None for a in tile_result(key, k_, fall, PAIR_THIN, bands=True)[0]
+    found = [a for key, k_ in cores if k_ is not None for a in tile_result(key, k_, fall, 0.0, ellipsoid=True)[0]
              if vx0 - m <= a["x"] <= vx1 + m and vy0 - m <= a["y"] <= vy1 + m]
     if area is not None and found:
         lons, lats = transform(UTM, "EPSG:4326", [a["x"] for a in found], [a["y"] for a in found])
         found = [a for a, inside in zip(found, shapely.contains_xy(area_poly(area), lons, lats)) if inside]
     inside = lambda a: vx0 <= a["x"] <= vx1 and vy0 <= a["y"] <= vy1
-    dots = [a for a in found if inside(a)]  # the shown points: the line ends' blocks + their height bands
-    found = [a for a in found if not a["dot_only"]]  # the line step's anchors: one per PAIR_THIN block
+    dots = [a for a in found if inside(a)]  # the shown points
     pairs, hulls, lab = [], [], None
     n_alike = {}
     if lines and len(found) > 1:  # the line step reads the same surface, cached per tile
@@ -1795,15 +1787,15 @@ def view(south, west, north, east, clearance=1.0,
                            "min_clearance_m": round(c, 1) if math.isfinite(c) else None,
                            "score": round((found[a]["score"] + found[b]["score"]) / 2, 3),
                            "type_a": found[a]["anchor_type"], "type_b": found[b]["anchor_type"],
-                           "h_a": found[a]["h_a"], "h_b": found[b]["h_a"], "z_a": found[a]["z"], "z_b": found[b]["z"],
+                           "h_a": round(ha, 2), "h_b": round(hb, 2), "z_a": found[a]["z"], "z_b": found[b]["z"],
                            "warnings": sorted(set(found[a]["warnings"]) | set(found[b]["warnings"])),
                            "s_a_m": round(sa, 1), "s_b_m": round(sb, 1),  # the fail zones at each end
                            "isa_std_ok": std,  # the ISA's own 2 (1.5 m + S): False shows "Not ISA"
                            "n_lines": n_alike[id(p)], "ca": ckey[lab[a]], "cb": ckey[lab[b]]}}
-           for p in pairs for (a, b, l, g, c, _m, sa, sb, _h, std) in [p]]
+           for p in pairs for (a, b, l, g, c, _m, sa, sb, _h, std, ha, hb) in [p]]
     dlon, dlat = transform(UTM, "EPSG:4326", [a["x"] for a in dots], [a["y"] for a in dots])
     pfs = [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(lo, 7), round(la, 7)]},
-            "properties": {k: v for k, v in a.items() if k not in ("x", "y", "t_dirs", "dot_only")}}
+            "properties": {k: v for k, v in a.items() if k not in ("x", "y", "t_dirs")}}
            for a, lo, la in zip(dots, dlon, dlat)]
     for c in sorted({int(lab[i]) for p in pairs for i in p[:2]}):  # a hull round each cluster at the end of a line
         m = np.nonzero(lab == c)[0]

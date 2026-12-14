@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from mapengine import osm
+from mapengine import dem, osm
+from rasterio.warp import transform, transform_bounds
+from shapely.geometry import LineString
 
 from . import osm_local
 
@@ -89,6 +91,22 @@ def fetch(south: float, west: float, north: float, east: float) -> dict:
     if data["regions"]:  # spans crossing the bbox with no node inside: Overpass gets them already
         osm_local.add_long_spans(data["elements"], data["regions"], (south, west, north, east))
     return {"type": "FeatureCollection", "features": to_geojson(data["elements"])}
+
+
+def wire_lines(bounds):
+    """EPSG:25832 LineStrings of the aerial wires (power lines, lifts, telecom, pipes)
+    in a EPSG:25832 bbox: the engine despikes the PAT DSM around them."""
+    w, s, e, n = transform_bounds("EPSG:25832", "EPSG:4326", *bounds)
+    out = []
+    for f in fetch(s, w, n, e)["features"]:
+        if f["properties"]["kind"] in _LINEAR and f["geometry"]["type"] == "LineString":
+            xs, ys = transform("EPSG:4326", "EPSG:25832", *zip(*f["geometry"]["coordinates"]))
+            out.append(LineString(list(zip(xs, ys))))
+    return out
+
+
+# Set at import, so every process that reads the DSM (anchor workers too) reads it despiked.
+dem.DSM_WIRES = wire_lines
 
 
 if __name__ == "__main__":

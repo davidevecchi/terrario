@@ -9,23 +9,23 @@ output of this one.
 | Topic | Decision |
 |---|---|
 | Coverage | PAT LiDAR area (Trentino) is the target. Outside it, show results from the coarse DEM as **hints**: `dem_lowres = true`, low score |
-| Surface | **DSM only, for now**: the top surface `S` that the take-off test and the lines read is the PAT DSM (first return: tree tops, roofs). The 3D button's DSM/DTM only switches the 3D map. The rig points stay on the DTM ground + `h_A` (1.5 m + CHM / 4). The OSM top-surface estimate (section 5) stays off |
+| Surface | **DSM only, for now**: the top surface `S` that the take-off test and the lines read is the PAT DSM (first return: tree tops, roofs). The 3D button's DSM/DTM only switches the 3D map. The rig points stay on the DTM ground + `h_A` (max(1.5 m, CHM / 4)). The OSM top-surface estimate (section 5) stays off |
 | Output view | **Heatmap**: a continuous score per cell shows near misses; anchor points only where every rule passes |
 | Compute | Backend, **per 500 m UTM tile, cached, driven by the map view** (section 10). No area to draw, no area cap. Fetched PAT sheets stay cached (`mapengine.dem`, as now) |
 | Anchor types | Trees, forest areas, rock surface (bolts), cliffs, climbing route tops, guard rails. No separate rock-block type |
 | Hazards | **Warn**: keep the anchor, add a warning, lower the score. A UI toggle hides warned anchors |
 | Output | Heat map tiles from zoom 10 (computed from 14), lines of the searched area, whatever the zoom. `/spots` keeps its own anchors |
-| Defaults | rig height of every anchor: 1.5 m + a quarter of the CHM (`RIG_BASE`, `RIG_CHM`, no UI field); the fall test: 2 × leash (2 m) + the walker's sag, or the Max drop; Fall fail 30 % of the line, both ends together (`FAIL_FRAC`); corridor ±1.5 m (user can change them) |
-| Take-off | **No edge test.** An anchor needs a direction where a level line from its rig point passes the fall test soon enough: from a take-off distance `t` ≤ Fall fail × the mean length on, out to half that length (5–32 m). A line may fail the fall test only at its ends, on Fall fail of its length in all |
-| Rig height | **Every anchor type: `h_A` = 1.5 m + CHM / 4** (`RIG_BASE` + `RIG_CHM` × CHM, CHM = DSM − DTM at the anchor's cell; 0 where there is no DSM). Bare rock and guard rails rig at 1.5 m. A 30 m tree rigs at 9 m, so lone trees and forest edges can hold lines from tree to tree. The Sling max field and parameter were removed |
+| Defaults | rig height of every anchor: max(1.5 m, a quarter of the CHM) (`RIG_BASE`, `RIG_CHM`, no UI field); the fall test: 2 × leash (1.5 m) + 1.2 × the walker's sag, or the Max drop; Unwalkable ends 30 m of the line both ends together, at most 50 % of it (`FAIL_M`, `FAIL_CAP`); corridor ±1.5 m (user can change them) |
+| Take-off | **No edge test.** An anchor needs a direction where a level line from its rig point passes the fall test soon enough: from a take-off distance `t` ≤ Unwalkable ends (at most 50 % of the anchor length L) on, out to half that length (5–30 m). A line may fail the fall test only at its ends, on Unwalkable ends of its length in all |
+| Rig height | **Rock types (climbing route top, cliff, rock surface, rock wall): at the DSM**, `h_A` = CHM (bare rock: 0 m). **The others: `h_A` = max(1.5 m, CHM / 4)** (max(`RIG_BASE`, `RIG_CHM` × CHM), CHM = DSM − DTM at the anchor's cell; 0 where there is no DSM). Guard rails rig at 1.5 m. A 30 m tree rigs at 9 m, so lone trees and forest edges can hold lines from tree to tree. The Sling max field and parameter were removed |
 | Wires | v1 keeps `infra.py` as it is. 3D wire curves come later |
 | Not anchors | Street lamps and flagpoles (they still block as trunks in the park-line test); masts and lift pylons (hazards) |
 
 ### Overview: from a point to an anchor
 
 A point `p` becomes an anchor only if it passes every step, in this order
-(`analyse()` in `backend/anchors.py`). Defaults: `h_A` = 1.5 m + CHM / 4, leash 2 m,
-Fall fail 30 %, corridor half-width `c` = 1.5 m. The sections below give the details.
+(`analyse()` in `backend/anchors.py`). Defaults: `h_A` = the DSM for rock, else max(1.5 m, CHM / 4), leash 1.5 m,
+Unwalkable ends 30 m, corridor half-width `c` = 1.5 m. The sections below give the details.
 
 ```mermaid
 flowchart TD
@@ -37,12 +37,12 @@ flowchart TD
     B1 --> T2["rock_surface: rock signal ≥ 0.5"]
     B1 --> T3["forest: DSM canopy, else OSM or landuse forest, not rock"]
     B2 --> T4["tree, tree row"]
-    B2 --> T5["cliff (each 2 m block it crosses), climbing route top,<br/>guard rail (each 2 m block)<br/>every type: h_A = 1.5 m + CHM/4"]
+    B2 --> T5["cliff (each 2 m block it crosses), climbing route top,<br/>guard rail (each 2 m block)<br/>rock: h_A = CHM (the DSM), else max(1.5 m, CHM/4)"]
 
-    T2 & T3 & T4 & T5 --> P{"Prefilter<br/>inside the area, no DEM gap within 32 m,<br/>z + h_A − 0.3 m − min S in square 34 m ≥ 0 ?"}
+    T2 & T3 & T4 & T5 --> P{"Prefilter<br/>inside the area, no DEM gap within 30 m,<br/>z + h_A − 0.3 m − min S in square 32 m ≥ 0 ?"}
     P -- no --> X(("dropped"))
-    P -- yes --> R["Ray march, 32 directions θ, to 32 m (prepare, cached):<br/>sprof = highest rise of S above z(p) per distance bin (2, 4, 6, 8, 12, 16, 24, 32 m)<br/>bprof = highest park-line blocker per bin<br/>touch = where the level line at h_A comes within 0.3 m of S"]
-    R --> F["Fall rules (evaluate, live): need(x) = 2 leash + sag(x), or the Max drop<br/>L = mean of the length range, allow = Fall fail × L, x_end = L/2 in 5…32 m"]
+    P -- yes --> R["Ray march, 32 directions θ, to 30 m (prepare, cached):<br/>sprof = highest rise of S above z(p) per distance bin (2, 5, 10, 15, 20, 25, 30 m)<br/>bprof = highest park-line blocker per bin<br/>touch = where the level line at h_A comes within 0.3 m of S"]
+    R --> F["Fall rules (evaluate, live): need(x) = 2 leash + 1.2 sag(x), or the Max drop<br/>L = L = max(min, min(max, Unwalkable ends)) of the range, allow = Unwalkable ends, x_end = L/2 in 5…30 m"]
     F --> TO["Take-off t per θ: the first bin from which every bin to x_end has h_A − sprof ≥ need<br/>(inf if touch comes before x_end, or if the fall test fails over a blocker before x_end)"]
     TO --> HT["HEAT of the cell = best θ of clip(2 − t/allow, 0, 1) × standing_t<br/>standing_t: 1 below 40° → 0 at 50°"]
 
@@ -53,7 +53,7 @@ flowchart TD
 
     SEC --> ST{"Standing: walkable ground (slope < 40°) within 3 m?<br/>(trees, forest, guard rails, rock skip it;<br/>rock with no walkable ground → rock_wall)"}
     ST -- no --> X
-    ST -- yes --> TH{"Best in its 5 m block?<br/>(score before warnings + 0.3 × height against the block's top)"}
+    ST -- yes --> TH{"Kept by the 10 × 10 × 5 m ellipsoid thinning?<br/>(greedy by score before warnings + 0.3 × height against the local top)"}
     TH -- no --> X
     TH -- yes --> H["Hazards → warnings, each × 0.7:<br/>wire in sector, structure ≤ 5 m, road at anchor / below,<br/>building below, false rim, ground hazard,<br/>protected area, climbing restriction"]
 
@@ -62,21 +62,22 @@ flowchart TD
 ```
 
 1. **Candidates.** A candidate comes from a cell or from OSM, and has a type.
-   The rig height is the same rule for every type: `h_A` = 1.5 m + CHM / 4
-   (CHM = DSM − DTM at the candidate's cell, 0 where there is no DSM).
-2. **Prefilter (fast, safe).** Some surface cell within the march (32 m) must lie
+   The rig height: rock types (`_ROCK_TYPES`) at the DSM, `h_A` = CHM; the others
+   `h_A` = max(1.5 m, CHM / 4) (CHM = DSM − DTM at the candidate's cell, 0 where there is no DSM;
+   the prefilter uses the higher of the two).
+2. **Prefilter (fast, safe).** Some surface cell within the march (30 m) must lie
    at least 0.3 m below the rig point. If not, the level line touches the
    surface in every direction, so the point is dropped before the costly tests.
-3. **Ray march (cached).** In each of 32 directions out to 32 m, the march keeps
+3. **Ray march (cached).** In each of 32 directions out to 30 m, the march keeps
    per distance bin the highest surface and the highest park-line blocker above
    the anchor's ground, and where the level line at the rig height touches the
    surface (comes within 0.3 m, `CLEAR_MIN`; not tested within the anchor's own
    crown, `CROWN_R` = 3 m).
 4. **Take-off and heat (the core, live).** The fall rules come from the line
    rules: the need is 2 × leash + the walker's sag, or the Max drop, for a level
-   line of the mean length `L`. The take-off distance `t` of a direction is where
-   the level line starts to pass the fall test for good, out to `L/2` (5–32 m).
-   A direction passes when `t` ≤ Fall fail × `L`. A soft ramp turns `t` into a
+   line of the anchor length `L`. The take-off distance `t` of a direction is where
+   the level line starts to pass the fall test for good, out to `L/2` (5–30 m).
+   A direction passes when `t` ≤ `allow` = min(Unwalkable ends, 0.45 `L`). A soft ramp turns `t` into a
    heat value from 0 to 1 per cell; 1 means the cell passes every rule.
    A park-line blocker counts where the fall test fails over it. Rock tags and
    the anchor's own feature never block.
@@ -85,18 +86,18 @@ flowchart TD
    the take-off of each direction (`t_dirs`).
 6. **Standing test.** The rigger needs walkable ground within 3 m.
 7. **Hazards, score, thinning.** Hazards add warnings and lower the score.
-   One point per 5 m block: the best by the score + 0.3 × its height against the block's top.
+   Thinning: no two kept rig points within one 10 × 10 × 5 m ellipsoid, greedy by the score + 0.3 × its height against the local top.
    The lines are clustered (section 9).
 
 | Anchor type | Source | `h_A` | Confidence | Standing test |
 |---|---|---|---|---|
-| Climbing route top | OSM | 1.5 m + CHM/4 | 1.0 | yes |
-| Tree | OSM | 1.5 m + CHM/4 | 0.8 | no |
-| Cliff | OSM, each 2 m block it crosses | 1.5 m + CHM/4 | 0.6 (× 0.5 if the OSM drop side differs from the DEM sector) | yes |
-| Guard rail | OSM, each 2 m block it crosses | 1.5 m + CHM/4 | 0.6 | no |
-| Rock surface | DEM + rock signal, walkable ground within 3 m | 1.5 m + CHM/4 | 0.4 | no |
-| Rock wall | DEM + rock signal, no walkable ground within 3 m: bolts in the face, rope access | 1.5 m + CHM/4 | 0.4 | no |
-| Forest | DSM canopy (CHM ≥ 5 m, not built); OSM forest where there is no DSM | 1.5 m + CHM/4 | 0.3 | no |
+| Climbing route top | OSM | DSM (CHM) | 1.0 | yes |
+| Tree | OSM | max(1.5 m, CHM/4) | 0.8 | no |
+| Cliff | OSM, each 2 m block it crosses | DSM (CHM) | 0.6 (× 0.5 if the OSM drop side differs from the DEM sector) | yes |
+| Guard rail | OSM, each 2 m block it crosses | max(1.5 m, CHM/4) | 0.6 | no |
+| Rock surface | DEM + rock signal, walkable ground within 3 m | DSM (CHM) | 0.4 | no |
+| Rock wall | DEM + rock signal, no walkable ground within 3 m: bolts in the face, rope access | DSM (CHM) | 0.4 | no |
+| Forest | DSM canopy (CHM ≥ 5 m, not built); OSM forest where there is no DSM | max(1.5 m, CHM/4) | 0.3 | no |
 
 ## 2. The anchor test
 
@@ -104,32 +105,40 @@ flowchart TD
 
 | Symbol | Meaning | Default |
 |---|---|---|
-| `h_A` | Rig height of every anchor: `RIG_BASE` + `RIG_CHM` × CHM (CHM = DSM − DTM at the anchor, 0 where there is no DSM). No UI field | 1.5 m + CHM/4 |
+| `h_A` | Rig height: rock types at the DSM (CHM); the others max(`RIG_BASE`, `RIG_CHM` × CHM) (CHM = DSM − DTM at the anchor, 0 where there is no DSM). No UI field | rock: CHM; else max(1.5 m, CHM/4) |
 | leash | Leash length (`main.LEASH_M`, `leash_m`; no UI field) | 2 m |
-| Max drop | Safety limits' Max drop (`max_drop_m`): a fixed need in place of 2 × leash + sag | empty |
+| Max drop | Safety limits' Max drop (`max_drop_m`): a fixed need in place of 2 × leash + 1.2 × sag | empty |
 | sag | The walker's mid-span sag on a line of length `L` (`isa_sag`: Sag % × `L`, or the backup's loaded sag; section 9) | from the Rig section |
-| `L` | The mean of the length range | Highline 100–400 m: 250 m |
-| Fall fail | `fail_pct` / `fail_frac` (`FAIL_FRAC`): the share of a line, at its ends, where the fall test may fail (both ends together: 10 % + 20 %, 0 % + 30 %…) | 30 % |
+| `L` | The L = max(min, min(max, Unwalkable ends)) of the range | Highline 100–400 m: 250 m |
+| Unwalkable ends | `fail_m` (`FAIL_M`): the length of a line, at its ends, where the fall test may fail (both ends together), at most `FAIL_CAP` = 50 % of the line (`fail_allow`) | 20 m |
 
 ### Conditions
 
 A point `p` is an anchor when:
 
 1. An anchor type is present (section 4). The rig height is
-   `h_A(p)` = 1.5 m + CHM(p) / 4.
+   `h_A(p)` = max(1.5 m, CHM(p) / 4).
 2. At least one direction `θ` passes the **take-off test** below. `S` is the
    top surface (section 5), the DSM.
 
 The anchor's line is **level** at the rig height: the mean of the signed tilt
 range, because an anchor is as often the upper end as the lower end. The fall
 rules (`fall_rules()` → `Fall(need0, smid, L, allow, x_end)`) come from the line
-rules, for a line of the mean length `L`:
+rules, for a line of the anchor length `L`:
 
 ```
-need(x)  = need0 + smid · 4 (x/L)(1 − x/L)      need0 = 2 · leash, smid = sag(L)
+need(x)  = need0 + smid · 4 (x/L)(1 − x/L)      need0 = 2 · leash + 1.2 · sag (SAG_K), smid = 0
                                                 or need0 = Max drop, smid = 0
-x_end    = clip(L/2, 5 m, 32 m)                 (X_END_MIN, MARCH_M)
-allow    = Fall fail × L
+x_end    = clip(max(L/2, 2 fail_m), 5 m, 30 m)                (X_END_MIN, MARCH_M)
+allow    = Unwalkable ends                            (the anchor stage: exactly fail_m, whatever L; find_pairs caps it: fail_allow = min(Unwalkable ends, 0.5 L))
+
+tilt: the anchor's line is not level but rises away from the anchor at the Line tilt maximum
+(`Fall.tilt` = tan(`max_slope`), sent with the heat and view requests): the free height at distance x
+is h_A + x·tilt − S. The best case; `find_pairs` checks the real chord. Each bin counts the line at its start.
+
+which sag: the anchor test always uses the MAIN's sag (no backup). A line's fall test (find_pairs, /isa)
+uses the main's sag in its two fail zones (t < allow, t > L − allow) and, between them, the larger of
+the main's and the backup's loaded sag (`isa_sag` with `backup`; the UI sends it with Backup weight > 0).
 
 free(s)  = z(p) + h_A(p) − S(p + s·u_θ)         the level line's height over the surface
 touch(θ) = the first s with free(s) < 0.3 m     (s beyond the own crown), or the wire corridor, or the grid's edge
@@ -139,20 +148,19 @@ pass(θ)  ⇔ t(θ) ≤ allow
 ```
 
 `t` is the **take-off distance**: from there on, the line has room for a fall
-under it. A line's passing part always holds its midpoint (Fall fail < 50 %),
-so an anchor needs to pass only out to half the mean length. The march tests
+under it. A line's passing part always holds its midpoint (`allow` ≤ 50 % of L),
+so an anchor needs to pass only out to half the anchor length L. The march tests
 distance bins, not single metres (section 10): `t` is the start of a bin, a
 bin passes when its highest surface is `need` (at the bin's far end) below
 the line, and every bin that starts before `x_end` is tested.
 
-Examples (leash 2 m, Fall fail 30 %):
+Examples (leash 1.5 m, Unwalkable ends 30 m; the anchor stage uses the anchor length L and `allow` = Unwalkable ends):
 
-- Lines of 15–50 m: `L` = 32.5 m, `allow` = 9.75 m, `x_end` ≈ 16 m. The line must
-  pass the fall test from 8 m out at the latest (the last bin start ≤ 9.75 m),
-  in every bin up to the bin 16–24 m.
-- Lines of 100–400 m: `L` = 250 m, `allow` = 75 m, `x_end` = 32 m. The last bin
-  starts at 24 m, thus every direction with a finite `t` passes. From
-  `L` = 80 m on (`allow` ≥ 24 m) this is always so.
+- Lines of 100–400 m, Unwalkable ends 30 m: `L` = 100 m, `allow` = min(30, 50) = 30 m, `x_end` = 30 m (the march's end).
+  The line must pass in the bin 25–30 m, thus the take-off is at 25 m at the latest.
+- Lines of 15–50 m: `L` = 30 m, `allow` = min(30, 15) = 15 m, `x_end` = 30 m.
+- Unwalkable ends 10 m, 100–400 m: `allow` = 10 m, `x_end` = 20 m: pass from 10 m out, in every bin up to the bin 15–20 m.
+- `find_pairs` caps the fail zones of a real line, together, at min(Unwalkable ends, 0.5 L): a 15 m line may fail 7.5 m in all.
 
 The line must stay at least 0.3 m (`CLEAR_MIN`) above the surface the whole way
 out to `x_end`: a touch ends the direction. A crown or roof higher than the rig
@@ -183,7 +191,7 @@ blockers read the DTM. The surface is part of the tile key (a new march).
 **The anchor is not an obstacle to itself:** within a radius of the anchor, the
 surface is not tested (`sprof` holds no value there, and there is no touch). The radius is `CROWN_R` = 3 m for every
 anchor; for a tree or forest anchor, `max(CROWN_R, CHM / 4)`
-(a 30 m tree: 7.5 m). The rig point at 1.5 m + a quarter of the tree's height sits inside its crown,
+(a 30 m tree: 7.5 m). The rig point at max(1.5 m, a quarter of the tree's height sits inside its crown,
 so a fixed 3 m let a big tree block itself. A neighbour's crown beyond that
 counts, if its top is above the rig point.
 
@@ -280,13 +288,13 @@ OSM has no usable soil-type tag. The rock signal (section 4) replaces it.
 
 | Type | Detection | `h_A` | Confidence |
 |---|---|---|---|
-| Climbing route top | OSM `climbing=route_top`; `climbing=crag` with `climbing:bolted=yes` | 1.5 m + CHM/4 | Highest: bolts likely |
-| Tree | OSM `natural=tree` (node), `natural=tree_row`. Reject `circumference` < 60 cm or `height` < 8 m when tagged | 1.5 m + CHM/4 (no DSM: 1.5 m; the `height` tag is not used) | High |
-| Forest area | Where the DSM exists: the **canopy**, cells where CHM = DSM − DTM ≥ 5 m (`CANOPY_M`), outside OSM buildings, built-up landuse, structures and bridges + 2 m (they have a height too). A lone tree is canopy too, so it is a candidate without OSM. Where there is no DSM sheet: OSM `natural=wood` / `landuse=forest` or the landuse raster "forest". Not rock. The take-off test (DSM) then keeps the trees at the vegetation edge that face open space | 1.5 m + CHM/4 | Low |
-| Cliff | OSM `natural=cliff` way, a point in each 2 m lattice block it crosses (`_per_block()`). **The drop is on the right of the way direction**: this gives an independent check of the DEM sector | 1.5 m + CHM/4 | Medium |
-| Rock surface (bolts) | Rock signal ≥ 0.5 (no slope limit at the point: a 5 × 5 m smoothed slope kept the anchors 2–3 m back from a vertical lip). Rock wins over the forest estimate on the same cell | 1.5 m + CHM/4 | Low–medium |
-| Rock wall (bolts, rope access) | A rock-surface cell with no walkable ground within 3 m: a point in the face. Rock walls are good anchors in the middle too, not only at the top, so rock skips the standing test; the rigger works from a rope. Arco, 1 km²: 657 wall anchors, 31 wall-to-wall lines | 1.5 m + CHM/4 | Low–medium |
-| Guard rail | OSM `barrier=guard_rail` way, a point in each 2 m lattice block it crosses (OSM has no post positions; posts are 1–4 m apart, so one is within ~1.5 m). Take the drop side from the DEM test, not from the tag direction | 1.5 m + CHM/4 | Medium. Always warns "road at anchor" |
+| Climbing route top | OSM `climbing=route_top`; `climbing=crag` with `climbing:bolted=yes` | DSM (CHM) | Highest: bolts likely |
+| Tree | OSM `natural=tree` (node), `natural=tree_row`. Reject `circumference` < 60 cm or `height` < 8 m when tagged | max(1.5 m, CHM/4) (no DSM: 1.5 m; the `height` tag is not used) | High |
+| Forest area | Where the DSM exists: the **canopy**, cells where CHM = DSM − DTM ≥ 5 m (`CANOPY_M`), outside OSM buildings, built-up landuse, structures and bridges + 2 m (they have a height too). A lone tree is canopy too, so it is a candidate without OSM. Where there is no DSM sheet: OSM `natural=wood` / `landuse=forest` or the landuse raster "forest". Not rock. The take-off test (DSM) then keeps the trees at the vegetation edge that face open space | max(1.5 m, CHM/4) | Low |
+| Cliff | OSM `natural=cliff` way, a point in each 2 m lattice block it crosses (`_per_block()`). **The drop is on the right of the way direction**: this gives an independent check of the DEM sector | DSM (CHM) | Medium |
+| Rock surface (bolts) | Rock signal ≥ 0.5 (no slope limit at the point: a 5 × 5 m smoothed slope kept the anchors 2–3 m back from a vertical lip). Rock wins over the forest estimate on the same cell | DSM (CHM) | Low–medium |
+| Rock wall (bolts, rope access) | A rock-surface cell with no walkable ground within 3 m: a point in the face. Rock walls are good anchors in the middle too, not only at the top, so rock skips the standing test; the rigger works from a rope. Arco, 1 km²: 657 wall anchors, 31 wall-to-wall lines | DSM (CHM) | Low–medium |
+| Guard rail | OSM `barrier=guard_rail` way, a point in each 2 m lattice block it crosses (OSM has no post positions; posts are 1–4 m apart, so one is within ~1.5 m). Take the drop side from the DEM test, not from the tag direction | max(1.5 m, CHM/4) | Medium. Always warns "road at anchor" |
 
 **Rock signal** (0 to 1). Each term alone is weak; combine them:
 
@@ -316,8 +324,9 @@ signal to 0. A tree anchor on loose ground is still possible.
 (Historic, from the old edge test, when bolts rigged at 0 m: the clean test then
 needed every sample within `W` = 8 m to be at or below the anchor's own ground,
 so LiDAR noise and rough rock could block a direction. Going from 1 m to 0 m
-lost 3 of 18 rock anchors at Arco and 2 of 5 at Ponte Alto, 1 km² each. Every
-anchor now rigs at 1.5 m + CHM / 4.)
+lost 3 of 18 rock anchors at Arco and 2 of 5 at Ponte Alto, 1 km² each. Rock
+rigs at the DSM again now, without the edge test: a rock anchor away from the drop touches its own
+ground past the 3 m crown, so the rock anchors sit at the rim or in the face.)
 
 ## 5. Obstacle surface `S`
 
@@ -377,10 +386,10 @@ All hazards keep the anchor, add a warning and lower the score.
 
 | Hazard | OSM tags | Check |
 |---|---|---|
-| Wire or lift in the open sector | `power=line|minor_line|cable`, `aerialway=*` | Within 32 m (`MARCH_M`) in the sector, 2D for v1 |
+| Wire or lift in the open sector | `power=line|minor_line|cable`, `aerialway=*` | Within 30 m (`MARCH_M`) in the sector, 2D for v1 |
 | Mast, tower, cross, bridge as anchor | `man_made=mast|tower|cross|bridge`, `power=tower|pole` | Never an anchor type; warn if within 5 m |
-| Road or railway at the anchor or below the sector | `highway=*`, `railway=*` | Within 32 m in the sector, or within 5 m of the anchor |
-| Building below | `building=*`, `landuse=residential|industrial|commercial` | Within 32 m in the sector |
+| Road or railway at the anchor or below the sector | `highway=*`, `railway=*` | Within 30 m in the sector, or within 5 m of the anchor |
+| Building below | `building=*`, `landuse=residential|industrial|commercial` | Within 30 m in the sector |
 | False rim | `landuse=quarry`, `barrier=retaining_wall` | At the anchor |
 | Ground hazard | `hazard=landslide`, `geological=landslide` (most `hazard=*` values are road signs: select them) | At the anchor |
 | Protected area or climbing restriction | `boundary=protected_area`, `leisure=nature_reserve`, `boundary=national_park`, `climbing:restriction=yes|partly` (+ `:time_description`) | At the anchor. Show the tag text |
@@ -389,10 +398,10 @@ All hazards keep the anchor, add a warning and lower the score.
 ## 7. Pipeline
 
 1. **Grid.** Warp the DEM sources onto a 1 m grid in EPSG:25832 (the PAT grid),
-   padded by `MARCH_PAD` = ceil(32 + 5) = 37 m. Build it from the 0.5 m sheets with a 2 × 2
+   padded by `MARCH_PAD` = ceil(30 + 5) = 35 m. Build it from the 0.5 m sheets with a 2 × 2
    **maximum**: higher ground is the safe side. Fill the cells
    that are not LiDAR from a Mapterhorn mosaic (zoom 15), and mark them.
-   A candidate with a DEM gap within 32 m is dropped.
+   A candidate with a DEM gap within 30 m is dropped.
 2. **Prefilter.** Keep `p` only if `z(p) + h_A(p) − 0.3 m − min S(q) ≥ 0`, the
    minimum over a square of half-side 34 m (`MARCH_M` + 2: it holds every cell
    that the bilinear samples of the march read). Some cell within reach of the
@@ -411,10 +420,10 @@ All hazards keep the anchor, add a warning and lower the score.
    and climbing route tops go to the highest cell within ±1 m (OSM lines are
    often drawn a metre or two off the rim); trees and guard rails stay where
    they are. These points must also pass the prefilter.
-5. **Ray march.** `N_DIRS` = 32 directions out to `MARCH_M` = 32 m: 0.5 m steps
+5. **Ray march.** `N_DIRS` = 32 directions out to `MARCH_M` = 30 m: 0.5 m steps
    to 16 m (thin blockers), 1 m after. The surface `S` (bilinear) at 1 m steps,
    the park-line blockers at every step. Per direction and distance bin
-   (`BINS`: far ends 2, 4, 6, 8, 12, 16, 24, 32 m; `BIN0`: the bin starts) the
+   (`BINS`: far ends 2, 5, 10, 15, 20, 25, 30 m; `BIN0`: the bin starts) the
    march keeps `sprof`, the highest rise of `S` above `z(p)` (not within the own
    crown), and `bprof`, the highest blocker's ground above `z(p)`. A direction
    stops where the level line at the rig height comes within 0.3 m of `S`,
@@ -438,28 +447,26 @@ All hazards keep the anchor, add a warning and lower the score.
    anchor (Arco: cliff points 66 → 1). Trees, forest, guard rails and rock
    skip the test: rock with no walkable ground is a `rock_wall` anchor
    (bolts in the face, rope access).
-7. **Points: the best of each block.** Three steps: heat (every candidate) →
+7. **Points: ellipsoid thinning.** Three steps: heat (every candidate) →
    points (this step) → lines (section 9, only between the points).
-   The ground is cut into UTM-aligned blocks of `PAIR_THIN` = 5 m (it divides the
-   500 m tile, so no block is split; `analyse()` uses 2 × the corridor
-   half-width). Each block keeps one green cell (an anchor), the best by its
-   **pick score** = the score before the warnings (section 8: take-off,
-   confidence, sector span) + 0.3 × `top` (`TOP_W`), `top` = 1 at the block's
-   highest rig point (ground + `h_A`), falling to 0 at 1 m below it (`TOP_M`)
-   (`best_per_block()`). Height wins over the score's noise between neighbour
-   cells (about 0.01–0.03); a much better take-off or span still beats a few
-   centimetres. Each block is decided alone: no chains down a slope, the same
-   points in every view; two winners can stand side by side across a block
-   border. Once, before the hazards: they hardly differ within a block, and
-   their queries cost the most. The shown score is the anchor score (`top` is
-   only relative to the block).
-   **Display bands** (the view only, `evaluate(bands=True)`): a block on a steep
-   side spans many metres of height, so one point per block looks empty in 3D.
-   The map also shows the best of each other 5 m height band (ground `z // 5`)
-   of the block, by the same pick score within the band. These points carry
-   `dot_only` and are not line ends: the lines (section 9) use the block winners
-   only, so the line step costs the same. A vertical wall gains nothing: the
-   candidates sit at the rim or the foot (2 m lattice, highest cell).
+   Each kept rig point (ground + `h_A`) owns an ellipsoid of `THIN_H` × `THIN_H` ×
+   `THIN_V` = 10 × 10 × 5 m (diameters), and no two of them overlap: two kept centres
+   satisfy (d / 10)² + (dz / 5)² ≥ 1 (`thin_ellipsoid()`, a cKDTree with the height
+   scaled × 2). Greedy, best first, by the **pick score** = the score before the
+   warnings (section 8: take-off, confidence, sector span) + 0.3 × `top` (`TOP_W`),
+   `top` = 1 at the highest rig point inside the point's own exclusion ellipsoid,
+   falling to 0 at 1 m below it (`TOP_M`). Height wins over the score's noise between
+   neighbour cells (about 0.01–0.03); a much better take-off or span still beats a few
+   centimetres. A steep face keeps a point every 5 m of height (a rock face holds
+   100 m of height in a few metres of plan); flat ground about one per 140 m² (random
+   packing of 10 m discs). Every kept point is a line end. Per tile (cached, the same
+   points in every view): two points on the two sides of a tile edge can both stay.
+   Once, before the hazards: their queries cost the most. The shown score is the
+   anchor score (`top` is only relative to the neighbours). `analyse()` keeps one
+   point per plan block of 2 × the corridor half-width instead (`best_per_block()`).
+   Before (5 × 5 m blocks + 5 m height bands as line ends): one 800 × 900 m view on a
+   rock face (100–400 m, ≤ 5°) 9,848 → 15,198 line ends, the view 16 s → 27 s; the
+   face's block at 45.8594, 10.9818 ends 1 → 40 lines.
    One real 0.02° cell (50–310 m, ≤ 5°, ISA): 5 m blocks 5,954 points, 63 lines;
    4 m 7,781 / 57; 2.5 m 15,022 / 265. Tried before: the greedy highest within
    3 m 6,465 / 48, the best score within 3 m 5,785 / 46, the front edge only 814 / 2.
@@ -501,14 +508,14 @@ A → B with length `L` passes when:
 
 1. `L_min ≤ L ≤ L_max` (the length slider);
 2. the line's angle `atan(|b − a| / L)` is in the Filters' Min slope … Max slope;
-3. **the take-offs fit**: `t_A(toward B) + t_B(toward A) ≤ fail_frac × L`, from
+3. **the take-offs fit**: `t_A(toward B) + t_B(toward A) ≤ min(fail_m, 0.5 L)`, from
    a lower bound of each anchor's take-off per direction (`t_dirs`,
    `takeoff(bound=True)`): the start of the last failing bin, also where the
    line has not taken off by `x_end` (a real line can take off past `MARCH_M`);
    inf only for a touch or a blocker. Each end takes the least of the nearest
    ray and its two neighbours: a line runs up to half a ray step off its
-   nearest ray (3 m at 32 m). This is still approximate (the anchor stage's
-   mean length and level line). On 16 real tiles it drops 2.6 % of the
+   nearest ray (3 m at 30 m). This is still approximate (the anchor stage's
+   shortest length and level line). On 16 real tiles it drops 2.6 % of the
    30–100 m lines and 7.6 % of the 100–400 m lines (the take-off itself, not
    a bound, dropped 18 % and 50 %), and makes `find_pairs` 5–8× faster
    (100–400 m: 8.5 s against 64 s). It replaces the old sector test;
@@ -522,7 +529,7 @@ chord(t) − surface(t) ≥ 0.3 m   for crown_A < t < L − crown_B,   chord(t) 
 
 5. the **fall test** along the whole chord (1 m samples), which may fail **only
    at the ends**. It gives room for a leash fall into
-   the backup, `H > 2 L_leash + S`, with a fixed 2 m leash (`main.LEASH_M`, no
+   the backup, `H > 2 L_leash + S`, with a fixed 1.5 m leash (`main.LEASH_M`, no
    UI field). The sag counts once: this is looser than the ISA's
    `H > 2 (L_leash + S)` (ISA, ["Midlines – low highlines"](https://slacklineinternational.org/wp-content/uploads/2015/11/Midlines-low_highlines_ISA_2015.11.05_en_v5.pdf), 2015), which doubles a
    backup's large sag. `GET /isa` also reports the ISA's own test with a 1.5 m
@@ -536,14 +543,14 @@ chord(t) − surface(t) ≥ 0.3 m   for crown_A < t < L − crown_B,   chord(t) 
 
 ```
 free(t) = chord(t) − surface(t)
-need(t) = 2 · leash + sag_mid · 4 t (L − t) / L²      (or the Max drop)
+need(t) = 2 · leash + 1.2 · sag_mid · 4 t (L − t) / L²      (or the Max drop)
 fail(t) ⇔ free(t) < need(t)   (or the cylinder of step 6 is not clear)
 s_A = the end of the last fail before L/2,  s_B = L − the first fail after L/2
-pass ⇔ s_A + s_B ≤ fail_frac × L
+pass ⇔ s_A + s_B ≤ min(fail_m, 0.5 L)
 ```
 
-   `fail_frac` is the Where card's Fall fail (`fail_pct` / 100, 0–45 %;
-   default `FAIL_FRAC` = 30 %, both ends together). Since `fail_frac` < 0.5, the passing part
+   `fail_m` is the Where card's Unwalkable ends (m, default `FAIL_M` = 30 m, both ends together,
+   capped at `FAIL_CAP` = 50 % of `L` (`fail_allow`). Since the cap is < 50 %, the passing part
    always holds the midpoint, so the fail zones `s_A` and `s_B` are at the
    ends only. Inside them only step 4 applies (the chord above the surface).
 
@@ -569,7 +576,7 @@ pass ⇔ s_A + s_B ≤ fail_frac × L
    metre with the backup, pre-tension, walker) give `S` by the catenary. `GET /isa`
    runs the same test on one line, the selected or a line by hand, over the DSM,
    and reports it even when it fails (`main._isa_verdict`): the same fail zones
-   rule with `fail_pct` (0–45, default 30), the touch test outside each end's
+   rule with `fail_m` (m, default 10), the touch test outside each end's
    own crown (`max(3 m, rig − 1.5 m)` = `max(3 m, CHM / 4)`, as `_crown`), no
    sideways cylinder. It returns `isa_need_m`,
    `isa_free_m` (the least free height on the passing part), `isa_ok`,
@@ -584,7 +591,7 @@ pass ⇔ s_A + s_B ≤ fail_frac × L
 
 6. as part of the fall test, **no ground in the corridor**: no DEM point (`S`)
    inside the cylinder of radius `need(t)` around the line (the value of step 5:
-   `2 leash + sag(t)`, `2L + S` at mid-span, or the Max drop). At a sideways
+   `2 leash + 1.2 sag(t)`, `2L + S` at mid-span, or the Max drop). At a sideways
    offset `y`, the surface must stay below the chord by `need · √(1 − (y/need)²)`:
    straight down that is step 5; at the cylinder's side (`y = need`) the surface
    must only stay below the line. Sampled every 1 m along the line at `y` = 0,
@@ -598,7 +605,7 @@ chord(t) − S(t + y·n) ≥ need(t) · √(1 − (y / need(t))²)   for |y| ≤
 
 The view gives each line's fail zones as `s_a_m` and `s_b_m`; the map tooltip
 shows them. The anchor test and the line test use the same fall rule: the
-anchor stage is a fast, approximate version of it (mean length, level line,
+anchor stage is a fast, approximate version of it (shortest length, level line,
 distance bins), and the pair prefilter (rule 3) joins the two take-offs.
 
 **Funnel**, cheapest first; every step is numpy over arrays of pairs:
@@ -607,7 +614,7 @@ distance bins), and the pair prefilter (rule 3) joins the two take-offs.
 |---|---|
 | All pairs `i < j` in the length range (chunked distance matrix) | 143,493 |
 | Take-offs fit (rule 3; then: facing sectors) and angle in range | 10,753 |
-| `COARSE_N` = 8 stations evenly on [`fail_frac`·L, (1 − `fail_frac`)·L] (a safe reject) | 6,359 |
+| `COARSE_N` = 8 stations evenly on [`a`, L − `a`], `a` = min(`fail_m`, 0.5 L), (a safe reject) | 6,359 |
 | Every 1 m on the whole line (final: the fail zones, the touches) | 6,293 |
 
 (Historic counts, measured with the old sector test and inner part, before the
@@ -625,15 +632,16 @@ centre against the least need).
 
 The whole pair step (Ponte Alto, old rule, before the corridor check) took under 0.5 s. Each line keeps its length, angle, the
 minimum clearance outside the own crowns, the fail zones `s_A`, `s_B`, the
-mean height `mean_h`, `isa_std_ok`, the two anchor types, the joined warnings,
+75 % height `h_q`, `isa_std_ok`, the two anchor types, the joined warnings,
 and a score (the mean of the two anchor scores).
 
-**Clusters instead of thinning** (`cluster_lines`, `CLUSTER_H` = 20 m, `CLUSTER_V` = 2 m). The anchors that end a line are
-clustered by single linkage on their rig points (an anchor with no line links nothing): if any two anchors of two clusters are at most 20 m apart in the plan
-and 2 m in height, the clusters merge (chains link, so a row of anchors along an edge is one cluster). Each anchor is
-in one cluster, so the hulls do not overlap. Of all the lines between two clusters, one is shown: the line with
-the highest mean height over the surface `S` on the whole line, the ends included (`mean_h` of
-`find_pairs`: the area between the chord and `S`, divided by L). Thus the shown line has the most room under it, whatever its length.
+**Clusters instead of thinning** (`cluster_lines`, `CLUSTER_H` = 20 m, `CLUSTER_V` = 10 m, semi-axes of an ellipsoid). The anchors that end a line are
+clustered by single linkage on their rig points (an anchor with no line links nothing): if any two anchors of two clusters lie
+within one ellipsoid of semi-axes 20 m (plan) and 10 m (height), (d / 20)² + (dz / 10)² ≤ 1, the clusters merge (chains link, so a row of
+anchors along an edge is one cluster). Each anchor is in one cluster, but the hulls are drawn in the plan: a cluster over
+another one more than 10 m lower (a rim over a face) can overlap it on the map. Of all the lines between two clusters, one is shown: the line with
+the highest 75th percentile of its height over the surface `S`, 1 m samples on the whole line (`h_q` of
+`find_pairs`, `H_PCT` = 0.75, nearest rank: the low ends over the rims and the ledges count less than in a mean). Thus the shown line has the most room under most of it, whatever its length.
 The line is a real line between two real anchors that passed every test; the score has no effect. The lines inside one cluster
 are one more group: its clearest line shows too (a chain can join both ends of a long line).
 
@@ -660,7 +668,7 @@ hull again or a click on nothing clears it. The tooltip says "best of n between 
 blockers, and the ray march **measured from each candidate's own ground**:
 
 ```
-hc(p)          = 1.5 + CHM / 4                       per candidate
+hc(p)          = max(1.5, CHM / 4)                       per candidate
 sprof(p, θ, k) = highest rise of S above z(p) in bin k (not within the own crown)     float16
 bprof(p, θ, k) = highest park-line blocker in bin k, its ground above z(p)              float16
 touch(p, θ)    = where the level line at hc first comes within CLEAR_MIN of S, enters
@@ -668,7 +676,7 @@ touch(p, θ)    = where the level line at hc first comes within CLEAR_MIN of S, 
                  bins from there on are +inf
 ```
 
-The bins: `BINS` = far ends 2, 4, 6, 8, 12, 16, 24, 32 m; `BIN0` = their starts.
+The bins: `BINS` = far ends 2, 5, 10, 15, 20, 25, 30 m; `BIN0` = their starts.
 `prepare()` takes no rule parameter but the corridor and the reach (the scan
 settings). `evaluate(k_, fall)` then applies any fall rules with arithmetic
 only (`takeoff(k_, fall)`):
@@ -702,7 +710,7 @@ surface) are part of the tile key. Any fall rules use the same prepared tile.
 ### Tiles and caches
 
 - **Tile:** 500 m × 500 m in EPSG:25832, aligned with the PAT 0.5 m sheets,
-  padded by `MARCH_PAD` = 37 m. `get_tile()` returns it from memory, else from disk,
+  padded by `MARCH_PAD` = 35 m. `get_tile()` returns it from memory, else from disk,
   else prepares it. A tile being prepared for one request is waited for by the
   others. The march runs in a pool of worker processes (`PROCS` = cores − 2, at
   most 6; forkserver): threads share the GIL (4 threads: 1.8×), processes do
@@ -777,7 +785,7 @@ view replaces the queue. Measured with one worker: 40 tiles queued, the first in
 ### Rule changes
 
 The fall rules are arithmetic on the cached march (the reach is a scan setting,
-above): the length range, Fall fail %, Max drop, Sag % and the backup rig
+above): the length range, Unwalkable ends, Max drop, Sag % and the backup rig
 (`isaQuery()`). A change gives new heat tiles and reloads the view. The heat
 tiles use `evaluate(heat_only=True)`: the take-off and the heat raster,
 without the anchors' loop (sector, score, hazards), ~7 ms per 500 m tile:
@@ -793,8 +801,8 @@ The anchor finder works in full only inside the **searched areas**
 (`backend/areas.py`, kept in `MAPENGINE_CACHE_DIR/anchors/areas.json`; each
 Highline Search adds its area). Outside them the app stays light: `get_tile`
 gives cached tiles only (nothing is prepared, so nothing is downloaded and the
-DSM worker gets no work), the warm-up skips those tiles, and the `/dem` terrain
-tiles stop at z17 (above, 404: Mapterhorn takes over) without DSM downloads.
+DSM worker gets no work) and the warm-up skips those tiles. The 3D terrain
+tiles come from the engine server (port 8080), which does not know the areas.
 With no area searched, nothing new is computed.
 
 A Highline Search shows the tiles the server has at once and starts one
@@ -802,7 +810,7 @@ background job (`backend/prefetch.py`, `POST /anchors/prefetch` with a lon/lat
 ring; `GET` gives the progress, `DELETE` stops it; a new job stops the running
 one after its tiles in progress): the OSM region extract (`osm_local.setup`) if
 not local, then tile by tile, nearest the area's centre first, the tile's PAT
-DTM (and DSM) sheets (+ `MARCH_PAD` = 37 m; 8 tiles at a time) and the prepared tile. The
+DTM (and DSM) sheets (+ `MARCH_PAD` = 35 m; 8 tiles at a time) and the prepared tile. The
 UI redraws the heat, the view and the coverage at most every 10 s while the
 job runs. At most 100 km² per job. A sheet that two callers want at the same
 time is downloaded once (`mapengine.dem.pat05_sheet`: a lock per sheet, and a
@@ -824,7 +832,7 @@ only, ~0.1 s a tile.
 
 Parameters: `AnchorParams` = the scan settings `clearance_m` (default 1.5),
 `reach_m`, `reach_dz`, `area`; `FallParams` = the fall rules `leash_m`
-(default 2), `max_drop_m`, `fail_pct` (0–45, default 30), `min_m`, `max_m`; and
+(default 2), `max_drop_m`, `fail_m` (m, default 10), `min_m`, `max_m`; and
 the Line parameters of `/rig` (`sag_pct`, `backup`…) for the sag. The surface
 is always the DSM.
 
@@ -865,11 +873,11 @@ take-off march is slower: 8–10 s to prepare a tile, 0.2–0.5 s to evaluate it
 
 - **Panel:** the Line section has the Length slider and the Line tilt dial
   (no Edge drop dial). The Where card's Advanced part has the Corridor,
-  **Fall fail** (`#failPct`, default 30 %), From path and Height diff. The
+  **Unwalkable ends** (`#failM`, default 30 m), From path and Height diff. The
   Safety limits' Max drop and the Rig section's Sag % and backup give the need.
   `ruleParams()` in `anchors.js` sends the fall rules (the length range,
-  `fail_pct`, `max_drop_m`, `isaQuery()`) with every anchors request. A change
-  to Max drop, Sag %, Fall fail, the length range or the backup rig gives new
+  `fail_m`, `max_drop_m`, `isaQuery()`) with every anchors request. A change
+  to Max drop, Sag %, Unwalkable ends, the length range or the backup rig gives new
   heat tiles and reloads the view. The display chips: Anchors, Heatmap, Lines
   and Hide warned.
 - **Map** (`frontend/js/anchors.js`): the heatmap as a raster tile source from
@@ -886,8 +894,9 @@ take-off march is slower: 8–10 s to prepare a tile, 0.2–0.5 s to evaluate it
 - **3D terrain: a 3-way button,** independent of the anchors. The map's 3D button
   cycles 2D → **3D DSM** (default: LiDAR tree tops and roofs as relief) → 3D
   DTM (bare ground) → 2D, and its label names the mode ("3D relief · DSM").
-  `/dem/{z}/{x}/{y}.webp?surface=dsm` bakes the DSM sheets first, then the DTM;
-  from zoom 15 it downloads the missing DSM sheets itself (at most 9 per tile).
+  The engine server's `/dem/{z}/{x}/{y}.webp?surface=dsm` (port 8080) bakes the
+  raw DSM sheets first, then the DTM; from zoom 15 it downloads the missing sheets
+  itself (at most 9 DSM sheets per tile).
   The DSM mode goes to zoom 19, and tiles finer than the 0.5 m data (z18-19)
   are enlarged with a cubic B-spline: round crowns instead of faceted cones;
   heights moved by 0.18 m median (p90 0.85 m), tree tops ~0.7 m lower. An

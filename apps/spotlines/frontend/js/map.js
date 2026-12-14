@@ -4,7 +4,7 @@
 // layer switcher, 3D terrain and the zoom/compass/geolocate controls all come
 // from the engine (engine/js/map.js). Everything below the floor
 // (setMapLayerFloor) is engine territory; spotlines' layers sit above it.
-import { initMap, isTerrainActive, setMapLayerFloor, whenMapReady } from '../engine/js/map.js';
+import { ENGINE_SERVER, initMap, isTerrainActive, setMapLayerFloor, whenMapReady } from '../engine/js/map.js';
 import { registerOverlay } from '../engine/js/catalog.js';
 import { icoHtml } from '../engine/js/icons.js';
 import { searchState } from './state.js';
@@ -149,33 +149,20 @@ blankBtn.addEventListener('click', () => {
 });
 toggles.appendChild(blankBtn);
 
-// to z19: the server enlarges the 0.5 m DSM with a cubic B-spline (round
-// crowns, ~0.2 m median change) instead of MapLibre's straight-line overzoom
-const SURFACE_MODES = {
-    dsm: {label: 'DSM', tiles: `${location.origin}/dem/{z}/{x}/{y}.webp?surface=dsm`, maxzoom: 19},
-    dtm: {label: 'DTM', tiles: null},
-};
 export const map = initMap('map', {
     lang: 'en',
     center: [11.1167, 46.0667],
     zoom: 14,
     pitch: 50,
-    terrain: true,
-    defaultBasemap: 'Esri Satellite',
     defaultOverlays: ['Places', 'Aerial hazards'],
     toggles,
     storagePrefix: 'spotlines.',
-    // PAT LiDAR tiles the backend bakes from the files it has cached (each
-    // search prefetches its area); 404 elsewhere, so Mapterhorn takes over.
-    demServer: {
-        name: 'Trentino LiDAR (server)', resolution: '0.5 m', color: '#e53935',
-        tiles: `${location.origin}/dem/{z}/{x}/{y}.webp`, minzoom: 14, maxzoom: 18,
-        bounds: [10.4, 45.6, 12.0, 46.6],
-        attribution: 'DTM &copy; Provincia autonoma di Trento (CC BY 4.0)',
-    },
-    // The 3D button cycles off -> DSM -> DTM -> off.
-    // Only the 3D mesh changes: slope, contours, shadows and the reach hue keep the DTM.
-    terrainModes: [SURFACE_MODES.dsm, SURFACE_MODES.dtm],
+    // The engine server: PAT LiDAR tiles (404 elsewhere, so Mapterhorn takes over) and the
+    // cache size. The engine's 3D button: off -> DSM -> DTM -> off; only the 3D mesh changes:
+    // slope, contours, shadows and the reach hue keep the DTM. Its DSM is the raw one (the
+    // wire despike is spotlines' own: the analysis and the Surface height overlay use it).
+    server: ENGINE_SERVER,
+    cacheUsage: {url: `${ENGINE_SERVER}/cache/usage`, labels: {anchors: 'Anchor finder (tiles, land use, areas)'}},
 });
 
 map.on('moveend', () => viewOverlays.forEach(async (ov) => {

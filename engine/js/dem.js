@@ -6,31 +6,43 @@ import {t} from "./i18n.js";
 // initMap) before any tile or layer is requested:
 //   storagePrefix  localStorage key prefix for the visitor's DEM links
 //   localDemDir    folder with baked terrain tiles + index.json, or null
-//   demServer      a server baking terrain-RGB tiles on demand that 404s
-//                  where it has nothing: {name, resolution, tiles,
-//                  minzoom, maxzoom, bounds: [w, s, e, n], attribution,
-//                  color}, or null
+//   server         URL of a mapengine server (python -m mapengine.serve, or an
+//                  app server with the same routes), or null: see serverDem
+// A local DSM is localDemDir + "_dsm" (its own index.json), when baked.
+// With a DSM (either) the 3D button gets 3 states: see hasDsm.
 let customDemStorageKey = "mapengine.demSources";
 let localDemDir = null;
 // {minzoom, maxzoom, tiles: ["z/x/y", ...], sources: [{name, resolution,
 // attribution, color}], coverage: FeatureCollection} -- null when not built.
 let LOCAL_DEM = null;
+let LOCAL_DSM = null;  // the same for localDemDir + "_dsm", null when not baked
 let DEM_SERVER = null;
-// An alternative tile URL for the demServer, read only by the 3D terrain (the
-// "dem-alt" protocol, see setTerrainServerTiles): e.g. a surface model with tree
-// tops and roofs, while slope, contours and shadows keep the ground.
-let TERRAIN_SERVER_TILES = null;
-let TERRAIN_SERVER_MAXZOOM = null;  // its own max zoom (null: the demServer's)
 
-export async function configureDem({storagePrefix = "mapengine.", localDemDir: dir = null, demServer = null} = {}) {
+// The server's Trentino LiDAR DTM and DSM, baked on demand; it 404s where it has nothing.
+const serverDem = (url) => ({
+    name: "TN LiDAR (server)", resolution: "0.5 m", color: "#e53935",
+    tiles: `${url}/dem/{z}/{x}/{y}.webp`, minzoom: 14, maxzoom: 18,
+    bounds: [10.4, 45.6, 12.0, 46.6],
+    attribution: "DTM, DSM &copy; Provincia autonoma di Trento (CC BY 4.0)",
+    // to z19: the server enlarges the 0.5 m DSM with a cubic B-spline (round crowns)
+    // instead of MapLibre's straight-line overzoom
+    dsm: {tiles: `${url}/dem/{z}/{x}/{y}.webp?surface=dsm`, maxzoom: 19},
+});
+
+export async function configureDem({storagePrefix = "mapengine.", localDemDir: dir = null, server = null} = {}) {
+    registerDemProtocols();
     customDemStorageKey = `${storagePrefix}demSources`;
     localDemDir = dir;
-    DEM_SERVER = demServer;
-    LOCAL_DEM = dir && await fetch(`${dir}/index.json`)
+    DEM_SERVER = server ? serverDem(server) : null;
+    const index = (d) => fetch(`${d}/index.json`)
         .then(r => r.ok ? r.json() : null)
         .then(idx => idx && {...idx, tileSet: new Set(idx.tiles)})
         .catch(() => null);
+    [LOCAL_DEM, LOCAL_DSM] = dir ? await Promise.all([index(dir), index(`${dir}_dsm`)]) : [null, null];
 }
+
+// A surface model (tree tops, roofs) for the 3D terrain: the server's, else the local one.
+export const hasDsm = () => !!(DEM_SERVER?.dsm || LOCAL_DSM);
 
 // ---- DEM: one composite elevation model for 3D terrain, Elevation, Slope ----
 //
@@ -109,30 +121,37 @@ export function demCoverage() {
 
 const tileLon = (x, z) => x / 2 ** z * 360 - 180;
 const tileLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;
+const outside = ([w, s, e, n], z, x, y) => tileLon(x + 1, z) < w || tileLon(x, z) > e || tileLat(y, z) < s || tileLat(y + 1, z) > n;
 
-// Fetchable sources for one tile: {url(z,x,y), encoding, zoom} where `zoom`
-// is the zoom actually fetched (an ancestor when z is past the source's max).
-function demCandidates(z, x, y, serverTiles = null, serverMaxzoom = null) {
+// Fetchable sources for one tile: {tiles, encoding, zoom, basezoom, raw?} where
+// `zoom` is the zoom actually fetched (an ancestor when z is past the source's
+// max). raw: 256 px Mapbox terrain-RGB, as the 3D terrain takes it.
+function demCandidates(z, x, y, dsm = false) {
+    // dsm (the 3D terrain's DSM mode): the local DSM, the server's DSM, then the
+    // local DTM -- a baked DTM tile must not hide the server's DSM.
     const out = [];
+    let localDtm = null;
     if (LOCAL_DEM && z >= LOCAL_DEM.minzoom) {
-        const zz = Math.min(z, LOCAL_DEM.maxzoom), d = z - zz;
-        if (LOCAL_DEM.tileSet.has(`${zz}/${x >> d}/${y >> d}`)) {
-            out.push({tiles: `${localDemDir}/{z}/{x}/{y}.webp`, encoding: "mapbox", zoom: zz, basezoom: zz});
+        const zz = Math.min(z, LOCAL_DEM.maxzoom), d = z - zz, key = `${zz}/${x >> d}/${y >> d}`;
+        const local = {encoding: "mapbox", zoom: zz, basezoom: zz, raw: true};
+        if (dsm && LOCAL_DSM?.tileSet.has(key)) out.push({...local, tiles: `${localDemDir}_dsm/{z}/{x}/{y}.webp`});
+        if (LOCAL_DEM.tileSet.has(key)) localDtm = {...local, tiles: `${localDemDir}/{z}/{x}/{y}.webp`};
+    }
+    if (localDtm && !dsm) out.push(localDtm);
+    const server = dsm && DEM_SERVER?.dsm ? {...DEM_SERVER, ...DEM_SERVER.dsm} : DEM_SERVER;
+    // Past its max zoom, or on a 404, the server walks down to its best zoom that answers
+    // (the bounds check keeps the walk to covered tiles).
+    if (server && z >= server.minzoom) {
+        const zoom = Math.min(z, server.maxzoom), d = z - zoom;
+        if (!outside(server.bounds, zoom, x >> d, y >> d)) {
+            out.push({tiles: server.tiles, encoding: "mapbox", zoom, basezoom: server.minzoom, raw: true});
+            // Best effort: the DSM not baked yet (or none here), show the server's DTM, not the coarse fallback.
+            if (server !== DEM_SERVER) out.push({tiles: DEM_SERVER.tiles, encoding: "mapbox", zoom: Math.min(z, DEM_SERVER.maxzoom), basezoom: DEM_SERVER.minzoom, raw: true});
         }
     }
-    if (DEM_SERVER && z >= DEM_SERVER.minzoom && z <= (serverTiles && serverMaxzoom || DEM_SERVER.maxzoom)) {
-        const [w, so, e, n] = DEM_SERVER.bounds;
-        // Its 404 means "nothing here": no walk-down to ancestors (basezoom = z).
-        if (!(tileLon(x + 1, z) < w || tileLon(x, z) > e || tileLat(y, z) < so || tileLat(y + 1, z) > n)) {
-            out.push({tiles: serverTiles ?? DEM_SERVER.tiles, encoding: "mapbox", zoom: z, basezoom: z});
-        }
-    }
+    if (localDtm && dsm) out.push(localDtm);
     for (const s of getCustomDemSources()) {
-        if (z < s.minzoom) continue;
-        if (s.bounds) {
-            const [w, so, e, n] = s.bounds;
-            if (tileLon(x + 1, z) < w || tileLon(x, z) > e || tileLat(y, z) < so || tileLat(y + 1, z) > n) continue;
-        }
+        if (z < s.minzoom || (s.bounds && outside(s.bounds, z, x, y))) continue;
         // A 512px tile one zoom up has this zoom's 256px resolution.
         const zoom = Math.max(0, Math.min(z - (s.tileSize === 512 ? 1 : 0), s.maxzoom));
         out.push({tiles: s.tiles, encoding: s.encoding, zoom, basezoom: Math.min(zoom, s.basezoom ?? zoom)});
@@ -216,38 +235,78 @@ export async function encodePng(rgba, w, h) {
     return new Blob([signature, pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", new Uint8Array())]).arrayBuffer();
 }
 
+// 2D tiles first: DEM tiles are fetched at low priority (Fetch Priority), and
+// their main-thread work waits for a background task slot (scheduler.postTask),
+// so the basemap's tiles load and draw before them. Where the browser lacks
+// either, it has no effect.
+const LOW = {priority: "low"};
+const after2d = () => globalThis.scheduler?.postTask?.(() => {}, {priority: "background"}) ?? Promise.resolve();
+
 // Decoded tiles by URL, in-flight included: past a source's max zoom every
 // child tile on screen asks for the same ancestor (16 at a time at z17), so
 // it's fetched and decoded once. 404s stay cached too (the walk-down's
-// "nothing this deep"). Not aborted by any one caller, since it's shared.
+// "nothing this deep"). Shared, thus aborted only when every caller that waits
+// for it is aborted (its tiles left the view, the 3D surface changed): the engine
+// server then pauses the sheet downloads behind it.
 // Slope/shadow tiles also read their 8 neighbors, hence room for ~2 screens.
 // ponytail: fixed 96-tile LRU (~100 MB worst case of 512px Float32s).
 const heightCache = new Map();
-function fetchHeights(url, encoding) {
-    let p = heightCache.get(url);
-    if (p) heightCache.delete(url);
-    else p = decodeHeights(url, encoding).catch(err => {
-        if (err.status !== 404) heightCache.delete(url);
-        throw err;
-    });
-    heightCache.set(url, p);
+
+// The engine server's X-Pending: a tile made while its sheets still download (or a 404
+// while it has none yet). Such a tile is not cached here, and its map tile is made
+// again in place every PENDING_S while in view: MapLibre reloads a tile when its
+// max-age ends (refreshExpiredTiles). This also keeps the server's download wanted
+// (its WANT_S). Every other tile gets a day: one that was pending must not stay expired.
+const PENDING_S = 10;
+const maxAge = (pending) => ({cacheControl: `max-age=${pending ? PENDING_S : 86400}`});
+const isPending = (res) => res.headers.has("X-Pending");
+
+function fetchHeights(url, encoding, signal, urgent = false) {
+    signal.throwIfAborted();
+    let e = heightCache.get(url);
+    if (e) heightCache.delete(url);
+    else {
+        e = {ctl: new AbortController(), waiting: 0};
+        const drop = () => heightCache.get(url) === e && heightCache.delete(url);
+        e.p = decodeHeights(url, encoding, e.ctl.signal, urgent).then(tile => {
+            if (tile.pending) drop();
+            return tile;
+        }, err => {
+            if (err.status !== 404 || err.pending) drop();
+            throw err;
+        });
+        e.p.then(() => e.ctl = null, () => e.ctl = null);  // settled: nothing to abort
+        e.drop = drop;
+    }
+    heightCache.set(url, e);
     if (heightCache.size > 96) heightCache.delete(heightCache.keys().next().value);
-    return p;
+    if (e.ctl) {
+        e.waiting++;
+        signal.addEventListener("abort", () => {
+            if (--e.waiting || !e.ctl) return;
+            e.ctl.abort();
+            e.drop();  // the next caller fetches again
+        }, {once: true});
+    }
+    return e.p;
 }
 
-async function decodeHeights(url, encoding) {
-    const res = await fetch(url);
-    if (!res.ok) throw Object.assign(new Error(`DEM ${res.status}`), {status: res.status});
-    const img = await createImageBitmap(await res.blob(), {premultiplyAlpha: "none", colorSpaceConversion: "none"});
+// urgent (the 3D terrain): normal fetch priority and no wait for a background slot, which a
+// moving map never grants: the mesh stayed flat (grey) until the camera stopped.
+async function decodeHeights(url, encoding, signal, urgent = false) {
+    const res = await fetch(url, urgent ? {signal} : {...LOW, signal});
+    const pending = isPending(res);
+    if (!res.ok) throw Object.assign(new Error(`DEM ${res.status}`), {status: res.status, pending});
+    const blob = await res.blob();
+    if (!urgent) await after2d();
+    const img = await createImageBitmap(blob, {premultiplyAlpha: "none", colorSpaceConversion: "none"});
     const n = img.width;
     const d = await readPixels(img);
     img.close();
     const h = new Float32Array(n * n);
-    for (let i = 0; i < h.length; i++) {
-        const [r, g, b] = [d[4 * i], d[4 * i + 1], d[4 * i + 2]];
-        h[i] = encoding === "terrarium" ? r * 256 + g + b / 256 - 32768 : -10000 + (r * 65536 + g * 256 + b) * 0.1;
-    }
-    return {h, n};
+    if (encoding === "terrarium") for (let i = 0, j = 0; i < h.length; i++, j += 4) h[i] = d[j] * 256 + d[j + 1] + d[j + 2] / 256 - 32768;
+    else for (let i = 0, j = 0; i < h.length; i++, j += 4) h[i] = -10000 + (d[j] * 65536 + d[j + 1] * 256 + d[j + 2]) * 0.1;
+    return {h, n, pending};
 }
 
 // Bilinear resample of an ancestor tile `d` zooms up (d = 0: same tile,
@@ -268,16 +327,20 @@ function resampleHeights({h, n}, x, y, d) {
     return out;
 }
 
-// {h, up}: heights on this tile's DEM_DIM grid, and `up` = output px per
-// source px (> 1 where a coarser tile was enlarged). Read-only: a small LRU
-// shares it, since slope and shadow tiles each read their 8 neighbors too.
+// {h, up, pending}: heights on this tile's DEM_DIM grid, `up` = output px per
+// source px (> 1 where a coarser tile was enlarged), and `pending`: a source on
+// the way had X-Pending (see maxAge). Read-only: a small LRU shares it, since
+// slope and shadow tiles each read their 8 neighbors too.
 const resampledCache = new Map();  // ponytail: 64 tiles x 256 KB; key on bytes if memory matters
 // First source that answers wins; a failing custom link (CORS, 404, dead
 // host) just falls through. The last error (with .status) is what's left
 // to surface when nothing answered -- see map.js's flagLayerError.
-export async function demHeights(z, x, y, signal, serverTiles = null, serverMaxzoom = null) {
-    let lastErr;
-    for (const c of demCandidates(z, x, y, serverTiles, serverMaxzoom)) {
+// raw (the 3D terrain): a raw candidate's tile at this zoom comes back as
+// its own bytes, {raw: ArrayBuffer, pending}, not decoded and encoded again.
+// The browser's HTTP cache keeps them (the engine server: a day).
+export async function demHeights(z, x, y, signal, dsm = false, raw = false) {
+    let lastErr, pending = false;
+    for (const c of demCandidates(z, x, y, dsm)) {
         // A 404 above the source's basezoom means "no data this deep here"
         // (Mapterhorn's max zoom varies by country): retry the parent.
         // ponytail: one 404 per zoom level per tile, no memo -- cache the
@@ -286,41 +349,84 @@ export async function demHeights(z, x, y, signal, serverTiles = null, serverMaxz
             const d = z - zoom;
             const url = c.tiles.replace("{z}", zoom).replace("{x}", x >> d).replace("{y}", y >> d);
             try {
+                if (raw && c.raw && d === 0) {
+                    // Normal priority: the 3D mesh must not wait behind the raster tiles, or it
+                    // flips between coarse and fine heights as they arrive.
+                    const get = fetch(url, {signal}).then(async (res) => {
+                        pending ||= isPending(res);
+                        if (!res.ok) throw Object.assign(new Error(`DEM ${res.status}`), {status: res.status, pending: isPending(res)});
+                        return {raw: await res.arrayBuffer(), pending};
+                    });
+                    // Best effort: a tile slower than RAW_WAIT_MS gives way to its parent (the previous zoom,
+                    // already seen or cheap) instead of a hole; the download goes on and fills the HTTP cache,
+                    // and the 10 s refresh (pending) then swaps the sharp tile in.
+                    if (zoom <= c.basezoom) return await get;
+                    const slow = Symbol();
+                    const first = await Promise.race([get, new Promise((ok) => setTimeout(ok, RAW_WAIT_MS, slow))]);
+                    if (first !== slow) return first;
+                    get.catch(() => {});
+                    pending = true;
+                    continue;
+                }
                 const key = `${url} ${z}/${x}/${y}`;
                 let out = resampledCache.get(key);
                 if (out) resampledCache.delete(key);
                 else {
-                    const tile = await fetchHeights(url, c.encoding);
+                    const tile = await fetchHeights(url, c.encoding, signal, raw);
+                    if (!raw) await after2d();
                     signal.throwIfAborted();
-                    out = {h: resampleHeights(tile, x, y, d), up: 2 ** d * DEM_DIM / tile.n};
+                    out = {h: resampleHeights(tile, x, y, d), up: 2 ** d * DEM_DIM / tile.n, pending: tile.pending};
                 }
-                resampledCache.set(key, out);
-                if (resampledCache.size > 64) resampledCache.delete(resampledCache.keys().next().value);
-                return out;
+                if (!out.pending) {  // a pending tile fills in later
+                    resampledCache.set(key, out);
+                    if (resampledCache.size > 64) resampledCache.delete(resampledCache.keys().next().value);
+                }
+                return pending ? {...out, pending} : out;
             } catch (err) {
                 if (signal.aborted) throw err;
+                pending ||= !!err.pending;
                 lastErr = err;
                 if (err.status !== 404) break;
             }
         }
     }
-    throw lastErr ?? Object.assign(new Error("no DEM source for this tile"), {status: 404});
+    const err = lastErr ?? Object.assign(new Error("no DEM source for this tile"), {status: 404});
+    if (pending) err.pending = true;  // nothing yet, but the server is on it: demTile waits and asks again
+    throw err;
 }
 
+const RAW_WAIT_MS = 1200;
 const parseTileUrl = (url) => url.replace(/^[\w-]+:\/\//, "").split("/").map(Number);
 
 function encodeMapbox(h) {
     const rgba = new Uint8Array(DEM_DIM * DEM_DIM * 4);
-    for (let i = 0; i < h.length; i++) {
+    for (let i = 0, j = 0; i < h.length; i++, j += 4) {
         const v = Math.max(0, Math.round((h[i] + 10000) * 10));
-        rgba.set([v >> 16 & 255, v >> 8 & 255, v & 255, 255], 4 * i);
+        rgba[j] = v >> 16 & 255, rgba[j + 1] = v >> 8 & 255, rgba[j + 2] = v & 255, rgba[j + 3] = 255;
     }
     return encodePng(rgba, DEM_DIM, DEM_DIM);
 }
 
-async function demTile({url}, abortController, serverTiles = null, serverMaxzoom = null) {
-    const {h} = await demHeights(...parseTileUrl(url), abortController.signal, serverTiles, serverMaxzoom);
-    return {data: await encodeMapbox(h)};
+// "dem://{z}/{x}/{y}", "?dsm" for the surface model.
+async function demTile({url}, abortController) {
+    const [path, query] = url.split("?");
+    const {signal} = abortController;
+    let res;
+    // Persist: a tile the server still bakes (X-Pending, nothing coarser to show) is asked for again
+    // until it comes or leaves the view (abort). An error tile would stay grey until the next pan.
+    for (;;) {
+        try {
+            res = await demHeights(...parseTileUrl(path), signal, query === "dsm", true);
+            break;
+        } catch (err) {
+            if (!err.pending) throw err;
+            await new Promise((ok) => setTimeout(ok, 3000));
+            signal.throwIfAborted();
+        }
+    }
+    const {h, raw, pending} = res;
+    if (raw) return {data: raw, ...maxAge(pending)};
+    return {data: await encodeMapbox(h), ...maxAge(pending)};
 }
 
 // ---- Smoothed heights for slope and shadows ----
@@ -332,7 +438,7 @@ async function demTile({url}, abortController, serverTiles = null, serverMaxzoom
 // 8 neighbors' edges, so blur and gradient have no seams at tile borders.
 const SMOOTH_M = 2;
 
-const cellMeters = (z, y) => 40075016.686 * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / 2 ** z)))) / (DEM_DIM * 2 ** z);
+const cellMeters = (z, y) => 40075016.686 * Math.cos(tileLat(y + 0.5, z) * Math.PI / 180) / (DEM_DIM * 2 ** z);
 
 function gaussianBlur(g, m, sigma, rad) {
     const k = Array.from({length: 2 * rad + 1}, (_, i) => Math.exp(-((i - rad) ** 2) / (2 * sigma * sigma)));
@@ -352,8 +458,8 @@ function gaussianBlur(g, m, sigma, rad) {
     return out;
 }
 
-// {g, m, pad, cell}: blurred heights on an m x m grid, this tile at offset
-// `pad`, plus `extra` px of valid border for a 3x3 kernel.
+// {g, m, pad, cell, pending}: blurred heights on an m x m grid, this tile at offset
+// `pad`, plus `extra` px of valid border for a 3x3 kernel; pending: see demHeights.
 async function smoothHeights(z, x, y, signal, extra) {
     const n = DEM_DIM, N = 2 ** z, cell = cellMeters(z, y);
     const center = await demHeights(z, x, y, signal);
@@ -361,13 +467,15 @@ async function smoothHeights(z, x, y, signal, extra) {
     const rad = sigma < 0.4 ? 0 : Math.ceil(3 * sigma);
     const pad = rad + extra, m = n + 2 * pad;
     // A missing neighbor (world edge, failed fetch) extends this tile's edge.
-    const tiles = pad === 0 ? [] : await Promise.all([-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => {
-        if (!dx && !dy) return center.h;
+    const near = pad === 0 ? [center] : await Promise.all([-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => {
+        if (!dx && !dy) return center;
         if (y + dy < 0 || y + dy >= N) return null;
-        return demHeights(z, (x + dx + N) % N, y + dy, signal).then(t => t.h, () => null);
+        return demHeights(z, (x + dx + N) % N, y + dy, signal).catch(() => null);
     })));
+    const pending = near.some(t => t?.pending), tiles = near.map(t => t?.h);
+    await after2d();
     signal.throwIfAborted();
-    if (pad === 0) return {g: center.h, m, pad, cell};
+    if (pad === 0) return {g: center.h, m, pad, cell, pending};
     const clamp = (v) => Math.min(n - 1, Math.max(0, v));
     const g = new Float32Array(m * m);
     for (let j = 0; j < m; j++) {
@@ -377,7 +485,7 @@ async function smoothHeights(z, x, y, signal, extra) {
             g[j * m + i] = t ? t[(r - (ty - 1) * n) * n + c - (tx - 1) * n] : center.h[clamp(r) * n + clamp(c)];
         }
     }
-    return {g: rad ? gaussianBlur(g, m, sigma, rad) : g, m, pad, cell};
+    return {g: rad ? gaussianBlur(g, m, sigma, rad) : g, m, pad, cell, pending};
 }
 
 // ---- Sun shadows: "sun://{z}/{x}/{y}?t={ms}" ----
@@ -418,24 +526,25 @@ async function sunTile({url}, abortController) {
     const [z, x, y] = parseTileUrl(path), signal = abortController.signal, n = DEM_DIM;
     const {az, alt} = sunPosition(Number(new URLSearchParams(query).get("t")), tileLat(y + 0.5, z), tileLon(x + 0.5, z));
     if (alt < -SUN_DISC) {  // night
-        const rgba = new Uint8Array(n * n * 4);
-        for (let i = 0; i < n * n; i++) rgba.set([...SHADOW_RGB, SHADOW_A * 255], 4 * i);
+        const rgba = new Uint8Array(n * n * 4), px = Uint8Array.of(...SHADOW_RGB, SHADOW_A * 255);
+        for (let i = 0; i < rgba.length; i += 4) rgba.set(px, i);
         return {data: await encodePng(rgba, n, n)};
     }
     const d = Math.min(SUN_COARSE, z), zc = z - d, Nc = 2 ** zc, cx = x >> d, cy = y >> d, M = 3 * n;
     const [fine, coarseTiles] = await Promise.all([
         smoothHeights(z, x, y, signal, SUN_FINE + 2),  // +2: rays from px n, bilinear reads one px further
         Promise.all([-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => cy + dy < 0 || cy + dy >= Nc ? null
-            : demHeights(zc, (cx + dx + Nc) % Nc, cy + dy, signal).then(t => t.h, () => null)))),
+            : demHeights(zc, (cx + dx + Nc) % Nc, cy + dy, signal).catch(() => null)))),
     ]);
     signal.throwIfAborted();
     const {g, m, pad, cell} = fine;
     // Missing coarse tiles (world edge, failed fetch) are low ground: no shadow.
     const coarse = new Float32Array(M * M).fill(-1e4);
     coarseTiles.forEach((t, k) => {
-        if (t) for (let r = 0; r < n; r++) coarse.set(t.subarray(r * n, r * n + n), ((Math.floor(k / 3) * n) + r) * M + (k % 3) * n);
+        if (t) for (let r = 0; r < n; r++) coarse.set(t.h.subarray(r * n, r * n + n), ((Math.floor(k / 3) * n) + r) * M + (k % 3) * n);
     });
-    return {data: await inSunWorker({g, m, pad, cell, coarse, az, alt, d, x, y, cx, cy})};
+    const pending = fine.pending || coarseTiles.some(t => t?.pending);
+    return {data: await inSunWorker({g, m, pad, cell, coarse, az, alt, d, x, y, cx, cy}), ...maxAge(pending)};
 }
 
 // The heavy half, in sun-worker.js: fetching and the height caches stay on
@@ -534,22 +643,27 @@ function slopeRampColor(deg) {
     return c0.map((v, k) => Math.round(v + f * (c1[k] - v)));
 }
 
+// Colour per 0.1 deg (0..90), so no pixel searches the stops.
+const slopeLut = (colorFor) => Array.from({length: 901}, (_, k) => colorFor(k / 10));
+const SLOPE_CLASS_LUT = slopeLut(slopeClassColor), SLOPE_RAMP_LUT = slopeLut(slopeRampColor);
+
 // MapLibre has no slope layer, so "slope://{z}/{x}/{y}" (classes) and
 // "slope-ramp://{z}/{x}/{y}" (continuous) tiles are computed from the
 // smoothed composite heights: Horn 3x3 gradient, colored, PNG.
-async function slopeTile({url}, abortController, colorFor) {
-    const n = DEM_DIM, {g, m, pad, cell} = await smoothHeights(...parseTileUrl(url), abortController.signal, 1);
+async function slopeTile({url}, abortController, lut) {
+    const n = DEM_DIM, {g, m, pad, cell, pending} = await smoothHeights(...parseTileUrl(url), abortController.signal, 1);
     const cell8 = 8 * cell;
     const at = (c, r) => g[(r + pad) * m + c + pad];
     const rgba = new Uint8Array(n * n * 4);
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
         const dx = (at(c + 1, r - 1) + 2 * at(c + 1, r) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c - 1, r) - at(c - 1, r + 1)) / cell8;
         const dy = (at(c - 1, r + 1) + 2 * at(c, r + 1) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c, r - 1) - at(c + 1, r - 1)) / cell8;
-        const deg = Math.atan(Math.hypot(dx, dy)) * 180 / Math.PI;
-        const rgb = colorFor(deg);
-        if (rgb) rgba.set([...rgb, 255], 4 * (r * n + c));
+        const rgb = lut[Math.floor(Math.atan(Math.hypot(dx, dy)) * 1800 / Math.PI)];
+        if (!rgb) continue;
+        const i = 4 * (r * n + c);
+        rgba[i] = rgb[0], rgba[i + 1] = rgb[1], rgba[i + 2] = rgb[2], rgba[i + 3] = 255;
     }
-    return {data: await encodePng(rgba, n, n)};
+    return {data: await encodePng(rgba, n, n), ...maxAge(pending)};
 }
 
 // "contour://{z}/{x}/{y}": contour lines drawn straight off the composite
@@ -561,11 +675,10 @@ async function slopeTile({url}, abortController, colorFor) {
 const CONTOUR_RGB = [139, 90, 43];
 async function contourTile({url}, abortController) {
     const [z, x, y] = parseTileUrl(url);
-    const {h} = await demHeights(z, x, y, abortController.signal);
+    const {h, pending} = await demHeights(z, x, y, abortController.signal);
+    await after2d();
     const n = DEM_DIM, zoom = z - 1;
     const interval = zoom >= 16 ? 5 : zoom >= 15 ? 10 : zoom >= 14 ? 20 : zoom >= 12 ? 50 : 100;
-    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / 2 ** z)));
-    const cell = 40075016.686 * Math.cos(lat) / (n * 2 ** z);
     const at = (c, r) => h[Math.min(n - 1, Math.max(0, r)) * n + Math.min(n - 1, Math.max(0, c))];
     const rgba = new Uint8Array(n * n * 4);
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
@@ -580,22 +693,20 @@ async function contourTile({url}, abortController) {
         // Fade lines that crowd closer than ~3px (cliffs) instead of a solid smear.
         const spacing = (index ? 5 : 1) * interval / grad;
         const a = Math.min(1, Math.max(0, halfWidth + 0.5 - dist)) * Math.min(1, Math.max(0, (spacing - 2) / 2));
-        if (a > 0) rgba.set([...CONTOUR_RGB, Math.round(a * 255)], 4 * (r * n + c));
+        if (a <= 0) continue;
+        const i = 4 * (r * n + c);
+        rgba[i] = CONTOUR_RGB[0], rgba[i + 1] = CONTOUR_RGB[1], rgba[i + 2] = CONTOUR_RGB[2], rgba[i + 3] = Math.round(a * 255);
     }
-    return {data: await encodePng(rgba, n, n)};
+    return {data: await encodePng(rgba, n, n), ...maxAge(pending)};
 }
 
-// Registered lazily: window.maplibregl isn't guaranteed at module eval.
-let demProtocolsReady = false;
-export function ensureDemProtocols() {
-    if (demProtocolsReady) return;
+// Called by configureDem (initMap): maplibregl exists by then.
+function registerDemProtocols() {
     maplibregl.addProtocol("dem", demTile);
-    maplibregl.addProtocol("dem-alt", (req, ac) => demTile(req, ac, TERRAIN_SERVER_TILES, TERRAIN_SERVER_MAXZOOM));
     maplibregl.addProtocol("sun", sunTile);
-    maplibregl.addProtocol("slope", (req, ac) => slopeTile(req, ac, slopeClassColor));
-    maplibregl.addProtocol("slope-ramp", (req, ac) => slopeTile(req, ac, slopeRampColor));
+    maplibregl.addProtocol("slope", (req, ac) => slopeTile(req, ac, SLOPE_CLASS_LUT));
+    maplibregl.addProtocol("slope-ramp", (req, ac) => slopeTile(req, ac, SLOPE_RAMP_LUT));
     maplibregl.addProtocol("contour", contourTile);
-    demProtocolsReady = true;
 }
 
 export const demMaxZoom = () => Math.max(14, LOCAL_DEM?.maxzoom ?? 0, DEM_SERVER?.maxzoom ?? 0, ...getCustomDemSources().map(s => s.maxzoom + (s.tileSize === 512 ? 1 : 0)));
@@ -611,23 +722,18 @@ export function demAttribution() {
 // map.js's reloadTerrainSource).
 export const TERRAIN_DEM_SOURCE_ID = "terrain-dem";
 
-// The 3D terrain's demServer tiles: a URL template like the demServer's (it
-// 404s where it has nothing, so the next DEM source fills in), or null for the
-// demServer itself. Only the terrain reads it -- see map.js's setTerrainServer.
-export function setTerrainServerTiles(tiles, maxzoom = null) {
-    TERRAIN_SERVER_TILES = tiles;
-    TERRAIN_SERVER_MAXZOOM = tiles ? maxzoom : null;
-}
-export const terrainScheme = () => (TERRAIN_SERVER_TILES ? "dem-alt" : "dem");
-export const currentTerrainTiles = () => TERRAIN_SERVER_TILES;
-
-export function terrainDemSource(scheme = terrainScheme()) {
-    ensureDemProtocols();
+// dsm: the surface model (tree tops, roofs), for the 3D terrain only (see
+// map.js's setTerrainSurface); everything else reads the ground.
+// terrain: the 3D mesh, which asks for no tile finer than TERRAIN_MAX_ZOOM (MapLibre overzooms
+// beyond): at z18 a pitched view needs ~16x the tiles of z16 for detail the mesh does not show.
+// Elevation, slope and shadows keep the full zoom.
+export const TERRAIN_MAX_ZOOM = 16;
+export function terrainDemSource(dsm = false, terrain = false) {
     return {
         type: "raster-dem",
-        tiles: [`${scheme}://{z}/{x}/{y}`],
+        tiles: [`dem://{z}/{x}/{y}${dsm ? "?dsm" : ""}`],
         tileSize: DEM_DIM,
-        maxzoom: Math.max(demMaxZoom(), scheme === "dem-alt" && TERRAIN_SERVER_MAXZOOM || 0),
+        maxzoom: Math.min(terrain ? TERRAIN_MAX_ZOOM : 99, Math.max(demMaxZoom(), dsm && DEM_SERVER?.dsm?.maxzoom || 0)),
         encoding: "mapbox",
         attribution: demAttribution(),
     };

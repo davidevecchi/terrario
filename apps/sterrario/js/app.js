@@ -6,7 +6,7 @@ import {
   initTrackLayers, buildDayLayers, buildStartDotLayers, startDotId, tripTrackDrawOrder,
   computeBounds, setTracksVisible,
 } from "./map-layers.js";
-import { initMap } from "../engine/js/map.js";
+import { ENGINE_SERVER, initMap } from "../engine/js/map.js";
 import { buildTripClusterLayer, updateClusterVisibility } from "./clusters.js";
 import { initMapMarkers } from "./map-markers.js";
 import { renderExploreLegend, setExploreLegendMode, TRIP_SORT_DEFAULT_DIR, TRACK_SORT_DEFAULT_DIR, renderPicker, showAllTripsFooter } from "./sidebar.js";
@@ -440,11 +440,12 @@ async function main() {
   const map = initMap("map", {
     lang: "it",
     bounds,
-    defaultBasemap: "Esri Satellite",
     paddingEl: document.getElementById("elevationPanel"),
     toggles: document.getElementById("topbarToggles"),
     storagePrefix: "sterrario.",
+    defaultBasemap: "Freemap Outdoor KST",
     localDemDir: "data/.generated/dem",
+    server: ENGINE_SERVER,  // the engine server: the Trentino LiDAR DTM / DSM past the baked tiles, the cache size
   });
   state.map = map;
 
