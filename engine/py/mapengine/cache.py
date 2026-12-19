@@ -13,7 +13,7 @@ from pathlib import Path
 
 CACHE_ROOT = Path(os.environ.get("MAPENGINE_CACHE_DIR") or Path.home() / ".cache" / "mapengine")
 ENGINE_DIRS = ("dem", "osm")  # per kind of data inside; any other top folder is an app's, one kind
-BUDGET = 4 * 10 ** 9  # bytes on disk; trim() deletes the least recently used files past it
+BUDGET = 8 * 10 ** 9  # bytes on disk; trim() deletes the least recently used files past it
 KEEP_S = 600  # files used this recently are in use: trim() never deletes them
 STATUS_S = 0.5  # a process rewrites its download list at most this often
 

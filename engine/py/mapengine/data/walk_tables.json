@@ -1,0 +1,27 @@
+{
+  "_doc": "Starting values from the literature (Tobler, Soule & Goldman, SAC scale). Not calibrated: tune with GPS tracks.",
+  "tobler": {"kmh": 6, "k": 3.5, "offset": 0.05},
+  "grade_factor": {"1": 1.0, "2": 0.85, "3": 0.65, "4": 0.45, "5": 0.30, "6": 0.20},
+  "cover": {
+    "default": 0.70, "meadow": 0.85, "open_wood": 0.70, "wood": 0.55, "scrub": 0.30,
+    "scree": 0.40, "rock": 0.50, "wetland": 0.30, "built": 0.90, "water": 0.0
+  },
+  "profiles": {
+    "hiker":   {"scale": 1.0, "max_grade": 4, "max_slope": 0.84, "rock_slope": 0.84, "v_min": 0.05, "cover": {}},
+    "climber": {"scale": 1.0, "max_grade": 6, "max_slope": 0.84, "rock_slope": 2.1,  "v_min": 0.10,
+                "cover": {"rock": 0.80, "scree": 0.60}}
+  },
+  "_victims_doc": "Koester's subject categories: the walk profile (above) and, where fitted, the lost-person agents' parameters (sarfoot.agents). agents: mix (shares of the random, route and direction walkers), persist (weight exp(persist cos(turn)) for random and route), focus (exp(focus cos(to the bearing)) for direction), uphill (weight exp(uphill x slope): view enhancing), min_h (hours moving, at least), pace (share of the walking speed). Tuned on one area (IPP 11.150, 46.065, 30 m cells, 90 evaluations of 3000 agents: python -m sarfoot.agents --tune 90); dementia fits worse; climber: the start values (Koester's table has 11 finds). Hashimoto et al. 2022 (ISRID, 65 hikers) fit far fewer random walkers (random .055, route .377, direction .559): not compared here. The Easiest step overlay uses the profile only.",
+  "victims": {
+    "hiker":    {"profile": "hiker",
+                 "agents": {"mix": [0.50, 0.23, 0.27], "persist": 9.8, "focus": 13.8, "uphill": -0.19, "min_h": 0.07, "pace": 0.64}},
+    "hunter":   {"profile": "hiker",
+                 "agents": {"mix": [0.06, 0.78, 0.16], "persist": 9.1, "focus": 2.0, "uphill": -0.86, "min_h": 0.03, "pace": 0.66}},
+    "dementia": {"profile": "hiker",
+                 "agents": {"mix": [0.14, 0.52, 0.34], "persist": 0.0, "focus": 13.3, "uphill": 3.7, "min_h": 1.14, "pace": 0.28}},
+    "climber":  {"profile": "climber",
+                 "agents": {"mix": [0.3, 0.6, 0.1], "persist": 2.0, "focus": 8.0, "uphill": 0.0, "min_h": 0.0, "pace": 0.3}},
+    "gatherer": {"profile": "hiker"},
+    "average":  {"profile": "hiker"}
+  }
+}

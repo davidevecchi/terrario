@@ -1,6 +1,6 @@
 // node engine/tests/sun.test.mjs
 import assert from "node:assert";
-import {sunPosition} from "../js/dem.js";
+import {sunPosition} from "../js/sun.js";
 
 const deg = (r) => r * 180 / Math.PI;
 // Rome, summer solstice, solar noon (~11:12 UTC): sun due south at 90 - 41.9 + 23.44 deg.

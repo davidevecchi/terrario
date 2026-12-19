@@ -93,6 +93,7 @@ export const ICO_CODEPOINT = {
   timeline: "\ue922",
   interests: "\ue7c8",
   forest: "\uea99",
+  person_search: "\uf106",  // the SAREnv overlay
   visibility: "\ue8f4",
   visibility_off: "\ue8f5",
   delete: "\ue92e",

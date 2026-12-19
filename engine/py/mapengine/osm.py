@@ -307,6 +307,7 @@ OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.openstreetmap.fr/api/interpreter",
 ]
 _ENDPOINTS_LOCK = Lock()
 TILE_DEG = 0.025         # ~2.8 x 1.9 km: stays well under Overpass' 90 s limit even in towns
@@ -317,7 +318,7 @@ RETRY_WAIT_S = 10
 
 def _overpass_query(keys, south, west, north, east):
     b = f"{south},{west},{north},{east}"
-    parts = [f"  nwr[{key}]({b});" for key in sorted(keys)]
+    parts = [f'  nwr["{key}"]({b});' for key in sorted(keys)]
     return "[out:json][timeout:90];\n(\n" + "\n".join(parts) + "\n);\nout body; >; out skel qt;"
 
 

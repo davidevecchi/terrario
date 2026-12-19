@@ -25,20 +25,26 @@ function viewBbox(map) {
     return n - s > 0.3 || e - w > 0.3 ? null : [s, w, n, e];
 }
 
-// The bbox's OSM elements: the server's cache, else Overpass (the first mirror that answers). Also for tools that
-// write a static set (e.g. valle-incantata's tools/osm_climbing.mjs).
-export async function fetchElements(server, [s, w, n, e]) {
-    const urls = server ? [`${server}/osm/climbing?south=${s}&west=${w}&north=${n}&east=${e}`]
-        : OVERPASS.map(u => `${u}?data=${encodeURIComponent(`[out:json][timeout:60];nwr[climbing](${s},${w},${n},${e});out body;>;out skel qt;`)}`);
+// The Overpass QL query's elements (the first mirror that answers).
+export async function overpass(ql) {
     let err;
-    for (const url of urls) {
+    for (const u of OVERPASS) {
         try {
-            const r = await fetch(url), d = r.ok && await r.json();
+            const r = await fetch(`${u}?data=${encodeURIComponent(ql)}`), d = r.ok && await r.json();
             if (d?.elements) return d.elements;
             err = new Error(d ? d.error || d.remark : `${r.status}`);  // overpass-api.de sends a ban as 200 + {"error"}
         } catch (x) { err = x; }
     }
     throw err;
+}
+
+// The bbox's OSM elements: the server's cache, else Overpass. Also for tools that
+// write a static set (e.g. valle-incantata's tools/osm_climbing.mjs).
+export async function fetchElements(server, [s, w, n, e]) {
+    if (!server) return overpass(`[out:json][timeout:60];nwr[climbing](${s},${w},${n},${e});out body;>;out skel qt;`);
+    const r = await fetch(`${server}/osm/climbing?south=${s}&west=${w}&north=${n}&east=${e}`), d = r.ok && await r.json();
+    if (d?.elements) return d.elements;
+    throw new Error(d ? d.error || d.remark : `${r.status}`);
 }
 
 // The features with a point in the bbox.

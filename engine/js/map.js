@@ -8,16 +8,15 @@
 
 import {icoHtml} from "./icons.js";
 import {cacheLabel, setLang, t, tr} from "./i18n.js";
-import {ACTIVE_BASEMAPS, ACTIVE_OVERLAYS, TILES_CATEGORIES, registerOverlay} from "./catalog.js";
+import {registerWalkProtocols} from "./walk.js";
+import {ACTIVE_BASEMAPS, ACTIVE_OVERLAYS, TILES_CATEGORIES, registerOverlay, sarenvOverlay, easiestOverlay, walkEntries} from "./catalog.js";
 import {climbingOverlay} from "./climbing.js";
 import {
     configureDem,
-    demCoverage,
     demSourceList,
-    getCustomDemSources,
     hasDsm,
-    resolveDemLink,
-    setCustomDemSources,
+    isDemOn,
+    setDemOn,
     terrainDemSource,
     TERRAIN_DEM_SOURCE_ID,
 } from "./dem.js";
@@ -113,6 +112,13 @@ function setTerrainSurface(map, dsm) {
 }
 
 // The label of the 3D surface shown ("DSM" / "DTM"), or null with 3D off or no DSM.
+// 3 ways (off, DSM, DTM) only while a DSM exists: the Trentino source ticked, or a local DSM.
+function refreshTerrainModes() {
+    terrainDsm = hasDsm();
+    TERRAIN_MODES = terrainDsm ? [{label: "DSM", dsm: true}, {label: "DTM", dsm: false}] : null;
+    terrainMode = 0;
+    showTerrainModeFn?.();
+}
 export const terrainModeLabel = () => (TERRAIN_MODES && terrainActive ? TERRAIN_MODES[terrainMode].label : null);
 
 // Replaces the terrain-DEM source -- after the DEM source list or the 3D surface (DSM / DTM)
@@ -344,16 +350,18 @@ export function initMap(container, {
     pitch = 0, terrain = true, paddingEl: padEl = null, toggles = null, storagePrefix, localDemDir, server = null,
 } = {}) {
     CACHE_USAGE = server && `${server}/cache/usage`;
+    registerWalkProtocols();
     registerOverlay("Climbing routes", climbingOverlay(server));  // without a server: Overpass from the page
+    if (server) registerOverlay("SAREnv", sarenvOverlay(server));  // the server draws it (mapengine/sar.py)
+    if (server) registerOverlay("Easiest step", easiestOverlay(server));
+    if (server) for (const [name, entry] of Object.entries(walkEntries(server))) registerOverlay(name, entry);  // the server walks
     terrainActive = terrain;
     setLang(lang);
     paddingEl = padEl;
     containerEl = typeof container === "string" ? document.getElementById(container) : container;
     // Before the terrain source exists (mapReady waits for this): the DSM, if any, is the default 3D surface.
     const demReady = configureDem({storagePrefix, localDemDir, server}).then(() => {
-        terrainDsm = hasDsm();
-        TERRAIN_MODES = terrainDsm ? [{label: "DSM", dsm: true}, {label: "DTM", dsm: false}] : null;
-        showTerrainModeFn?.();
+        refreshTerrainModes();
     });
     // MapLibre loads at most 16 image tiles at a time (8 while the map moves) in one
     // first-in queue for every raster and DEM source, ours included (dem://, slope://...).
@@ -888,34 +896,15 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     demRow.className = "ls-settings-row";
     demRow.innerHTML = `
         <div class="ls-settings-label">${t("demSources")}</div>
-        <div class="ls-dem-list"></div>
-        <div class="ls-settings-hint">${t("demHint")}</div>
-        <div class="ls-settings-field">
-            <input type="url" class="ls-settings-input ls-dem-url" placeholder="${t("demUrlPlaceholder")}" autocomplete="off" spellcheck="false">
-            <select class="ls-settings-input ls-dem-enc" title="${t("tileEncoding")}">
-                <option value="terrarium">Terrarium</option>
-                <option value="mapbox">Mapbox RGB</option>
-            </select>
-        </div>
-        <div class="ls-settings-actions">
-            <span class="ls-settings-status ls-dem-status"></span>
-            <button type="button" class="ls-settings-btn ls-settings-save ls-dem-add">${t("add")}</button>
-        </div>`;
+        <div class="ls-dem-list"></div>`;
     settings.appendChild(demRow);
     const demList = demRow.querySelector(".ls-dem-list");
-    const demUrl = demRow.querySelector(".ls-dem-url");
-    const demStatus = demRow.querySelector(".ls-dem-status");
-    // Source names whose coverage outline is drawn on the map.
-    const shownCoverage = new Set();
-
+    // A checkbox per source that can be switched off (the server's and the added ones).
     function renderDemList() {
         demList.innerHTML = "";
         for (const s of demSourceList()) {
-            const row = document.createElement("div");
+            const row = document.createElement("label");
             row.className = "ls-dem-row";
-            const swatch = document.createElement("span");
-            swatch.className = "ls-dem-swatch";
-            if (s.color) swatch.style.background = s.color;
             const label = document.createElement("span");
             label.className = "ls-dem-name";
             label.textContent = s.name;
@@ -923,68 +912,22 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
             const res = document.createElement("span");
             res.className = "ls-dem-res";
             res.textContent = s.global ? `${s.resolution || ""} ${t("global")}`.trim() : s.resolution || "";
-            row.append(swatch, label, res);
-            if (!s.global) {
-                const shown = shownCoverage.has(s.name);
-                row.append(demButton(shown ? "visibility" : "visibility_off", shown ? t("hideCoverage") : t("showCoverage"), () => {
-                    shown ? shownCoverage.delete(s.name) : shownCoverage.add(s.name);
-                    renderDemList();
-                    updateCoverage();
-                }));
-            }
-            if (s.kind === "custom") {
-                row.append(demButton("delete", t("remove"), () => {
-                    setCustomDemSources(getCustomDemSources().filter((_, i) => i !== s.index));
-                    shownCoverage.delete(s.name);
-                    onDemSourcesChanged();
-                }));
+            if (s.kind === "local") row.append(label, res);
+            else {
+                const box = document.createElement("input");
+                box.type = "checkbox";
+                box.checked = isDemOn(s.name);
+                box.addEventListener("change", () => {
+                    setDemOn(s.name, box.checked);
+                    refreshTerrainModes();
+                    reloadTerrainSource(map);
+                    reloadOverlaysWhere(e => e.usesDem).catch(err => console.error("reloading DEM layers failed", err));
+                });
+                row.append(box, label, res);
             }
             demList.append(row);
         }
     }
-    function demButton(icon, title, onClick) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "ls-settings-btn ls-settings-reveal";
-        b.title = b.ariaLabel = title;
-        b.innerHTML = icoHtml(icon);
-        // onClick re-renders the list, detaching this button -- the
-        // document's outside-click handler would then close the panel.
-        b.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
-        return b;
-    }
-    function updateCoverage() {
-        const data = demCoverage();
-        data.features = data.features.filter(f => shownCoverage.has(f.properties.name));
-        const source = map.getSource("dem-coverage");
-        if (source) return source.setData(data);
-        map.addSource("dem-coverage", {type: "geojson", data});
-        map.addLayer({id: "dem-coverage-fill", type: "fill", source: "dem-coverage",
-            paint: {"fill-color": ["get", "color"], "fill-opacity": 0.12}}, mapLayerFloor || undefined);
-        map.addLayer({id: "dem-coverage-line", type: "line", source: "dem-coverage",
-            paint: {"line-color": ["get", "color"], "line-width": 2, "line-dasharray": [2, 1]}}, mapLayerFloor || undefined);
-    }
-    function onDemSourcesChanged() {
-        renderDemList();
-        updateCoverage();
-        reloadTerrainSource(map);
-        reloadOverlaysWhere(e => e.usesDem).catch(err => console.error("reloading DEM layers failed", err));
-    }
-    async function addDemLink() {
-        demStatus.textContent = t("checking");
-        try {
-            const src = await resolveDemLink(demUrl.value, demRow.querySelector(".ls-dem-enc").value);
-            setCustomDemSources([...getCustomDemSources(), src]);
-            if (src.bounds) shownCoverage.add(src.name);
-            demUrl.value = "";
-            demStatus.textContent = t("added", src.name);
-            onDemSourcesChanged();
-        } catch (err) {
-            demStatus.textContent = err.message;
-        }
-    }
-    demRow.querySelector(".ls-dem-add").addEventListener("click", addDemLink);
-    demUrl.addEventListener("keydown", (e) => { if (e.key === "Enter") addDemLink(); });
     renderDemList();
 
     // --- Cached data: the server's disk use per kind as one bar over its budget
@@ -1080,6 +1023,20 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     // Basemaps still on the map under the active one, waiting for its tiles.
     let staleBaseDescs = [];
     let baseSwitch = 0;
+    // The basemap and the overlays in the page's query (?bm=..&ov=a|b, bottom first), only when they differ
+    // from the app's defaults. The hash stays free for the app's own state.
+    const q = new URLSearchParams(location.search);
+    const initBase = basemapCatalog[q.get("bm")] ? q.get("bm") : defaultBase;
+    const initNames = q.has("ov") ? q.get("ov").split("|").filter(n => overlayCatalog[n]) : defaultNames;
+    let urlReady = false;
+    const writeUrl = () => {
+        if (!urlReady) return;
+        const p = new URLSearchParams(location.search), ov = [...activeOverlayDescs.keys()].join("|");
+        activeBaseName === defaultBase ? p.delete("bm") : p.set("bm", activeBaseName);
+        ov === defaultNames.join("|") ? p.delete("ov") : p.set("ov", ov);
+        const qs = p.toString();
+        history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+    };
     const activateBasemap = async (name) => {
         layerErrors.delete(name);
         const ticket = ++baseSwitch;
@@ -1102,6 +1059,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         activeBaseName = name;
         markCategory(basemapCatalog[name].category);
         activeBaseDesc = desc;
+        writeUrl();
         renderLists();
         await sourcesLoaded(map, desc);
         // Superseded: the newer switch clears the whole stack.
@@ -1118,7 +1076,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     legends.className = "ls-legends";
     map.getContainer().parentElement.appendChild(legends);
     const renderLegends = () => {
-        legends.replaceChildren(...[...activeOverlayDescs].filter(([n]) => overlayCatalog[n].legend || overlayCatalog[n].control).map(([name, desc]) => {
+        legends.replaceChildren(...[...activeOverlayDescs].filter(([n]) => overlayCatalog[n]?.legend || overlayCatalog[n]?.control).flatMap(([name, desc]) => { try {
             const {legend, control} = overlayCatalog[name];
             const {unit = "", stops, classes} = legend || {};
             const box = document.createElement("div");
@@ -1134,7 +1092,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
                 classes.forEach(([label, color]) => {
                     const row = document.createElement("span");
                     row.innerHTML = `<i style="background:${color}"></i>`;
-                    row.append(label);
+                    row.append(tr(label));  // a string, or {it, en}
                     grid.append(row);
                 });
                 box.append(grid);
@@ -1148,15 +1106,24 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
                 labels.innerHTML = `<span>${lo}${unit}</span><span>${hi}${unit}</span>`;
                 box.append(bar, labels);
             }
-            return box;
-        }));
+            return [box];
+        } catch (err) { console.error(`legend of ${name} failed`, err); return []; } }));  // one bad legend must not hide the others
     };
+    // The latest activate of a name wins; a deactivate cancels the pending one. Without it, two
+    // overlapping calls (a quick toggle, two DEM reloads) leave a layer on the map with no entry
+    // (thus no legend), or an entry whose layers were removed.
+    const wanted = new Map();
     const activateOverlay = async (name) => {
         layerErrors.delete(name);
+        const ticket = {};
+        wanted.set(name, ticket);
         const desc = await overlayCatalog[name].factory(slug(`ov-${name}`));
         await addDescriptorToMap(map, desc, mapLayerFloor || undefined);
+        // Superseded: a newer activate shares these ids, so leave the layers; cancelled: take them off.
+        if (wanted.get(name) !== ticket) return wanted.has(name) ? undefined : removeDescriptorFromMap(map, desc);
         desc.detach = desc.attach?.(map);  // an overlay's own map listeners (e.g. data that follows the view)
         activeOverlayDescs.set(name, desc);
+        writeUrl();
         renderLegends();
         renderLists();
     };
@@ -1169,13 +1136,16 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
             activeOverlayDescs.set(n, d);
             for (const l of d.layers || []) if (map.getLayer(l.id)) map.moveLayer(l.id, mapLayerFloor || undefined);
         }
+        writeUrl();
         renderLegends();
     };
     const deactivateOverlay = (name) => {
+        wanted.delete(name);
         const desc = activeOverlayDescs.get(name);
         if (desc) removeDescriptorFromMap(map, desc);
         desc?.detach?.();
         activeOverlayDescs.delete(name);
+        writeUrl();
         renderLegends();
         renderLists();
     };
@@ -1352,7 +1322,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
     // before the map's style/ceiling sentinel exist yet (see the mapReady
     // chain below, which activates `defaultBase` once they do and calls
     // renderLists() itself once that's done).
-    selectedCategory = basemapCatalog[defaultBase]?.category || Object.keys(TILES_CATEGORIES)[0];
+    selectedCategory = basemapCatalog[initBase]?.category || Object.keys(TILES_CATEGORIES)[0];
     catButtons.get(selectedCategory)?.classList.add("active");
 
     group.append(btn, panel);
@@ -1380,11 +1350,11 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         if (!map.getLayer(BASEMAP_CEILING_ID)) {
             map.addLayer({id: BASEMAP_CEILING_ID, type: "background", paint: {"background-opacity": 0}}, mapLayerFloor || undefined);
         }
-        return activateBasemap(defaultBase);
+        return activateBasemap(initBase);
     }).catch(err => console.error("initial basemap load failed", err))
-        .then(() => Promise.all(defaultNames.map(n => activateOverlay(n).catch(err => flagLayerError(n, err.status)))))
+        .then(() => Promise.all(initNames.map(n => activateOverlay(n).catch(err => flagLayerError(n, err.status)))))
         // Loaded in parallel, so they finish in any order: stack them as listed.
-        .then(() => { setOverlayOrder(defaultNames.filter(n => activeOverlayDescs.has(n))); renderLists(); });
+        .then(() => { setOverlayOrder(initNames.filter(n => activeOverlayDescs.has(n))); renderLists(); urlReady = true; writeUrl(); });
 }
 
 // A tooltip Popup, styled via .map-tooltip-popup in engine.css

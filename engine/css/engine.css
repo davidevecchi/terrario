@@ -347,7 +347,7 @@
   align-items: center;
   justify-content: center;
   background: var(--bg-panel);
-  border: 1px solid var(--border-strong);
+  border: 2.5px solid var(--border-strong);
   border-radius: 12px;
   color: var(--text);
   padding: 0;
@@ -748,12 +748,12 @@ select.ls-settings-input { flex: 0 0 auto; }
 .ls-overlay-grid .layer-switcher-row.error { border-color: var(--sign-red); }
 
 /* Colour keys of the active overlays (js/map.js renderLegends), right of the switcher button */
-.ls-legends { position: absolute; left: 88px; bottom: 16px; z-index: 400; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; pointer-events: none; }
+.ls-legends { position: absolute; left: 88px; bottom: 16px; z-index: 400; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; pointer-events: none; max-width: calc(100% - 88px - 16px); }  /* within the map: more legends wrap */
 .ls-legend { box-sizing: border-box; height: 64px; align-content: start; display: grid; gap: 4px; min-width: 160px; padding: 8px 12px; font-size: 12px; color: var(--text-muted); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 2px 2px 0 var(--shadow-color); }
 .ls-legend b { color: var(--text); font-size: 12px; font-weight: 600; margin-bottom: 2px; }
 .ls-legend span { display: flex; align-items: center; gap: 8px; }
-.ls-legend i { width: 14px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
-.ls-legend input, .ls-legend button { pointer-events: auto; font: inherit; color: var(--text); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 8px; padding: 3px 8px; }
+.ls-legend i { flex: none; width: 14px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.ls-legend input, .ls-legend select, .ls-legend button { pointer-events: auto; font: inherit; color: var(--text); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 8px; padding: 3px 8px; }
 .ls-legend button { margin-left: 4px; cursor: pointer; }
 .ls-legend button:hover { color: var(--accent); border-color: var(--accent); }
 .ls-legend-bar { height: 10px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
@@ -763,7 +763,9 @@ select.ls-settings-input { flex: 0 0 auto; }
 /* Info button (attribution) left of the scale, on one row */
 .maplibregl-ctrl-bottom-right { display: flex; flex-direction: row; align-items: flex-end; }
 
-.ls-legend-classes { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+.ls-legend-classes { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 2px 12px; }  /* columns shrink: a long label wraps, not out of the box */
+.ls-legend { max-width: 100%; }
+.ls-legend:has(.ls-legend-classes) { height: auto; min-height: 64px; }  /* more than 2 rows: it grows up (.ls-legends ends at the bottom) */
 /* Active overlays' icons, over the basemap snapshot on the layers button */
 /* Up to 4 chips, 2 per row, centred on the button with equal gaps */
 .ls-btn-ov { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 6px; padding: 0 calc((100% - 2 * 22px - 6px) / 2); }
@@ -785,3 +787,74 @@ select.ls-settings-input { flex: 0 0 auto; }
 .ls-title-btn { padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--text-muted); cursor: pointer; }
 .ls-title-btn:hover { color: var(--accent); }
 .ls-title-btn[hidden] { display: none; }
+
+/* The name of a page that is only the map (js/page.js): a printed map's bottom margin, with
+   the name (its "i", or an (i) after it, opens MapLibre's attribution), then on the right MapLibre's ruler, the scale
+   and the center's coordinates;
+   the map ends above it, as on paper. The tiles button: bottom right, above it.
+   Fonts and style of valle-incantata (a paper guide: square, thin rules, a double rule):
+   Space Grotesk (from Google Fonts, here as files), tabular figures */
+@font-face {
+  font-family: "Space Grotesk";
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("fonts/space-grotesk-300-700-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("fonts/space-grotesk-300-700-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+.map-brand {
+  --margin-h: 30px;
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 2; height: var(--margin-h); box-sizing: border-box;  /* z-index: its shadow over the map */
+  display: flex; align-items: center; padding: 0 14px;
+  background: var(--sign-white); color: var(--text);
+  border-top: 1px solid var(--border-strong); box-shadow: 0 -2px 8px var(--shadow-color);  /* the neatline */
+  font: 400 12.5px/1 "Space Grotesk", var(--font-body); font-feature-settings: "tnum";
+  white-space: nowrap;
+}
+.map-brand + #map { bottom: 30px; }  /* = --margin-h */
+.map-brand-name { font: 700 17px/1 "Space Grotesk", var(--font-body); letter-spacing: -.02em; }
+/* The "i" of the name: MapLibre's own round (i), moved out of its <details>; its text inline after the name */
+/* MapLibre's circle-i, redrawn: the circle as high as the capitals (0.7em, + a round letter's overshoot), on the
+   baseline, the "i" cut out as thick as the name's weight 700, the side space of an "i" glyph; as a mask, in the accent */
+.map-brand-name .maplibregl-ctrl-attrib-button {
+  display: inline-block; position: static; vertical-align: calc(-.01em - 1px); width: calc(.72em - 1px); height: calc(.72em - 1px); margin: 0 .05em;  /* the side space of Space Grotesk's "i" at 700 (.052em) */
+  border-radius: 50%; background: var(--accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='4 4 12 12'%3E%3Cpath fill-rule='evenodd' d='M4 10a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8.7 7.1a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0M8.8 10.2a1.2 1.2 0 1 1 2.4 0v3.1a1.2 1.2 0 1 1-2.4 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.map-brand-name-i-after .maplibregl-ctrl-attrib-button { margin-left: .2em; }  /* a name without "i": the (i) after it */
+.map-brand-name .maplibregl-ctrl-attrib-button:hover,
+.map-brand:has(.maplibregl-compact-show) .map-brand-name .maplibregl-ctrl-attrib-button { background: color-mix(in srgb, var(--accent) 75%, var(--text)); }
+.map-brand > .maplibregl-ctrl-attrib { display: none; }  /* emptied: its button is in the name, its text after it */
+.map-brand > .maplibregl-ctrl-attrib-inner {
+  display: none; min-width: 0; margin-left: 14px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--text-muted);
+}
+.map-brand:has(.maplibregl-compact-show) > .maplibregl-ctrl-attrib-inner { display: block; }
+.map-brand > .maplibregl-ctrl-attrib-inner a { color: inherit; text-decoration: none; }
+.map-brand > .maplibregl-ctrl-attrib-inner a:hover { color: var(--text); text-decoration: underline; }
+/* On the right: ruler | scale | coordinates, with thin rules between */
+.map-brand .maplibregl-ctrl-bottom-right { position: static; margin-left: auto; display: flex; align-items: center; font: inherit; }
+/* One size, weight, height (14px) and colour for the three, their rules and the ruler's lines: between
+   the text and the rules; 14px on both sides of each rule */
+.map-brand { --brand-data: color-mix(in srgb, var(--text) 50%, var(--border-strong)); }
+.map-brand-data { padding-left: 14px; margin-left: 14px; border-left: 1px solid var(--brand-data); line-height: 14px; color: var(--brand-data); font-weight: 500; letter-spacing: .02em; }
+@media (max-width: 480px) { .map-brand-data { display: none; } }
+.map-brand .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0; float: none; }
+/* MapLibre's ruler as a printed map's scale bar: 4 segments, filled and empty in turn (its width: MapLibre's);
+   its label beside it (.map-brand-ruler: page.js copies it), on the line of the text */
+.map-brand .maplibregl-ctrl-scale {
+  box-sizing: border-box; height: 5px; padding: 0; font-size: 0; box-shadow: none;
+  border: 1px solid var(--brand-data);
+  background: linear-gradient(90deg, var(--brand-data) 0 25%, transparent 0 50%, var(--brand-data) 0 75%, transparent 0);
+}
+.map-brand-ruler { margin-left: 8px; line-height: 14px; color: var(--brand-data); font-weight: 500; letter-spacing: .02em; }
+/* The tiles button: bottom right, above the margin, with the zoom buttons' gaps (12px from the
+   edge, as .maplibregl-ctrl-top-right .maplibregl-ctrl; 10px, the vendor's margin); the legends to its left */
+.map-brand ~ .layer-switcher { left: auto; right: 12px; bottom: calc(30px + 10px); align-items: flex-end; }
+.map-brand ~ .layer-switcher .layer-switcher-panel { left: auto; right: 0; max-height: calc(100dvh - 130px); }
+.map-brand ~ .ls-legends { left: 12px; right: calc(12px + 64px + 12px); max-width: none; bottom: calc(30px + 10px); justify-content: flex-end; gap: 12px; }  /* gaps: the tiles button's 12px from the edge */

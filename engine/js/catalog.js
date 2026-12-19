@@ -14,6 +14,7 @@
 
 import {DEM_DIM, demAttribution, demMaxZoom, terrainDemSource} from "./dem.js";
 import {t} from "./i18n.js";
+import {walkBlockControl, walkBlockOverlay, walkSpeedControl, walkSpeedOverlay, walkTimeControl, walkTimeOverlay} from "./walk.js";
 
 // Every selectable basemap, all free/keyless tile services -- shown to the
 // user via the custom layer switcher's basemap panel (see
@@ -235,6 +236,12 @@ export const BASEMAPS = {
 // unlike BASEMAPS these are checkboxes (any combination on at once), so
 // they're kept in a separate map/control list rather than mixed into the
 // mutually-exclusive base layer radios above. Alphabetical, same as BASEMAPS.
+// SAREnv (github.com/namurproject/sarenv): Koester's 10 find-location categories. The colours are
+// mapengine/sar.py COLORS (the tiles and sar-foot's plots): change both, a test checks they are the same.
+const SARENV = {
+    field: "#ffd772", brush: "#9ec450", scrub: "#5a9a4c", woodland: "#4ea585", rock: "#9a9fa6",
+    water: "#276ed2", drainage: "#75caf2", structure: "#222222", road: "#92318d", linear: "#623512",
+};
 const OVERLAYS = {
     "Hydrography": {
         icon: "water",
@@ -242,6 +249,39 @@ const OVERLAYS = {
         factory: tileLayer("https://tiles.maps.eox.at/wmts/1.0.0/hydrography_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.png", {
             maxZoom: 19,
             attribution: "&copy; OpenStreetMap contributors, EOX",
+        }),
+    },
+    "Land use": {
+        icon: "forest",
+        // The WMS style's classes (GetLegendGraphic, format=application/json): CORINE Land Cover level 2, its colours
+        legend: {classes: [
+            [{it: "Tessuto urbano", en: "Urban fabric"}, "#E6004D"],
+            [{it: "Industria, commercio, trasporti", en: "Industry, commerce, transport"}, "#CC4DF2"],
+            [{it: "Cave, discariche, cantieri", en: "Mines, dumps, construction"}, "#A600CC"],
+            [{it: "Verde urbano", en: "Urban green"}, "#FFA6FF"],
+            [{it: "Seminativi", en: "Arable land"}, "#FFFFA8"],
+            [{it: "Colture permanenti", en: "Permanent crops"}, "#E68000"],
+            [{it: "Prati e pascoli", en: "Pastures"}, "#E6E64D"],
+            [{it: "Boschi", en: "Forests"}, "#4DFF00"],
+            [{it: "Arbusti e praterie", en: "Shrubs and grassland"}, "#CCF24D"],
+            [{it: "Rocce, vegetazione rada", en: "Bare rock, sparse vegetation"}, "#E6E6E6"],
+            [{it: "Zone umide", en: "Wetlands"}, "#A6A6FF"],
+            [{it: "Zone umide costiere", en: "Coastal wetlands"}, "#E6E6FF"],
+            [{it: "Acque", en: "Water bodies"}, "#00CCF2"],
+        ]},
+        description: {it: "Classi di uso del suolo da OSM, trasparente [osmlanduse.org]", en: "OSM land use classes, transparent [osmlanduse.org / HeiGIT]"},
+        factory: (id) => ({
+            sources: {
+                [id]: {
+                    type: "raster",
+                    tiles: ["https://maps.heigit.org/osmlanduse/wms?service=WMS&request=GetMap&version=1.1.1"
+                        + "&layers=osmlanduse:osm_lulc_combined_osm4eo,osmlanduse:osm_lulc&styles=&format=image/png"
+                        + "&transparent=true&srs=EPSG:3857&width=256&height=256&bbox={bbox-epsg-3857}"],
+                    tileSize: 256,
+                    attribution: 'Land use &copy; <a href="https://osmlanduse.org" target="_blank">osmlanduse.org</a> / HeiGIT',
+                },
+            },
+            layers: [{id, type: "raster", source: id, paint: {"raster-opacity": 0.5}}],
         }),
     },
     "Places": {
@@ -265,6 +305,13 @@ const OVERLAYS = {
         usesDem: true,
         description: {it: "Pendenza del terreno a scala continua 0°-50°+ (viridis), calcolata dal DEM", en: "Terrain slope on a continuous 0°-50°+ scale (viridis), computed from the DEM"},
         factory: demRasterOverlay("slope-ramp"),
+    },
+    "nDSM": {
+        icon: "forest",
+        legend: {unit: " m", stops: [[0, "rgb(253,231,37)"], [10, "rgb(42,170,129)"], [20, "rgb(49,104,142)"], [30, "rgb(70,48,124)"], [40, "rgb(68,1,84)"]]},
+        usesDem: true,
+        description: {it: "Altezza della superficie sul terreno (DSM - DTM: alberi, edifici), dove c'è il DSM", en: "Surface height above ground (DSM - DTM: trees, buildings), where there is a DSM"},
+        factory: demRasterOverlay("ndsm", {minzoom: 14, maxzoom: 19, opacity: 0.7}),
     },
     "Transportation": {
         icon: "directions_bus",
@@ -381,6 +428,132 @@ function corsProxy(url) {
 // which let the dark ground show through.
 const SWAP = {"raster-fade-duration": 0};
 
+// The "SAREnv" overlay: one category per cell, drawn by the engine server (/sarenv/{z}/{x}/{y}.png: mapengine/sar.py,
+// the logic of sar-foot's prior): the cover from OSM, then ESA WorldCover for the gaps (shrubland as brush, built-up
+// land as road: Koester's definitions); the shores; trails, railways, pipelines and power lines as linear, streams as
+// drainage, canals and ditches as water, roads, buildings as structures: each 15 m wide, a cell takes the nearest.
+// map.js registers it when the page has a server. ?v=: bump it when the colours or the categories change (browsers keep
+// a tile for a day).
+export function sarenvOverlay(server) {
+    return {
+        icon: "person_search",
+        // no scrub: Koester's dry-domain word for brush, painted as brush
+        legend: {classes: Object.entries(SARENV).filter(([k]) => k !== "scrub").map(([k, c]) => [k[0].toUpperCase() + k.slice(1), c])},
+        description: {
+            it: "Categorie di ritrovamento dei dispersi (Koester, Lost Person Behavior) come in SAREnv e sar-foot: OSM, poi ESA WorldCover dove manca; impluvi anche dal DEM (convergenza, Jacobs 2015); dallo zoom 13 [server del motore]",
+            en: "Lost person find-location categories (Koester, Lost Person Behavior) as in SAREnv and sar-foot: OSM, then ESA WorldCover for the gaps; drainages from the DEM too (convergence, Jacobs 2015); from zoom 13 [engine server]",
+        },
+        factory: (id) => ({
+            sources: {
+                [id]: {
+                    type: "raster", tiles: [`${server}/sarenv/{z}/{x}/{y}.png?v=9`], tileSize: 512, minzoom: 13, maxzoom: 16,
+                    attribution: "Categories: SAREnv / Koester / Jacobs &mdash; &copy; OpenStreetMap contributors, ESA WorldCover 2021",
+                },
+            },
+            layers: [{id, type: "raster", source: id, paint: {"raster-opacity": 0.5, "raster-resampling": "nearest"}}],
+        }),
+    };
+}
+
+// The "Easiest step" overlay: per 4 x 4 cells (~50 m at z14 in Trentino), the fans of the easy directions
+// (mapengine/walk.py step_fans: the directions a walker who takes the easy way is likelier than average to head in,
+// p >= 1.1, from the slope, the cover and the trails; cliffs and water block). The fan is longer where p is higher
+// (sar.py fan_polygons: its area grows with p - 1): one fan down a gentle slope, two across a steep one (the
+// traverse), long and thin along a trail, more at a junction, none on flat, even ground (every way is alike). The engine server makes them
+// (/easiest/{z}/{x}/{y}.geojson?victim=: mapengine/sar.py easiest_tile, polygons, "v" in km/h; SPEED_STOPS: the
+// legend below, a test checks it); the page fills them by speed, with a dark edge, from EASIEST_SHOW.
+// Below EASIEST_SHOW, from z12, a texture of the same model (/grain/{z}/{x}/{y}.webp: sar.py grain_tile, a line
+// integral convolution along walk.step_axis): streaks along the easy axis, coloured by speed, strong where one
+// axis is clearly easier, faint where every way is.
+const EASIEST_Z = 14;  // the tiles are made at this zoom; the page asks the ones in view and overzooms
+const EASIEST_SHOW = 15;  // a fan is 16 px at z14: too small to read
+const EASIEST_MAX_TILES = 16;
+
+// km/h -> colour of the walk overlays: mapengine/sar.py SPEED_STOPS (a test checks it).
+const SPEED_LEGEND = {unit: " km/h", stops: [[0, "#440154"], [1.5, "#3e4989"], [3, "#1f9e89"], [4.5, "#6ece58"], [6, "#fde725"]]};
+
+// The walking overlays: the engine server runs the walk model (mapengine/walk.py: slope, cover, trails, bridges,
+// cliffs, water; /walkspeed, /impassable, /walktime), walk.js holds the settings and draws the time bands.
+export const walkEntries = (server) => ({
+    "Walking speed": {
+        icon: "altitude",
+        usesDem: true,  // Settings' LiDAR tick reloads it
+        legend: SPEED_LEGEND,
+        description: {it: "Velocità a piedi in salita, in discesa o verso un punto cardinale: pendenza, copertura, sentieri; rosso: bloccato (troppo ripido, scogliera, acqua). Dallo zoom 12 [server del motore]", en: "Walking speed uphill, downhill or towards a compass point: slope, cover, trails; red: blocked (too steep, a cliff, water). From zoom 12 [engine server]"},
+        factory: (id) => walkSpeedOverlay(id, server),
+        control: walkSpeedControl,
+    },
+    "Impassable": {
+        icon: "altitude",
+        usesDem: true,  // Settings' LiDAR tick reloads it
+        description: {it: "Scogliere, specchi d'acqua e, fuori dai sentieri, terreno troppo ripido per salire in linea retta (limite a scelta, 40° di default: nessuno studio dà un valore unico). Dallo zoom 12 [server del motore]", en: "Cliffs, open water and, off the trails, ground too steep to climb straight (the limit is a setting, 40° by default: no study gives one value). From zoom 12 [engine server]"},
+        factory: (id) => walkBlockOverlay(id, server),
+        control: walkBlockControl,
+    },
+    "Walking time": {
+        icon: "altitude",
+        description: {it: "Tempo a piedi fino a 2 h dal pin trascinabile (o verso di esso), a fasce di 15 min: pendenza, copertura, sentieri, ponti, scogliere e acqua [server del motore]", en: "Walking time up to 2 h from the draggable pin (or to it), in 15 min bands: slope, cover, trails, bridges, cliffs and water [engine server]"},
+        factory: (id) => walkTimeOverlay(id, server),
+        control: walkTimeControl,
+    },
+});
+
+export function easiestOverlay(server, {victim = "hiker"} = {}) {  // victim: Koester's category (walk_tables.json "victims")
+    const legend = SPEED_LEGEND;
+    const color = ["interpolate", ["linear"], ["get", "v"], ...legend.stops.flat()];
+    return {
+        icon: "altitude",
+        legend,
+        description: {
+            it: "Le direzioni facili, dove chi segue la via più facile va più spesso della media (pendenza, copertura, sentieri; scogliere e acqua invalicabili). Dallo zoom 12 una trama: strisce lungo l'asse facile, marcate dove un asse è chiaramente più facile, tenui in piano. Dallo zoom 15 i ventagli ogni ~50 m, più lunghi dove la direzione è più probabile: uno in discesa su un pendio dolce, due in traverso su un pendio ripido o lungo un sentiero, di più a un incrocio, nessuno in piano. Il colore è la velocità [server del motore]",
+            en: "The easy directions, where a walker who takes the easy way heads more often than average (slope, cover, trails; cliffs and water block). From zoom 12 a texture: streaks along the easy axis, strong where one axis is clearly easier, faint on flat ground. From zoom 15 the fans every ~50 m, longer where the direction is more likely: one down a gentle slope, two across a steep slope or along a trail, more at a junction, none on flat ground. The colour is the speed [engine server]",
+        },
+        factory: (id) => ({
+            sources: {[id]: {type: "geojson", data: {type: "FeatureCollection", features: []},
+                attribution: "&copy; OpenStreetMap contributors, ESA WorldCover 2021, Mapterhorn"},
+                [`${id}-grain`]: {type: "raster", tiles: [`${server}/grain/{z}/{x}/{y}.webp?victim=${victim}`], tileSize: 512,
+                    minzoom: 12, maxzoom: 13}},
+            layers: [
+                {id: `${id}-grain`, type: "raster", source: `${id}-grain`, minzoom: 12, maxzoom: EASIEST_SHOW},
+                {id: `${id}-fill`, type: "fill", source: id, minzoom: EASIEST_SHOW, paint: {"fill-color": color, "fill-opacity": 0.85}},
+                {id: `${id}-edge`, type: "line", source: id, minzoom: EASIEST_SHOW, layout: {"line-join": "round"},
+                    paint: {"line-color": "rgba(0,0,0,.6)", "line-width": ["interpolate", ["linear"], ["zoom"], 15, 0.5, 18, 1]}},
+            ],
+            // Called by map.js once the layers are on the map; returns the detach.
+            attach(map) {
+                const tiles = new Map();  // "x/y" -> Promise of the tile's features
+                let want = [];
+                const show = async () => {
+                    const got = (await Promise.all(want.map(k => tiles.get(k)))).flat();
+                    map.getSource(id)?.setData({type: "FeatureCollection", features: got});
+                };
+                const refresh = () => {
+                    if (map.getZoom() < EASIEST_SHOW) return;  // the layers are hidden: keep what is drawn
+                    const b = map.getBounds(), N = 2 ** EASIEST_Z, tx = (lo) => Math.floor((lo + 180) / 360 * N),
+                        ty = (la) => Math.floor((1 - Math.asinh(Math.tan(la * Math.PI / 180)) / Math.PI) / 2 * N);
+                    const [x0, x1, y0, y1] = [tx(b.getWest()), tx(b.getEast()), ty(b.getNorth()), ty(b.getSouth())];
+                    if ((x1 - x0 + 1) * (y1 - y0 + 1) > EASIEST_MAX_TILES) return;
+                    want = [];
+                    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+                        const k = `${x}/${y}`;
+                        want.push(k);
+                        if (!tiles.has(k)) {
+                            const p = fetch(`${server}/easiest/${EASIEST_Z}/${x}/${y}.geojson?victim=${victim}`).then(r => r.ok ? r.json() : Promise.reject(r.status))
+                                .then(fc => fc.features, (err) => { tiles.delete(k); console.warn("easiest step:", k, err); return []; });
+                            tiles.set(k, p);
+                            p.then(() => show());  // each tile as it arrives
+                        }
+                    }
+                    show();
+                };
+                map.on("moveend", refresh);
+                refresh();
+                return () => map.off("moveend", refresh);
+            },
+        }),
+    };
+}
+
 // Every basemap/overlay raster entry goes through this. `tileSize: 384` with an
 // "@2x" URL (Freemap, which has no @1.5x) draws each 512 px tile at about 384:
 // labels about 1.5x as large, still sharp. Leaflet's
@@ -473,11 +646,17 @@ function elevationOverlay(id) {
 // Sun shadows (dem.js's sun://) for one instant, in the tile URL so a new
 // time is a new tile set. Follows "now" until the visitor picks a time.
 let sunTime = null;
-const sunTiles = () => [`sun://{z}/{x}/{y}?t=${sunTime ?? Math.floor(Date.now() / 6e4) * 6e4}`];
+// Hi-DPI screens: 128 px tiles one zoom deeper (as Contours), thus one DEM px per device px;
+// "hi" tells dem.js to keep the shadow reach in meters.
+// ponytail: devicePixelRatio read once; a window moved to another screen keeps it.
+const SUN_HI = devicePixelRatio > 1.25;
+const sunTiles = () => [`sun://{z}/{x}/{y}?t=${sunTime ?? Math.floor(Date.now() / 6e4) * 6e4}${SUN_HI ? "&hi" : ""}`];
 function sunOverlay(id) {
     return {
         // Below z8 one tile spans too much sky: its sun position seams at the edges.
-        sources: {[id]: {type: "raster", tiles: sunTiles(), tileSize: DEM_DIM, minzoom: 8, maxzoom: demMaxZoom(), attribution: demAttribution()}},
+        // Past the DEM's max zoom shadows are marched on resampled heights to z22: sharp
+        // edges, not a blurry raster that MapLibre enlarges.
+        sources: {[id]: {type: "raster", tiles: sunTiles(), tileSize: SUN_HI ? DEM_DIM / 2 : DEM_DIM, minzoom: SUN_HI ? 9 : 8, maxzoom: 22, attribution: demAttribution()}},
         layers: [{id, type: "raster", source: id, paint: SWAP}],
     };
 }
@@ -491,22 +670,28 @@ function sunTimeControl(map, desc) {
     const now = document.createElement("button");
     now.textContent = t("now");
     const show = () => {
-        const d = new Date(Number((map.getSource(id)?.tiles?.[0] ?? sunTiles()[0]).split("t=")[1]));
+        const d = new Date(sunTime ?? Date.now());
         input.value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
     };
-    const apply = () => {
-        map.getSource(id)?.setTiles(sunTiles());
+    // Every change goes out on a frame where this source has drawn the last time, thus a
+    // drag or held arrow keys never pile up reloads. Not the map's "idle": that also waits
+    // for the basemap, the camera and fades.
+    let ticking = false;
+    const tick = () => {
+        ticking = !!map.getSource(id) && !map.isSourceLoaded(id);  // gone: stop; drawing: next frame
+        if (ticking) requestAnimationFrame(tick);
+        else if (map.getSource(id)) map.getSource(id).setTiles(sunTiles());
+    };
+    const change = (ms) => {
+        sunTime = ms;
         show();
+        if (!ticking) (ticking = true, requestAnimationFrame(tick));
     };
     input.onchange = () => {
         const ms = new Date(input.value).getTime();
-        if (!Number.isNaN(ms)) sunTime = ms;
-        apply();
+        if (!Number.isNaN(ms)) change(ms);
     };
-    now.onclick = () => {
-        sunTime = null;
-        apply();
-    };
+    now.onclick = () => change(null);
     show();
     wrap.append(input, now);
     // Drag the box sideways (←→ cursor) to shift the time: 1 px = 2 min.
@@ -517,15 +702,9 @@ function sunTimeControl(map, desc) {
         box.onpointerdown = (e) => {
             if (e.target.closest("input, button")) return;
             const x0 = e.clientX, t0 = sunTime ?? Date.now();
-            let busy = false;
             box.setPointerCapture(e.pointerId);
-            box.onpointermove = (m) => {
-                sunTime = t0 + (m.clientX - x0) * 12e4;
-                if (busy) return;
-                busy = true;
-                setTimeout(() => { busy = false; apply(); }, 150);
-            };
-            box.onpointerup = () => { box.onpointermove = box.onpointerup = null; apply(); };
+            box.onpointermove = (m) => change(t0 + (m.clientX - x0) * 12e4);
+            box.onpointerup = () => { box.onpointermove = box.onpointerup = null; };
         };
     });
     return wrap;
@@ -572,7 +751,6 @@ function withCategory(catalog) {
     }));
 }
 
-// Disabled entries are in engine/archive/README.md.
 export const ACTIVE_BASEMAPS = withCategory(BASEMAPS);
 export const ACTIVE_OVERLAYS = withCategory(OVERLAYS);
 

@@ -1,6 +1,7 @@
-// ---- Composite DEM (3D terrain, Elevation, Slope, Contours, Sun shadows) ----
+// ---- Composite DEM (3D terrain, Elevation, Slope, Contours; Sun shadows: sun.js) ----
 
 import {t} from "./i18n.js";
+import {sunTile} from "./sun.js";
 
 // Everything app-specific is set once by configureDem() (called from
 // initMap) before any tile or layer is requested:
@@ -20,7 +21,7 @@ let DEM_SERVER = null;
 
 // The server's Trentino LiDAR DTM and DSM, baked on demand; it 404s where it has nothing.
 const serverDem = (url) => ({
-    name: "TN LiDAR (server)", resolution: "0.5 m", color: "#e53935",
+    name: "TN LiDAR (server)", resolution: "0.5 m Trentino", color: "#e53935",
     tiles: `${url}/dem/{z}/{x}/{y}.webp`, minzoom: 14, maxzoom: 18,
     bounds: [10.4, 45.6, 12.0, 46.6],
     attribution: "DTM, DSM &copy; Provincia autonoma di Trento (CC BY 4.0)",
@@ -28,6 +29,21 @@ const serverDem = (url) => ({
     // instead of MapLibre's straight-line overzoom
     dsm: {tiles: `${url}/dem/{z}/{x}/{y}.webp?surface=dsm`, maxzoom: 19},
 });
+
+// Sources switched off in Settings (by name); the Trentino server's is off until the user ticks it.
+const demOffKey = () => customDemStorageKey.replace("demSources", "demOff");
+const demOff = () => { try { return new Set(JSON.parse(localStorage.getItem(demOffKey())) ?? [DEM_SERVER?.name]); } catch { return new Set(); } };
+export const isDemOn = (name) => !demOff().has(name);
+// The server's Trentino LiDAR is ticked in Settings: the walking overlays use it too (from z14).
+export const serverDemOn = () => !!DEM_SERVER && isDemOn(DEM_SERVER.name);
+export function setDemOn(name, on) {
+    const off = demOff();
+    on ? off.delete(name) : off.add(name);
+    localStorage.setItem(demOffKey(), JSON.stringify([...off]));
+    smoothCache.clear();
+}
+const server = () => DEM_SERVER && isDemOn(DEM_SERVER.name) ? DEM_SERVER : null;
+const customOn = () => getCustomDemSources().filter(s => isDemOn(s.name));
 
 export async function configureDem({storagePrefix = "mapengine.", localDemDir: dir = null, server = null} = {}) {
     registerDemProtocols();
@@ -42,7 +58,7 @@ export async function configureDem({storagePrefix = "mapengine.", localDemDir: d
 }
 
 // A surface model (tree tops, roofs) for the 3D terrain: the server's, else the local one.
-export const hasDsm = () => !!(DEM_SERVER?.dsm || LOCAL_DSM);
+export const hasDsm = () => !!(server()?.dsm || LOCAL_DSM);
 
 // ---- DEM: one composite elevation model for 3D terrain, Elevation, Slope ----
 //
@@ -75,7 +91,10 @@ export function getCustomDemSources() {
 
 export function setCustomDemSources(list) {
     localStorage.setItem(customDemStorageKey, JSON.stringify(list));
+    smoothCache.clear();
 }
+// Smoothed heights for slope and shadows: see smoothHeights.
+const smoothCache = new Map();
 
 // A custom link is either an XYZ template ({z}/{x}/{y}) or a TileJSON URL
 // (which also brings bounds/zooms/encoding). Templates are assumed global.
@@ -119,8 +138,8 @@ export function demCoverage() {
     return {type: "FeatureCollection", features};
 }
 
-const tileLon = (x, z) => x / 2 ** z * 360 - 180;
-const tileLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;
+export const tileLon = (x, z) => x / 2 ** z * 360 - 180;
+export const tileLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;
 const outside = ([w, s, e, n], z, x, y) => tileLon(x + 1, z) < w || tileLon(x, z) > e || tileLat(y, z) < s || tileLat(y + 1, z) > n;
 
 // Fetchable sources for one tile: {tiles, encoding, zoom, basezoom, raw?} where
@@ -138,19 +157,19 @@ function demCandidates(z, x, y, dsm = false) {
         if (LOCAL_DEM.tileSet.has(key)) localDtm = {...local, tiles: `${localDemDir}/{z}/{x}/{y}.webp`};
     }
     if (localDtm && !dsm) out.push(localDtm);
-    const server = dsm && DEM_SERVER?.dsm ? {...DEM_SERVER, ...DEM_SERVER.dsm} : DEM_SERVER;
+    const srv = server(), dsmSrv = dsm && srv?.dsm ? {...srv, ...srv.dsm} : srv;
     // Past its max zoom, or on a 404, the server walks down to its best zoom that answers
     // (the bounds check keeps the walk to covered tiles).
-    if (server && z >= server.minzoom) {
-        const zoom = Math.min(z, server.maxzoom), d = z - zoom;
-        if (!outside(server.bounds, zoom, x >> d, y >> d)) {
-            out.push({tiles: server.tiles, encoding: "mapbox", zoom, basezoom: server.minzoom, raw: true});
+    if (dsmSrv && z >= dsmSrv.minzoom) {
+        const zoom = Math.min(z, dsmSrv.maxzoom), d = z - zoom;
+        if (!outside(dsmSrv.bounds, zoom, x >> d, y >> d)) {
+            out.push({tiles: dsmSrv.tiles, encoding: "mapbox", zoom, basezoom: dsmSrv.minzoom, raw: true});
             // Best effort: the DSM not baked yet (or none here), show the server's DTM, not the coarse fallback.
-            if (server !== DEM_SERVER) out.push({tiles: DEM_SERVER.tiles, encoding: "mapbox", zoom: Math.min(z, DEM_SERVER.maxzoom), basezoom: DEM_SERVER.minzoom, raw: true});
+            if (dsmSrv !== srv) out.push({tiles: srv.tiles, encoding: "mapbox", zoom: Math.min(z, srv.maxzoom), basezoom: srv.minzoom, raw: true});
         }
     }
     if (localDtm && dsm) out.push(localDtm);
-    for (const s of getCustomDemSources()) {
+    for (const s of customOn()) {
         if (z < s.minzoom || (s.bounds && outside(s.bounds, z, x, y))) continue;
         // A 512px tile one zoom up has this zoom's 256px resolution.
         const zoom = Math.max(0, Math.min(z - (s.tileSize === 512 ? 1 : 0), s.maxzoom));
@@ -258,7 +277,7 @@ const heightCache = new Map();
 // max-age ends (refreshExpiredTiles). This also keeps the server's download wanted
 // (its WANT_S). Every other tile gets a day: one that was pending must not stay expired.
 const PENDING_S = 10;
-const maxAge = (pending) => ({cacheControl: `max-age=${pending ? PENDING_S : 86400}`});
+export const maxAge = (pending) => ({cacheControl: `max-age=${pending ? PENDING_S : 86400}`});
 const isPending = (res) => res.headers.has("X-Pending");
 
 function fetchHeights(url, encoding, signal, urgent = false) {
@@ -396,7 +415,7 @@ export async function demHeights(z, x, y, signal, dsm = false, raw = false) {
 }
 
 const RAW_WAIT_MS = 1200;
-const parseTileUrl = (url) => url.replace(/^[\w-]+:\/\//, "").split("/").map(Number);
+export const parseTileUrl = (url) => url.replace(/^[\w-]+:\/\//, "").split("?")[0].split("/").map(Number);  // a query (?l=40) is not part of the tile
 
 function encodeMapbox(h) {
     const rgba = new Uint8Array(DEM_DIM * DEM_DIM * 4);
@@ -460,7 +479,21 @@ function gaussianBlur(g, m, sigma, rad) {
 
 // {g, m, pad, cell, pending}: blurred heights on an m x m grid, this tile at offset
 // `pad`, plus `extra` px of valid border for a 3x3 kernel; pending: see demHeights.
-async function smoothHeights(z, x, y, signal, extra) {
+// Read-only, thus shared by a small LRU (sun.js keeps its own on the GPU).
+// Cleared when the DEM links change (setCustomDemSources).
+// ponytail: 64 grids (~1.5 screens of 256 px tiles) x 0.3-0.7 MB.
+export async function smoothHeights(z, x, y, signal, extra) {
+    const key = `${z}/${x}/${y}/${extra}`;
+    let out = smoothCache.get(key);
+    if (out) smoothCache.delete(key);
+    else out = await smoothHeightsNow(z, x, y, signal, extra);
+    if (!out.pending) {  // a pending tile fills in later
+        smoothCache.set(key, out);
+        if (smoothCache.size > 64) smoothCache.delete(smoothCache.keys().next().value);
+    }
+    return out;
+}
+async function smoothHeightsNow(z, x, y, signal, extra) {
     const n = DEM_DIM, N = 2 ** z, cell = cellMeters(z, y);
     const center = await demHeights(z, x, y, signal);
     const sigma = Math.min(5, Math.max(SMOOTH_M / cell, 0.6 * center.up));
@@ -488,144 +521,6 @@ async function smoothHeights(z, x, y, signal, extra) {
     return {g: rad ? gaussianBlur(g, m, sigma, rad) : g, m, pad, cell, pending};
 }
 
-// ---- Sun shadows: "sun://{z}/{x}/{y}?t={ms}" ----
-//
-// Real sunlight for one instant: the sun's position at the tile center,
-// Lambert light on the smoothed surface, and cast shadows from a ray march
-// toward the sun. The march reads the smoothed tile (+ SUN_FINE px of its
-// neighbors) for the first SUN_FINE px, then a 3x3 block of tiles
-// SUN_COARSE zooms up (>= 2048 px of reach: ~14 km at z14), so long evening
-// shadows from far ridges still land. The penumbra is the sun's disc.
-
-// Sun azimuth (rad, clockwise from north) and altitude (rad) -- SunCalc's
-// low-precision formulas, well under 0.1 deg.
-export function sunPosition(ms, lat, lon) {
-    const rad = Math.PI / 180, d = ms / 864e5 - 10957.5; // days since J2000
-    const M = rad * (357.5291 + 0.98560028 * d);
-    const L = M + rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M) + 102.9372) + Math.PI;
-    const e = rad * 23.4397, dec = Math.asin(Math.sin(e) * Math.sin(L));
-    const H = rad * (280.16 + 360.9856235 * d + lon) - Math.atan2(Math.sin(L) * Math.cos(e), Math.cos(L));
-    const phi = lat * rad;
-    return {
-        az: Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi)) + Math.PI,
-        alt: Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)),
-    };
-}
-
-const SUN_FINE = 64, SUN_COARSE = 3, SUN_DISC = 0.27 * Math.PI / 180;
-const SHADOW_RGB = [20, 28, 52], LIGHT_RGB = [255, 236, 190];  // sky-lit shade, warm sun
-const SHADOW_A = 0.6, LIGHT_A = 0.25;
-
-const bilinear = (g, m, u, v) => {
-    const c = Math.floor(u), r = Math.floor(v), fx = u - c, fy = v - r, i = r * m + c;
-    return (g[i] * (1 - fx) + g[i + 1] * fx) * (1 - fy) + (g[i + m] * (1 - fx) + g[i + m + 1] * fx) * fy;
-};
-
-async function sunTile({url}, abortController) {
-    const [path, query] = url.split("?");
-    const [z, x, y] = parseTileUrl(path), signal = abortController.signal, n = DEM_DIM;
-    const {az, alt} = sunPosition(Number(new URLSearchParams(query).get("t")), tileLat(y + 0.5, z), tileLon(x + 0.5, z));
-    if (alt < -SUN_DISC) {  // night
-        const rgba = new Uint8Array(n * n * 4), px = Uint8Array.of(...SHADOW_RGB, SHADOW_A * 255);
-        for (let i = 0; i < rgba.length; i += 4) rgba.set(px, i);
-        return {data: await encodePng(rgba, n, n)};
-    }
-    const d = Math.min(SUN_COARSE, z), zc = z - d, Nc = 2 ** zc, cx = x >> d, cy = y >> d, M = 3 * n;
-    const [fine, coarseTiles] = await Promise.all([
-        smoothHeights(z, x, y, signal, SUN_FINE + 2),  // +2: rays from px n, bilinear reads one px further
-        Promise.all([-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => cy + dy < 0 || cy + dy >= Nc ? null
-            : demHeights(zc, (cx + dx + Nc) % Nc, cy + dy, signal).catch(() => null)))),
-    ]);
-    signal.throwIfAborted();
-    const {g, m, pad, cell} = fine;
-    // Missing coarse tiles (world edge, failed fetch) are low ground: no shadow.
-    const coarse = new Float32Array(M * M).fill(-1e4);
-    coarseTiles.forEach((t, k) => {
-        if (t) for (let r = 0; r < n; r++) coarse.set(t.h.subarray(r * n, r * n + n), ((Math.floor(k / 3) * n) + r) * M + (k % 3) * n);
-    });
-    const pending = fine.pending || coarseTiles.some(t => t?.pending);
-    return {data: await inSunWorker({g, m, pad, cell, coarse, az, alt, d, x, y, cx, cy}), ...maxAge(pending)};
-}
-
-// The heavy half, in sun-worker.js: fetching and the height caches stay on
-// the main thread (the 3D terrain shares them), the march runs off it.
-// ponytail: round-robin over a fixed pool, no load balancing or cancel; an
-// aborted tile still finishes its march.
-let sunWorkers = null, sunJobs = 0;
-const sunPending = new Map();
-function inSunWorker(job) {
-    sunWorkers ??= Array.from({length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1))}, () => {
-        const w = new Worker(new URL("./sun-worker.js", import.meta.url), {type: "module"});
-        w.onmessage = ({data: {id, png, error}}) => {
-            const p = sunPending.get(id);
-            sunPending.delete(id);
-            if (error) p.reject(new Error(error));
-            else p.resolve(png);
-        };
-        // A worker that fails to load would leave its tiles waiting forever.
-        w.onerror = (e) => {
-            console.error("sun worker failed", e.message);
-            sunPending.forEach(p => p.reject(new Error("sun worker failed")));
-            sunPending.clear();
-        };
-        return w;
-    });
-    const id = sunJobs++;
-    return new Promise((resolve, reject) => {
-        sunPending.set(id, {resolve, reject});
-        sunWorkers[id % sunWorkers.length].postMessage({id, job}, [job.coarse.buffer]);
-    });
-}
-
-// Light and cast shadows of one tile, as PNG bytes. Pure: runs in the worker.
-export async function shadeSun({g, m, pad, cell, coarse, az, alt, d, x, y, cx, cy}) {
-    const n = DEM_DIM, M = 3 * n, rgba = new Uint8Array(n * n * 4);
-    let hMax = -Infinity;
-    for (const v of coarse) if (v > hMax) hMax = v;
-    for (const v of g) if (v > hMax) hMax = v;
-
-    const sx = Math.sin(az) * Math.cos(alt), sy = Math.cos(az) * Math.cos(alt), sz = Math.sin(alt);
-    const dx = Math.sin(az), dy = -Math.cos(az);  // toward the sun, in px (rows run south)
-    const tanHi = Math.tan(Math.min(alt + SUN_DISC, 1.55)), tanLo = Math.tan(alt - SUN_DISC);
-    const flat = Math.max(sz, 0.05), cell8 = 8 * cell, scale = 2 ** -d;
-    // Coarse px of fine px (c, r) of this tile: cell centers at integers.
-    const offX = (x * n) * scale - (cx - 1) * n - 0.5, offY = (y * n) * scale - (cy - 1) * n - 0.5;
-    const at = (c, r) => g[(r + pad) * m + c + pad];
-    // Cast shadows on every 2nd px, up to px n (the neighbor's px 0, thus no
-    // seams), then bilinear: 4x fewer rays, a ~1 px softer shadow edge.
-    const H = n / 2 + 1, sun = new Float32Array(H * H);
-    for (let k = 0; k < H * H; k++) {
-        const c = 2 * (k % H), r = 2 * Math.floor(k / H), h0 = at(c, r);
-        let maxT = -Infinity;
-        for (let s = 1; ;) {
-            let hh;
-            if (s <= SUN_FINE) hh = bilinear(g, m, c + pad + s * dx, r + pad + s * dy);
-            else {
-                const u = offX + (c + 0.5 + s * dx) * scale, v = offY + (r + 0.5 + s * dy) * scale;
-                if (u < 0 || v < 0 || u >= M - 1 || v >= M - 1) break;
-                hh = bilinear(coarse, M, u, v);
-            }
-            const tt = (hh - h0) / (s * cell);
-            if (tt > maxT && (maxT = tt) >= tanHi) break;  // sun fully hidden
-            if (h0 + s * cell * tanLo > hMax) break;       // ray above all terrain
-            s += s < SUN_FINE ? 1 : Math.min(s * 0.05, 1 / scale);  // <= 1 coarse px: no skipped ridges
-        }
-        sun[k] = Math.min(1, Math.max(0, (tanHi - maxT) / (tanHi - tanLo)));
-    }
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-        const lit = bilinear(sun, H, c / 2, r / 2);
-        // Horn gradient: east and south, as in slopeTile.
-        const gx = (at(c + 1, r - 1) + 2 * at(c + 1, r) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c - 1, r) - at(c - 1, r + 1)) / cell8;
-        const gs = (at(c - 1, r + 1) + 2 * at(c, r + 1) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c, r - 1) - at(c + 1, r - 1)) / cell8;
-        const light = lit * Math.max(0, (-gx * sx + gs * sy + sz) / Math.hypot(gx, gs, 1));
-        // Flat sunlit ground stays clear; darker or brighter than it is painted.
-        const i = 4 * (r * n + c), dark = light < flat, rgb = dark ? SHADOW_RGB : LIGHT_RGB;
-        rgba[i] = rgb[0], rgba[i + 1] = rgb[1], rgba[i + 2] = rgb[2];
-        rgba[i + 3] = Math.round(dark ? (1 - light / flat) * SHADOW_A * 255 : (light - flat) / (1 - flat) * LIGHT_A * 255);
-    }
-    return encodePng(rgba, n, n);
-}
-
 // Slope-angle classes, avalanche-map style; below the lowest is transparent.
 const SLOPE_CLASSES = [[45, [160, 0, 200]], [40, [230, 0, 30]], [35, [255, 155, 0]], [30, [255, 225, 0]]];
 const slopeClassColor = (deg) => SLOPE_CLASSES.find(([min]) => deg >= min)?.[1];
@@ -650,7 +545,8 @@ const SLOPE_CLASS_LUT = slopeLut(slopeClassColor), SLOPE_RAMP_LUT = slopeLut(slo
 // MapLibre has no slope layer, so "slope://{z}/{x}/{y}" (classes) and
 // "slope-ramp://{z}/{x}/{y}" (continuous) tiles are computed from the
 // smoothed composite heights: Horn 3x3 gradient, colored, PNG.
-async function slopeTile({url}, abortController, lut) {
+// rgbFor(dx, dy) gets the gradient (rise / run, dx east, dy south) and returns [r, g, b] or nothing.
+export async function gradientTile({url}, abortController, rgbFor) {
     const n = DEM_DIM, {g, m, pad, cell, pending} = await smoothHeights(...parseTileUrl(url), abortController.signal, 1);
     const cell8 = 8 * cell;
     const at = (c, r) => g[(r + pad) * m + c + pad];
@@ -658,12 +554,28 @@ async function slopeTile({url}, abortController, lut) {
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
         const dx = (at(c + 1, r - 1) + 2 * at(c + 1, r) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c - 1, r) - at(c - 1, r + 1)) / cell8;
         const dy = (at(c - 1, r + 1) + 2 * at(c, r + 1) + at(c + 1, r + 1) - at(c - 1, r - 1) - 2 * at(c, r - 1) - at(c + 1, r - 1)) / cell8;
-        const rgb = lut[Math.floor(Math.atan(Math.hypot(dx, dy)) * 1800 / Math.PI)];
+        const rgb = rgbFor(dx, dy);
         if (!rgb) continue;
         const i = 4 * (r * n + c);
         rgba[i] = rgb[0], rgba[i + 1] = rgb[1], rgba[i + 2] = rgb[2], rgba[i + 3] = 255;
     }
     return {data: await encodePng(rgba, n, n), ...maxAge(pending)};
+}
+const slopeTile = (req, ac, lut) => gradientTile(req, ac, (dx, dy) => lut[Math.floor(Math.atan(Math.hypot(dx, dy)) * 1800 / Math.PI)]);
+
+// "ndsm://{z}/{x}/{y}": the surface height above ground, DSM - DTM (trees, roofs,
+// walls), in the slope ramp's colors scaled 0-40 m; under 1 m (or no DSM) transparent.
+// ponytail: no neighbor smoothing; add if LiDAR noise shows on bare ground.
+const NDSM_MAX_M = 40, NDSM_LUT = Array.from({length: NDSM_MAX_M * 10 + 1}, (_, k) => k < 10 ? null : slopeRampColor(k / 10 / NDSM_MAX_M * 50));
+async function ndsmTile({url}, abortController) {
+    const [z, x, y] = parseTileUrl(url), {signal} = abortController;
+    const [dsm, dtm] = await Promise.all([demHeights(z, x, y, signal, true), demHeights(z, x, y, signal, false)]);
+    const n = DEM_DIM, rgba = new Uint8Array(n * n * 4);
+    for (let i = 0; i < n * n; i++) {
+        const rgb = NDSM_LUT[Math.min(NDSM_MAX_M * 10, Math.round((dsm.h[i] - dtm.h[i]) * 10))];
+        if (rgb) rgba.set([...rgb, 255], 4 * i);
+    }
+    return {data: await encodePng(rgba, n, n), ...maxAge(dsm.pending || dtm.pending)};
 }
 
 // "contour://{z}/{x}/{y}": contour lines drawn straight off the composite
@@ -707,12 +619,13 @@ function registerDemProtocols() {
     maplibregl.addProtocol("slope", (req, ac) => slopeTile(req, ac, SLOPE_CLASS_LUT));
     maplibregl.addProtocol("slope-ramp", (req, ac) => slopeTile(req, ac, SLOPE_RAMP_LUT));
     maplibregl.addProtocol("contour", contourTile);
+    maplibregl.addProtocol("ndsm", ndsmTile);
 }
 
-export const demMaxZoom = () => Math.max(14, LOCAL_DEM?.maxzoom ?? 0, DEM_SERVER?.maxzoom ?? 0, ...getCustomDemSources().map(s => s.maxzoom + (s.tileSize === 512 ? 1 : 0)));
+export const demMaxZoom = () => Math.max(14, LOCAL_DEM?.maxzoom ?? 0, server()?.maxzoom ?? 0, ...customOn().map(s => s.maxzoom + (s.tileSize === 512 ? 1 : 0)));
 
 export function demAttribution() {
-    const credits = [...(LOCAL_DEM?.sources || []), ...(DEM_SERVER ? [DEM_SERVER] : []), ...getCustomDemSources()].map(s => s.attribution).filter(Boolean);
+    const credits = [...(LOCAL_DEM?.sources || []), ...(server() ? [server()] : []), ...customOn()].map(s => s.attribution).filter(Boolean);
     return credits.join(" &middot; ");
 }
 
@@ -733,7 +646,7 @@ export function terrainDemSource(dsm = false, terrain = false) {
         type: "raster-dem",
         tiles: [`dem://{z}/{x}/{y}${dsm ? "?dsm" : ""}`],
         tileSize: DEM_DIM,
-        maxzoom: Math.min(terrain ? TERRAIN_MAX_ZOOM : 99, Math.max(demMaxZoom(), dsm && DEM_SERVER?.dsm?.maxzoom || 0)),
+        maxzoom: Math.min(terrain ? TERRAIN_MAX_ZOOM : 99, Math.max(demMaxZoom(), dsm && server()?.dsm?.maxzoom || 0)),
         encoding: "mapbox",
         attribution: demAttribution(),
     };
