@@ -1,0 +1,7 @@
+-e ../../engine/py  # mapengine: OSM extracts + DEM (install from apps/spotlines)
+fastapi
+uvicorn[standard]
+requests
+shapely>=2.0
+numpy
+Pillow

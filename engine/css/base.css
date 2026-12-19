@@ -1,0 +1,22 @@
+/* ---- Engine base: neutral defaults so a bare page works. Load before engine.css;
+   an app overrides the variables on :root. ---- */
+:root {
+  --bg: #f5f4ed;
+  --bg-alt: #e6e3d6;
+  --bg-panel: #f0eee6;
+  --border: #e0ddd0;
+  --border-strong: #b5b1a0;
+  --text: #29261b;
+  --text-muted: #83827d;
+  --accent: #c96442;
+  --accent-2: #d97757;
+  --accent-ink: #ffffff;
+  --shadow-color: rgba(41, 38, 27, 0.35);
+  --sign-white: #f7f2e4;
+  --sign-red: #ab2328;
+  --font-body: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: var(--font-body);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; font-family: var(--font-body); color: var(--text); }
+#map { position: fixed; inset: 0; }

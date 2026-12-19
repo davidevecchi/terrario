@@ -1,0 +1,4 @@
+[submodule "SAREnv"]
+	path = SAREnv
+	url = https://github.com/davidevecchi/SAREnv.git
+	branch = terrario

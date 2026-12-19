@@ -1,0 +1,860 @@
+/* ---- Map engine styles: icon font, MapLibre control reskin, layer switcher, popups ----
+
+   Themed through CSS custom properties the app defines on :root:
+   --bg, --bg-alt, --bg-panel, --border, --border-strong, --text,
+   --text-muted, --accent, --accent-2, --accent-ink, --shadow-color,
+   --sign-white, --sign-red, --font-body, --font-display. */
+
+/* Space behind the globe. Sky/atmosphere/light are set in js/map.js
+   (initMap); this image shows through wherever the sky layer is
+   transparent. MapLibre puts .maplibregl-map on every map container. */
+.maplibregl-map {
+  background: #000 url("../res/images/milky-way.jpg") center / cover no-repeat;
+}
+
+/* Material Symbols Outlined variable font, self-hosted (no Google Fonts
+   fetch at runtime) -- vendored from google/material-design-icons. Icons
+   are addressed by PUA codepoint (see
+   scripts/material-symbols-outlined.codepoints), not by ligature name, so
+   the same glyph reference works in both DOM text and Canvas fillText. */
+@font-face {
+  font-family: "Material Symbols Outlined";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url("fonts/material-symbols-outlined.woff2") format("woff2");
+}
+
+/* wght 300 / GRAD 50 is the app's chosen "thin, unfilled" look (picked by
+   eye against the M3 icon guidelines: a light weight nudged back up
+   slightly via grade rather than via weight, since grade barely affects
+   the glyph's advance width). opsz is the one axis that legitimately
+   varies per icon: each usage site sets its own --msym-opsz next to its
+   font-size, tracking the
+   font's real hinted checkpoints (20/24/40/48). */
+.msym {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-variation-settings:
+    "FILL" 0,
+    "wght" var(--msym-wght, 300),
+    "GRAD" 50,
+    "opsz" var(--msym-opsz, 24);
+}
+
+/* Map layer toggles ("Visualizzazione"), relocated into the layers panel
+   (see map.js's buildLayerSwitcher) -- round stamp-like buttons
+   that echo .card's offset shadow: off sits flat and desaturated, on pops
+   up with its own little drop shadow, like a badge that's been pressed
+   into place. */
+.topbar-toggles {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-left: 4px;
+}
+.topbar-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.4;
+  filter: grayscale(1);
+  box-shadow: none;
+  transition: opacity .15s, filter .15s, background .15s, border-color .15s, box-shadow .12s;
+}
+.topbar-toggle:hover {
+  opacity: 0.75;
+  box-shadow: 1px 1px 0 var(--shadow-color);
+}
+.topbar-toggle.active {
+  opacity: 1;
+  filter: none;
+  background: var(--bg);
+  border-color: var(--accent);
+  box-shadow: 2px 2px 0 var(--shadow-color);
+}
+.topbar-toggle.active:hover {
+  box-shadow: 2.5px 2.5px 0 var(--shadow-color);
+}
+.topbar-toggle:active {
+  box-shadow: none !important;
+}
+.topbar-toggle.hidden { display: none; }
+.topbar-toggle .msym { font-size: 20px; --msym-opsz: 20; }
+
+/* Reskin MapLibre's built-in controls (zoom/compass, geolocate, scale) to
+   match the app's parchment/stamp look instead of their default plain white
+   squares -- same offset shadow + double border as .map-recenter-btn. */
+.maplibregl-ctrl-group {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 2px 2px 0 var(--shadow-color);
+  overflow: hidden;
+}
+.maplibregl-ctrl-group button {
+  width: 36px;
+  height: 34px;
+  background: transparent;
+  /* Buttons don't inherit `color` from the document by default (the UA
+     stylesheet sets its own), so without this our injected .msym glyphs
+     rendered plain black instead of the app's ink color -- same explicit
+     override .layer-switcher-btn already needs for the same reason. */
+  color: var(--text);
+}
+.maplibregl-ctrl-group button:hover { background: var(--bg-alt); }
+/* Overrides the vendor stylesheet's own `button+button{border-top:1px solid
+   #ddd}` divider (same selector, so it only wins by coming later in the
+   cascade) -- the zoom in/out buttons read as one continuous paddle instead
+   of two panes split by a gray hairline. */
+.maplibregl-ctrl-group button + button { border-top: none; }
+.maplibregl-ctrl-icon { filter: sepia(0.4) saturate(1.5) hue-rotate(-10deg); }
+/* Zoom in/out + geolocate buttons get the app's own Material Symbols glyphs
+   injected in place of the vendor's default SVG background-images (see
+   initMap in map.js, same pattern as the compass needle below) --
+   drop the background-image/filter meant for those SVGs and center the
+   font glyph instead. */
+/* Matches the vendor stylesheet's own selector weight (`.maplibregl-ctrl
+   button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon`, etc., which sets
+   the default +/- and target SVG background-images) the same way the
+   compass override below has to -- a plain two-class selector loses that
+   specificity fight despite loading later, leaving the vendor SVG showing
+   through underneath our injected glyph. */
+.maplibregl-ctrl button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon,
+.maplibregl-ctrl button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon,
+.maplibregl-ctrl button.maplibregl-ctrl-geolocate .maplibregl-ctrl-icon {
+  background: none;
+  filter: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* The vendor stylesheet re-sets its own blue/red SVG background-image
+   (fill #33b5e5 etc) specifically for the active/background/waiting/error
+   states, one class more specific than the plain-state override right
+   above -- so without matching that same weight here, the blue "location
+   found" icon reappeared behind our glyph the moment geolocate turned on,
+   even though the resting-state icon looked fine. */
+.maplibregl-ctrl button.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-active .maplibregl-ctrl-icon,
+.maplibregl-ctrl button.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-active-error .maplibregl-ctrl-icon,
+.maplibregl-ctrl button.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-background .maplibregl-ctrl-icon,
+.maplibregl-ctrl button.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-background-error .maplibregl-ctrl-icon {
+  background: none;
+}
+.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon .msym,
+.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon .msym {
+  font-size: 24px;
+  --msym-opsz: 24;
+}
+.maplibregl-ctrl-geolocate .maplibregl-ctrl-icon .msym {
+  font-size: 24px;
+  --msym-opsz: 24;
+}
+/* Same hover/active accenting as the layer-switcher buttons -- no color of
+   its own on .msym, just inherits the button's currentColor (var(--text)
+   normally, var(--accent) here) rather than hardcoding a one-off shade. */
+.maplibregl-ctrl-group button:hover {
+  color: var(--accent);
+}
+.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-active,
+.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-background {
+  color: var(--accent);
+}
+/* Active/tracking state shows as a filled glyph on the button itself, in
+   addition to (not instead of) the vendor's own blue dot + accuracy-circle
+   marker on the map (see below) -- the button glyph reflects tracking state
+   at a glance, the on-map marker+halo is the actual position indicator. */
+.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-active .msym,
+.maplibregl-ctrl-geolocate.maplibregl-ctrl-geolocate-background .msym {
+  font-variation-settings: 'FILL' 1;
+}
+/* The compass group's border-box (46px: 44px button + 2px border) is 8px
+   wider than the zoom/geolocate groups' (38px: 36px button + 2px border)
+   below it, and the vendor's own flat 10px margin-right on every group
+   left their centers off by half that, 4px. Give the compass 4px less
+   margin-right than the narrower groups so `margin-right + width/2` comes
+   out equal for both, putting every group's center on the same vertical
+   line: 12+19=31px in from the map edge for zoom/geolocate, 8+23=31px for
+   the compass. */
+.maplibregl-ctrl-top-right .maplibregl-ctrl { margin-right: 12px; }
+.maplibregl-ctrl-top-right .map-compass-ctrl { margin-right: 8px; }
+
+/* Geolocate ships as its own single-button group (see map.js's initMap addControl
+   calls in map.js) -- round it off to match .map-recenter-btn's
+   standalone stamp look instead of the square nav-control corners, same
+   36px footprint as every other control button above. */
+.maplibregl-ctrl-group:has(.maplibregl-ctrl-geolocate) {
+  border-radius: 50%;
+}
+.maplibregl-ctrl-group:has(.maplibregl-ctrl-geolocate) button {
+  height: 36px;
+}
+
+/* Standalone compass control (map.js's initMap, a second
+   NavigationControl with showZoom:false) -- pulled out of the square zoom-
+   button group entirely into its own bigger squircle badge, showing a
+   small north-pointing tick (rotated by MapLibre itself, same as the old
+   needle) plus a bold cardinal-direction label (N/NE/E/.../NW) that
+   map.js keeps in sync with the current bearing on every
+   'rotate' event. It's still the real built-in compass button underneath
+   (only the icon's innerHTML/CSS is swapped, see initMap), so drag-to-
+   rotate and click-to-reset-north both keep working, and MapLibre itself
+   drives the tick's rotation every frame -- no CSS transition here, or
+   it'd fight/lag that per-frame update and animate the long way round
+   whenever the bearing wraps past 0/360. */
+/* No explicit width/height here -- the global `* { box-sizing: border-box }`
+   (layout.css) means a hardcoded size here would set the group's own
+   border-box to 44px while its 1px border eats into that, leaving only a
+   42px content area for the 44px button inside to sit in. Since the group
+   has overflow:hidden, that 2px mismatch got silently clipped off the
+   button's bottom/right edge only -- the button starts flush with the
+   group's top-left content edge, so the missing margin only ever showed up
+   opposite that origin. Leaving the group unsized lets it shrink-wrap to
+   the button's actual rendered box instead, so both are concentric. */
+.map-compass-ctrl {
+  border-radius: 50%;
+  /* Same reasoning as the shadow note above -- keep the round dial's own
+     drop shadow centered instead of the parchment "stamp" controls'
+     directional 2px/2px offset, which reads as misalignment on a
+     radially-symmetric shape. */
+  box-shadow: 0 1px 3px var(--shadow-color);
+}
+.map-compass-ctrl button {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  position: relative;
+}
+/* Dial-ring tick marks around the rim, on .maplibregl-ctrl-icon (the
+   element MapLibre rotates) so they turn with the needle -- an
+   inline SVG of 3 radial ticks at E/S/W (north is the needle) plus 8
+   dots in between, used as a mask, filled with var(--border-strong) so it still
+   tracks the theme. Sits behind the icon/label (z-index 0). */
+.map-compass-ctrl .maplibregl-ctrl-icon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--border-strong);
+  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'><g stroke='%23000' stroke-width='2' stroke-linecap='butt'><line x1='22' y1='2' x2='22' y2='7' transform='rotate(90 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(180 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(270 22 22)'/></g><g fill='%23000'><circle cx='22' cy='4.5' r='1.2' transform='rotate(30 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(60 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(120 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(150 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(210 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(240 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(300 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(330 22 22)'/></g></svg>");
+  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'><g stroke='%23000' stroke-width='2' stroke-linecap='butt'><line x1='22' y1='2' x2='22' y2='7' transform='rotate(90 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(180 22 22)'/><line x1='22' y1='2' x2='22' y2='7' transform='rotate(270 22 22)'/></g><g fill='%23000'><circle cx='22' cy='4.5' r='1.2' transform='rotate(30 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(60 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(120 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(150 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(210 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(240 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(300 22 22)'/><circle cx='22' cy='4.5' r='1.2' transform='rotate(330 22 22)'/></g></svg>");
+  z-index: 0;
+  pointer-events: none;
+}
+/* Matches the vendor stylesheet's own selector weight (.maplibregl-ctrl
+   button.maplibregl-ctrl-compass .maplibregl-ctrl-icon, which sets the
+   default two-triangle arrow background-image) so this override actually
+   wins the cascade instead of losing to it despite loading later -- a
+   plain `.map-compass-ctrl .maplibregl-ctrl-icon` selector is less specific
+   and left that default gray/dark arrow showing through underneath our
+   injected needle. */
+.maplibregl-ctrl button.maplibregl-ctrl-compass .maplibregl-ctrl-icon {
+  background: none;
+  filter: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+/* Sits above the tick (which lives inside .maplibregl-ctrl-icon, the
+   element MapLibre itself rotates) so the direction label stays upright
+   and readable instead of spinning with the tick. Text content is kept in
+   sync with the bearing by map.js's rotate listener. */
+.map-compass-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  color: var(--accent);
+  line-height: 1;
+  z-index: 2;
+  pointer-events: none;
+}
+/* Small north-pointing tick, rotated every frame by MapLibre itself along
+   with .maplibregl-ctrl-icon -- a stand-in for the old full needle now that
+   the direction is spelled out by .map-compass-label below it. */
+.map-compass-needle {
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  width: 0;
+  height: 0;
+  margin-left: -5px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 8px solid var(--accent);
+}
+.maplibregl-ctrl-scale {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-top: none;
+  color: var(--text);
+  font-family: var(--font-body);
+  box-shadow: 2px 2px 0 var(--shadow-color);
+}
+
+/* Basemap/overlay switcher (map.js's buildLayerSwitcher) -- a plain DOM
+   node, not a MapLibre control, positioned bottom-left (apps override
+   `bottom` to clear their own bottom panels). Top-right stays reserved for
+   MapLibre's native controls. */
+.layer-switcher {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  transition: bottom 0.2s ease;
+}
+.layer-switcher-group {
+  position: relative;
+}
+.layer-switcher-btn {
+  --ls-h: 64px; /* same height as every .ls-legend */
+  position: relative;
+  overflow: hidden;
+  background-size: cover;
+  background-position: center;
+  width: var(--ls-h);
+  height: var(--ls-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-panel);
+  border: 2.5px solid var(--border-strong);
+  border-radius: 12px;
+  color: var(--text);
+  padding: 0;
+  cursor: pointer;
+  transform: translate(0, 0);
+  box-shadow: 2px 2px 0 var(--shadow-color);
+  transition: transform .12s, box-shadow .12s, color .12s, border-color .12s;
+}
+.layer-switcher-btn .msym { font-size: 28px; --msym-opsz: 24; }
+.layer-switcher-group:hover .layer-switcher-btn,
+.layer-switcher-group.open .layer-switcher-btn {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.layer-switcher-group.open .layer-switcher-btn .msym {
+  font-variation-settings: 'FILL' 1;
+}
+.layer-switcher-btn:active {
+  transform: translate(0, 0);
+  box-shadow: 2px 2px 0 var(--shadow-color);
+}
+
+/* The flyout panel: hidden by default, revealed by clicking (via the
+   "open" class the button's click handler toggles) anywhere within the
+   group -- including the panel itself, since it's a descendant of
+   .layer-switcher-group, so moving the pointer from button to panel never
+   drops the state. Grows *upward* directly above the button -- top:0
+   shares the button's own top edge and left:0 its left edge, so the
+   panel appears above the button. */
+.layer-switcher-panel {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin-bottom: 8px;
+  min-width: 220px;
+  box-sizing: border-box;
+  max-height: calc(100dvh - 100px);  /* window minus button, gaps and the switcher's bottom offset */
+  overflow-y: auto;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 2px 2px 0 var(--shadow-color);
+}
+/* The single "Mappe" panel (map.js's buildLayerSwitcher) is wider
+   than the old per-list flyouts -- it stacks a category quick-pick row (hover
+   one for a popup of its basemap cards), a 2-col overlay grid, and the
+   relocated visibility toggles. */
+.layer-switcher-panel.ls-panel { width: 400px; max-width: min(90vw, 400px); padding: 12px 14px; }
+
+/* Category quick-pick row -- fixed set of 7 (Standard/Topo/Satellite/
+   Ciclismo/Elevazione/Escursioni/Altro, see catalog.js's
+   TILES_CATEGORIES), horizontally scrollable since they don't always fit
+   ("(Carousel)" in res/original/ui.svg). */
+.ls-categories {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ls-categories::-webkit-scrollbar { display: none; }
+.ls-cat-btn {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 56px;
+  padding: 6px 2px;
+  background: var(--bg-alt);
+  /* Fixed 2px width in both states (only the color changes on .active) --
+     bumping border-width itself on select would shrink the content box by
+     a further 1px per side (even under border-box sizing) and visibly
+     resize/reflow the icon+label inside. */
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.ls-cat-btn:hover { color: var(--text); border-color: var(--border-strong); }
+.ls-cat-btn .msym { font-size: 24px; --msym-opsz: 24; margin-bottom: 2px; }
+.ls-cat-btn .ls-cat-label { font-size: 9px; font-weight: 600; text-align: center; white-space: nowrap; }
+.ls-cat-btn.active {
+  background: var(--bg-alt);
+  border-color: var(--accent);
+  color: var(--accent-ink, #fff);
+}
+.ls-cat-btn.active .msym {
+  color: var(--accent);
+  font-variation-settings: 'FILL' 1;
+}
+.ls-cat-btn.active .ls-cat-label {
+  color: var(--accent);
+}
+
+/* Mappe (basemap radio) list -- single column, same look as before. */
+.layer-switcher-list { display: flex; flex-direction: column; }
+
+/* Overlays: wrapping toggle chips (any number can be on at once, unlike
+   the single-pick basemap list above) -- same .layer-switcher-row markup
+   as the basemap rows (buildRow), just restyled as pills here. */
+.ls-overlay-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ls-overlay-grid .layer-switcher-row {
+  gap: 6px;
+  padding: 4px 12px 4px 6px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ls-overlay-grid .layer-switcher-row:hover { border-color: var(--border-strong); color: var(--text); }
+.ls-overlay-grid .layer-switcher-row.selected { border-color: var(--accent); }
+.ls-overlay-grid .layer-switcher-row-icon { width: 16px; height: 16px; }
+.ls-overlay-grid .layer-switcher-row-icon .msym { font-size: 16px; --msym-wght: 400; }
+.ls-overlay-grid .layer-switcher-row-label { line-height: 1; position: relative; top: -1px; } /* font sits low in its line box */
+.ls-overlay-grid .layer-switcher-row.selected .layer-switcher-row-label { top: -0.5px; }
+.ls-overlay-grid .layer-switcher-row-icon,
+.ls-overlay-grid .layer-switcher-row-flag,
+
+/* Visualizzazione: the relocated topbar toggles, now with labels
+   ("better UI with labels" in res/original/ui.svg) -- an even grid of
+   square-ish tiles matching .ls-cat-btn's card look, rather than the bare
+   circular stamp row they were in the topbar (whose grayscale/opacity
+   "off" fade read as washed-out once given a label to sit next to). */
+.layer-switcher-panel .topbar-toggles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+  gap: 6px;
+  padding-left: 0;
+}
+.layer-switcher-panel .topbar-toggle {
+  width: auto;
+  height: auto;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 2px;
+  background: var(--bg-alt);
+  /* Fixed 2px width in both states (only the color changes on .active) --
+     bumping border-width itself on select would shrink the content box by
+     a further 1px per side (even under border-box sizing) and visibly
+     resize/reflow the icon+label inside. */
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  opacity: 1;
+  filter: none;
+  box-shadow: none;
+}
+.layer-switcher-panel .topbar-toggle:hover {
+  opacity: 1;
+  filter: none;
+  color: var(--text);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+.layer-switcher-panel .topbar-toggle.active {
+  opacity: 1;
+  filter: none;
+  background: var(--bg-alt);
+  border-color: var(--accent);
+  color: var(--accent-ink, #fff);
+  box-shadow: none;
+}
+.layer-switcher-panel .topbar-toggle.active .msym {
+  color: var(--accent);
+  font-variation-settings: 'FILL' 1;
+}
+.layer-switcher-panel .topbar-toggle.active .topbar-toggle-label {
+  color: var(--accent);
+}
+.layer-switcher-panel .topbar-toggle.active:hover {
+  box-shadow: none;
+}
+.layer-switcher-panel .topbar-toggle .msym { font-size: 24px; --msym-opsz: 24; margin-bottom: 2px; }
+.layer-switcher-panel .topbar-toggle { position: relative; }
+.topbar-toggle-label { font-size: 9px; font-weight: 600; white-space: nowrap; text-align: center; }
+.layer-switcher-group.open .layer-switcher-panel {
+  display: block;
+}
+.layer-switcher-title {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+/* One rhythm: 18px between sections, 10px from a heading to its content. */
+.ls-panel > .layer-switcher-title, .ls-panel > .ls-settings { margin-top: 18px; }
+.ls-panel > :first-child { margin-top: 0; }
+.ls-settings:not([open]) > summary { margin-bottom: 0; }
+.layer-switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* Mappe: hovering a category pops up its basemap cards. */
+.ls-base-more { position: relative; }
+.ls-base-more .layer-switcher-list[hidden] { display: none; }
+.ls-base-more .layer-switcher-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  padding: 6px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 2px 2px 0 var(--shadow-color);
+}
+
+/* Expanded basemap list as a 3-column card grid: thumbnail (see
+   map.js's basemapThumb) over the name, with the flag and API-key
+   markers as badges in the thumbnail's top corners. */
+.ls-base-more .layer-switcher-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.ls-base-more .layer-switcher-row {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.ls-base-more .layer-switcher-row:hover { border-color: var(--border-strong); }
+.ls-base-more .layer-switcher-row.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ls-base-more .layer-switcher-row-icon { display: none; }
+.ls-base-more .layer-switcher-row-label {
+  font-size: 11px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ls-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 3 / 2;
+  border-radius: 3px;
+  background: var(--bg-alt) center / cover no-repeat;
+  color: var(--text-muted);
+}
+.ls-thumb .msym { font-size: 24px; }
+.ls-base-more .layer-switcher-row-flag {
+  position: absolute;
+  top: 8px;
+  margin: 0;
+}
+.ls-base-more .layer-switcher-row-flag { right: 8px; box-shadow: 0 0 0 1px var(--shadow-color); }
+
+/* Impostazioni: the DEM sources, in a collapsed
+   <details> -- styled as a plain labeled field rather than a row/card
+   (unlike everything else in the panel, this isn't a pick-one-of-many
+   list). */
+.ls-collapsible > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+.ls-collapsible > summary::-webkit-details-marker { display: none; }
+.ls-collapsible > summary::after { content: "▸"; }
+.ls-collapsible[open] > summary::after { content: "▾"; }
+.ls-settings > summary::after { margin-left: auto; }
+.ls-settings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ls-settings-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.ls-settings-field { display: flex; gap: 4px; }
+.ls-settings-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+}
+.ls-settings-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.ls-settings-hint { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+.ls-settings-hint a { color: var(--accent); }
+.ls-settings-actions { display: flex; align-items: center; gap: 6px; }
+.ls-settings-status { flex: 1; font-size: 11px; color: var(--text-muted); }
+.ls-settings-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+}
+.ls-settings-btn:hover:not(:disabled) { border-color: var(--border-strong); }
+.ls-settings-btn:disabled { opacity: 0.5; cursor: default; }
+.ls-settings-save:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ls-settings-reveal { padding: 0 6px; }
+.ls-settings-reveal .msym { font-size: 18px; }
+select.ls-settings-input { flex: 0 0 auto; }
+.ls-settings-row + .ls-settings-row { margin-top: 12px; }
+.ls-dem-list { display: flex; flex-direction: column; gap: 4px; }
+.ls-dem-row { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 26px; }
+.ls-dem-swatch { flex: 0 0 10px; height: 10px; border-radius: 2px; border: 1px solid var(--border); }
+.ls-dem-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ls-dem-res { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+.ls-cache-total { font-weight: 600; border-top: 1px solid var(--border); }
+.ls-cache-total .ls-dem-res { color: var(--text); }
+/* The cache bar: one segment per kind of data, 2px panel gaps, the rest of the budget recessive. */
+.ls-cache-bar { display: flex; gap: 2px; height: 10px; margin: 4px 0 8px; border-radius: 4px; overflow: hidden; }
+.ls-cache-bar > span { flex: none; min-width: 3px; }
+.ls-cache-bar > .ls-cache-free { flex: 1; min-width: 0; background: var(--bg-alt); }
+.ls-cache-downloads:not(:empty) { margin-bottom: 8px; }
+.ls-cache-group { font-weight: 600; }
+.ls-cache-kind { padding-left: 16px; min-height: 20px; }  /* under its type's swatch */
+.ls-cache-downloads progress { flex: 0 0 70px; height: 6px; }
+.layer-switcher-row:hover {
+  background: var(--bg-alt);
+}
+.layer-switcher-row-icon {
+  display: flex;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.layer-switcher-row-icon .msym { font-size: 20px; --msym-opsz: 20; }
+.layer-switcher-row-label { flex: 1; }
+.layer-switcher-row.selected .layer-switcher-row-icon,
+.layer-switcher-row.selected .layer-switcher-row-label {
+  color: var(--accent);
+  font-weight: 600;
+}
+.layer-switcher-row.selected .layer-switcher-row-icon .msym {
+  font-variation-settings:
+    "FILL" 1,
+    "wght" var(--msym-wght, 300),
+    "GRAD" 200,
+    "opsz" 20;
+}
+.layer-switcher-row-flag {
+  width: 16px;
+  height: 12px;
+  flex-shrink: 0;
+  margin-left: auto;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+/* Shared hover/pinned tooltip popup (map.js's showHoverTooltip/
+   showPinnedTooltip): a MapLibre Popup restyled as a sign. */
+.map-tooltip-popup { pointer-events: none; z-index: 20; }
+.map-tooltip-popup .maplibregl-popup-content {
+  pointer-events: none;
+  background: var(--sign-white);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 8px 12px;
+  box-shadow: 2px 2px 0 var(--shadow-color);
+  white-space: normal;
+}
+.map-tooltip-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--border-strong); }
+
+/* Auth/quota failure on a basemap/overlay row or the terrain toggle (see
+   buildLayerSwitcher's flagLayerError) -- reason is in the title tooltip. */
+.layer-switcher-row.error,
+.layer-switcher-panel .topbar-toggle.error { color: var(--sign-red); }
+.ls-overlay-grid .layer-switcher-row.error { border-color: var(--sign-red); }
+
+/* Colour keys of the active overlays (js/map.js renderLegends), right of the switcher button */
+.ls-legends { position: absolute; left: 88px; bottom: 16px; z-index: 400; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; pointer-events: none; max-width: calc(100% - 88px - 16px); }  /* within the map: more legends wrap */
+.ls-legend { box-sizing: border-box; height: 64px; align-content: start; display: grid; gap: 4px; min-width: 160px; padding: 8px 12px; font-size: 12px; color: var(--text-muted); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 2px 2px 0 var(--shadow-color); }
+.ls-legend b { color: var(--text); font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+.ls-legend span { display: flex; align-items: center; gap: 8px; }
+.ls-legend i { flex: none; width: 14px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.ls-legend input, .ls-legend select, .ls-legend button { pointer-events: auto; font: inherit; color: var(--text); background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 8px; padding: 3px 8px; }
+.ls-legend button { margin-left: 4px; cursor: pointer; }
+.ls-legend button:hover { color: var(--accent); border-color: var(--accent); }
+.ls-legend-bar { height: 10px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.ls-legend-labels { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.ls-legend-labels span { white-space: nowrap; }
+
+/* Info button (attribution) left of the scale, on one row */
+.maplibregl-ctrl-bottom-right { display: flex; flex-direction: row; align-items: flex-end; }
+
+.ls-legend-classes { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 2px 12px; }  /* columns shrink: a long label wraps, not out of the box */
+.ls-legend { max-width: 100%; }
+.ls-legend:has(.ls-legend-classes) { height: auto; min-height: 64px; }  /* more than 2 rows: it grows up (.ls-legends ends at the bottom) */
+/* Active overlays' icons, over the basemap snapshot on the layers button */
+/* Up to 4 chips, 2 per row, centred on the button with equal gaps */
+.ls-btn-ov { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 6px; padding: 0 calc((100% - 2 * 22px - 6px) / 2); }
+.ls-btn-ico { position: relative; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--text); background: color-mix(in srgb, var(--bg-panel) 80%, transparent); box-shadow: 0 1px 2px var(--shadow-color); }
+.ls-btn-ico .msym { font-size: 16px; }
+.ls-btn-ico.more { font-size: 10px; font-weight: 700; }
+.ls-btn-ico sup { position: absolute; top: -4px; right: -4px; min-width: 12px; height: 12px; box-sizing: border-box; padding: 0 3px; border-radius: 6px; font-size: 9px; font-weight: 700; line-height: 12px; text-align: center; color: var(--accent-ink, #fff); background: var(--accent); }
+.ls-legend.ls-draggable { pointer-events: auto; cursor: ew-resize; touch-action: none; user-select: none; }
+.ls-legend.ls-draggable button { cursor: pointer; }
+.ls-overlay-grid .layer-switcher-row[draggable="true"] { cursor: grab; transition: opacity .15s; }
+.ls-overlay-grid .layer-switcher-row.dragging { opacity: .4; }
+.ls-overlay-sep { flex: 0 0 100%; height: 1px; margin: 4px 0; background: repeating-linear-gradient(90deg, var(--border) 0 6px, transparent 6px 10px); }
+.ls-overlay-grid { position: relative; } /* offsetParent of the chips, for the drag hit test */
+.ls-overlay-grid:not(.sorting) > .ls-overlay-sep:is(:first-child, :last-child) { display: none; }
+.ls-overlay-grid.sorting > .ls-overlay-sep:first-child { margin-top: 24px; }
+.ls-overlay-grid.sorting > .ls-overlay-sep:last-child { margin-bottom: 24px; }
+/* Small text button at the right end of a panel heading (Overlays: Clear) */
+.layer-switcher-title:has(.ls-title-btn) { display: flex; align-items: baseline; justify-content: space-between; }
+.ls-title-btn { padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--text-muted); cursor: pointer; }
+.ls-title-btn:hover { color: var(--accent); }
+.ls-title-btn[hidden] { display: none; }
+
+/* The name of a page that is only the map (js/page.js): a printed map's bottom margin, with
+   the name (its "i", or an (i) after it, opens MapLibre's attribution), then on the right MapLibre's ruler, the scale
+   and the center's coordinates;
+   the map ends above it, as on paper. The tiles button: bottom right, above it.
+   Fonts and style of valle-incantata (a paper guide: square, thin rules, a double rule):
+   Space Grotesk (from Google Fonts, here as files), tabular figures */
+@font-face {
+  font-family: "Space Grotesk";
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("fonts/space-grotesk-300-700-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("fonts/space-grotesk-300-700-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+.map-brand {
+  --margin-h: 30px;
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 2; height: var(--margin-h); box-sizing: border-box;  /* z-index: its shadow over the map */
+  display: flex; align-items: center; padding: 0 14px;
+  background: var(--sign-white); color: var(--text);
+  border-top: 1px solid var(--border-strong); box-shadow: 0 -2px 8px var(--shadow-color);  /* the neatline */
+  font: 400 12.5px/1 "Space Grotesk", var(--font-body); font-feature-settings: "tnum";
+  white-space: nowrap;
+}
+.map-brand + #map { bottom: 30px; }  /* = --margin-h */
+.map-brand-name { font: 700 17px/1 "Space Grotesk", var(--font-body); letter-spacing: -.02em; }
+/* The "i" of the name: MapLibre's own round (i), moved out of its <details>; its text inline after the name */
+/* MapLibre's circle-i, redrawn: the circle as high as the capitals (0.7em, + a round letter's overshoot), on the
+   baseline, the "i" cut out as thick as the name's weight 700, the side space of an "i" glyph; as a mask, in the accent */
+.map-brand-name .maplibregl-ctrl-attrib-button {
+  display: inline-block; position: static; vertical-align: calc(-.01em - 1px); width: calc(.72em - 1px); height: calc(.72em - 1px); margin: 0 .05em;  /* the side space of Space Grotesk's "i" at 700 (.052em) */
+  border-radius: 50%; background: var(--accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='4 4 12 12'%3E%3Cpath fill-rule='evenodd' d='M4 10a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8.7 7.1a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0M8.8 10.2a1.2 1.2 0 1 1 2.4 0v3.1a1.2 1.2 0 1 1-2.4 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.map-brand-name-i-after .maplibregl-ctrl-attrib-button { margin-left: .2em; }  /* a name without "i": the (i) after it */
+.map-brand-name .maplibregl-ctrl-attrib-button:hover,
+.map-brand:has(.maplibregl-compact-show) .map-brand-name .maplibregl-ctrl-attrib-button { background: color-mix(in srgb, var(--accent) 75%, var(--text)); }
+.map-brand > .maplibregl-ctrl-attrib { display: none; }  /* emptied: its button is in the name, its text after it */
+.map-brand > .maplibregl-ctrl-attrib-inner {
+  display: none; min-width: 0; margin-left: 14px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--text-muted);
+}
+.map-brand:has(.maplibregl-compact-show) > .maplibregl-ctrl-attrib-inner { display: block; }
+.map-brand > .maplibregl-ctrl-attrib-inner a { color: inherit; text-decoration: none; }
+.map-brand > .maplibregl-ctrl-attrib-inner a:hover { color: var(--text); text-decoration: underline; }
+/* On the right: ruler | scale | coordinates, with thin rules between */
+.map-brand .maplibregl-ctrl-bottom-right { position: static; margin-left: auto; display: flex; align-items: center; font: inherit; }
+/* One size, weight, height (14px) and colour for the three, their rules and the ruler's lines: between
+   the text and the rules; 14px on both sides of each rule */
+.map-brand { --brand-data: color-mix(in srgb, var(--text) 50%, var(--border-strong)); }
+.map-brand-data { padding-left: 14px; margin-left: 14px; border-left: 1px solid var(--brand-data); line-height: 14px; color: var(--brand-data); font-weight: 500; letter-spacing: .02em; }
+@media (max-width: 480px) { .map-brand-data { display: none; } }
+.map-brand .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0; float: none; }
+/* MapLibre's ruler as a printed map's scale bar: 4 segments, filled and empty in turn (its width: MapLibre's);
+   its label beside it (.map-brand-ruler: page.js copies it), on the line of the text */
+.map-brand .maplibregl-ctrl-scale {
+  box-sizing: border-box; height: 5px; padding: 0; font-size: 0; box-shadow: none;
+  border: 1px solid var(--brand-data);
+  background: linear-gradient(90deg, var(--brand-data) 0 25%, transparent 0 50%, var(--brand-data) 0 75%, transparent 0);
+}
+.map-brand-ruler { margin-left: 8px; line-height: 14px; color: var(--brand-data); font-weight: 500; letter-spacing: .02em; }
+/* The tiles button: bottom right, above the margin, with the zoom buttons' gaps (12px from the
+   edge, as .maplibregl-ctrl-top-right .maplibregl-ctrl; 10px, the vendor's margin); the legends to its left */
+.map-brand ~ .layer-switcher { left: auto; right: 12px; bottom: calc(30px + 10px); align-items: flex-end; }
+.map-brand ~ .layer-switcher .layer-switcher-panel { left: auto; right: 0; max-height: calc(100dvh - 130px); }
+.map-brand ~ .ls-legends { left: 12px; right: calc(12px + 64px + 12px); max-width: none; bottom: calc(30px + 10px); justify-content: flex-end; gap: 12px; }  /* gaps: the tiles button's 12px from the edge */

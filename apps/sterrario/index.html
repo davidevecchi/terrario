@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Sterrario</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="engine/js/vendor/maplibre-gl.css">
+<link rel="stylesheet" href="engine/css/engine.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/topbar.css">
+<link rel="stylesheet" href="css/sidebar.css">
+<link rel="stylesheet" href="css/breadcrumb-timeline.css">
+<link rel="stylesheet" href="css/legend.css">
+<link rel="stylesheet" href="css/map-markers.css">
+<link rel="stylesheet" href="css/photo-viewer.css">
+<link rel="stylesheet" href="css/poi-detail.css">
+<link rel="stylesheet" href="css/elevation-chart.css">
+<link rel="stylesheet" href="css/responsive.css">
+</head>
+<body>
+<div id="app">
+
+  <aside id="sidebar">
+    <div id="sidebarHeader">
+      <button id="sidebarToggle" aria-label="Menu"></button>
+      <h1 id="tripTitle" title="Torna all'elenco viaggi">Sterrario</h1>
+    </div>
+    <div id="sidebarScroll">
+      <section class="panel" id="pickerPanel">
+        <h2 class="panel-toggle" id="pickerToggle">
+          <button class="chevron" id="pickerChevron" aria-label="Espandi/comprimi"></button>
+          <span>Percorsi</span>
+        </h2>
+        <div class="trip-sort" id="tripSort">
+          <button data-sort="date" class="active">Data</button>
+          <button data-sort="distance">Distanza</button>
+          <button data-sort="gain">Dislivello</button>
+          <button data-sort="days">Durata</button>
+        </div>
+        <ul id="pickerList" class="timeline-list"></ul>
+      </section>
+
+      <section class="panel collapsed" id="exploreModePanel">
+        <h2 class="panel-toggle" id="exploreModeToggle">
+          <button class="chevron" id="exploreModeChevron" aria-label="Espandi/comprimi"></button>
+          <span>Esplora dati</span>
+        </h2>
+        <div class="segmented" id="exploreLegendTabs">
+          <button data-mode="trip" class="active">Tracce</button>
+          <button data-mode="surface">Fondo</button>
+          <button data-mode="highway">Tipo strada</button>
+          <button data-mode="altimetry">Altimetria</button>
+          <button data-mode="gradient">Pendenza</button>
+        </div>
+        <div class="explore-note">Consulta la legenda, non cambia il colore reale in mappa</div>
+        <div id="modeLegend" class="legend"></div>
+      </section>
+
+      <section class="panel collapsed" id="poiListPanel">
+        <h2 class="panel-toggle" id="poiListToggle">
+          <button class="chevron" id="poiListChevron" aria-label="Espandi/comprimi"></button>
+          <span id="poiListLabel">Posti</span> (<span id="poiCount">0</span>)
+        </h2>
+        <ul id="poiList"></ul>
+      </section>
+    </div>
+  </aside>
+
+  <main id="mapWrap">
+    <div id="map"></div>
+
+    <!-- Mobile-only: the sidebar's own hamburger (in #sidebarHeader) is
+         off-canvas along with the rest of the sidebar while it's closed, so
+         reopening it needs a control that lives outside it. -->
+    <button type="button" id="mobileMenuBtn" class="map-recenter-btn mobile-menu-btn" aria-label="Menu"></button>
+
+    <nav id="breadcrumb" class="breadcrumb map-breadcrumb"></nav>
+
+    <!-- Moved into the engine's layer switcher ("Visualizzazione" section,
+         see initMap's `toggles` in js/app.js), which appends its own globe
+         and 3D-relief toggles after these. Wired by js/app.js's
+         wireHeadbarToggle. -->
+    <div class="topbar-toggles" id="topbarToggles" hidden>
+      <button type="button" class="topbar-toggle active" id="toggleTracks" aria-pressed="true" title="Mostra/nascondi tracce"></button>
+      <button type="button" class="topbar-toggle active" id="toggleStarts" aria-pressed="true" title="Mostra/nascondi partenza, arrivo e tappe"></button>
+      <button type="button" class="topbar-toggle active" id="togglePois" aria-pressed="true" title="Mostra/nascondi punti di interesse"></button>
+      <button type="button" class="topbar-toggle" id="togglePhotos" aria-pressed="false" title="Mostra/nascondi foto"></button>
+    </div>
+
+    <div id="poiNavRow" class="hidden">
+      <button id="poiPrev" class="poi-side-nav poi-side-nav-prev" aria-label="Precedente">
+        <span class="poi-side-nav-shape">
+          <span class="poi-side-nav-outline"></span>
+          <span class="poi-side-nav-fill"></span>
+          <span class="poi-side-nav-content">
+            <span class="poi-side-nav-text">
+              <span class="poi-side-nav-label"></span>
+              <span class="poi-side-nav-dist"></span>
+            </span>
+            <span class="poi-side-nav-badge">
+              <span class="poi-side-nav-badge-sq"></span>
+              <span class="poi-side-nav-badge-sq"></span>
+            </span>
+          </span>
+        </span>
+      </button>
+
+      <div id="poiDetail">
+        <button id="poiCollapse" aria-label="Comprimi/espandi"></button>
+        <button id="poiClose" aria-label="Chiudi"></button>
+        <div id="poiDetailBody"></div>
+      </div>
+
+      <button id="poiNext" class="poi-side-nav poi-side-nav-next" aria-label="Successivo">
+        <span class="poi-side-nav-shape">
+          <span class="poi-side-nav-outline"></span>
+          <span class="poi-side-nav-fill"></span>
+          <span class="poi-side-nav-content">
+            <span class="poi-side-nav-badge">
+              <span class="poi-side-nav-badge-sq"></span>
+              <span class="poi-side-nav-badge-sq"></span>
+            </span>
+            <span class="poi-side-nav-text">
+              <span class="poi-side-nav-label"></span>
+              <span class="poi-side-nav-dist"></span>
+            </span>
+          </span>
+        </span>
+      </button>
+    </div>
+  </main>
+
+  <div id="noteModal" class="hidden">
+    <div id="noteModalPaper">
+      <button id="noteModalClose" aria-label="Chiudi"></button>
+      <div id="noteModalTitle"></div>
+      <div id="noteModalBody"></div>
+    </div>
+  </div>
+
+  <div id="photoLightbox" class="hidden">
+    <button id="photoLightboxClose" aria-label="Chiudi"></button>
+    <button id="photoLightboxPrev" aria-label="Precedente"></button>
+    <div id="photoLightboxBody">
+      <div id="photoLightboxImgWrap">
+        <img id="photoLightboxImg" alt="">
+        <div id="photoLightboxPanoBadge" class="hidden" aria-label="Panorama"></div>
+      </div>
+      <div id="photoLightboxCaption"></div>
+    </div>
+    <button id="photoLightboxNext" aria-label="Successivo"></button>
+  </div>
+
+  <div id="photoPresentation" class="hidden">
+    <button id="photoPresentationClose" aria-label="Chiudi"></button>
+    <button id="photoPresentationPrev" aria-label="Precedente"></button>
+    <img id="photoPresentationImg" alt="">
+    <button id="photoPresentationNext" aria-label="Successivo"></button>
+  </div>
+
+  <footer id="elevationPanel">
+    <div id="elevationHeader">
+      <div id="elevationDayInfo"></div>
+      <div id="colorModeToggle" class="color-mode-picker">
+        <button id="colorModeBtn" type="button" class="color-mode-btn" aria-haspopup="true">
+          <span id="colorModeLabel">Tracce</span>
+        </button>
+        <div id="colorModeDropdown" class="color-mode-dropdown">
+          <div class="color-mode-dropdown-card">
+            <button class="dropdown-item active" data-mode="trip"><span class="dropdown-item-label">Tracce</span></button>
+            <button class="dropdown-item" data-mode="surface"><span class="dropdown-item-label">Fondo</span></button>
+            <button class="dropdown-item" data-mode="highway"><span class="dropdown-item-label">Tipo strada</span></button>
+            <button class="dropdown-item" data-mode="altimetry"><span class="dropdown-item-label">Altimetria</span></button>
+            <button class="dropdown-item" data-mode="gradient"><span class="dropdown-item-label">Pendenza</span></button>
+          </div>
+        </div>
+      </div>
+      <button id="elevationCollapse" aria-label="Comprimi/espandi"></button>
+    </div>
+    <div id="elevationChartWrap" class="hidden">
+      <canvas id="elevationChart"></canvas>
+      <div id="chartTooltip" class="chart-tooltip hidden">
+        <div class="chart-tooltip-header">
+          <span class="chart-tooltip-title"></span>
+          <span class="chart-tooltip-ele"></span>
+        </div>
+        <div class="chart-tooltip-body"></div>
+      </div>
+    </div>
+    <div id="dayTimelineStrip"></div>
+  </footer>
+
+</div>
+
+<!-- MapLibre 6 is ESM-only; exposed as the `maplibregl` global the app code
+     expects. Module scripts run in document order, so this lands before app.js.
+     The worker (maplibre-gl-worker.mjs) is resolved next to this file.
+     LOCAL PATCH, reapply on upgrade: in maplibre-gl.mjs's symbol
+     `calculate_visibility` shader, the occluded branch is wrapped in
+     `max(0.3, ...)` so icons/labels behind terrain show translucent instead
+     of vanishing -- matches the DOM markers' opacityWhenCovered. Same function also returns
+     0.0 first when the terrain depth texture still holds its clear value
+     (exactly white -- real depths reach white only at the far plane) at the anchor: nothing was drawn there, i.e.
+     the marker sits past the rendered ground at the horizon, so it's culled.
+     And, terrain or not, it returns 0.0 when the anchor is past the far plane
+     (pos.z > pos.w): the flat map's ground is clipped there at the horizon
+     cutoff, and on the globe z encodes "behind the horizon" the same way.
+     Also: zm() (the flat map's ground cutoff, feeding farZ, the sky, getBounds
+     and isPointOnMapSurface) has its `*.85` dropped and its cap raised from Pm
+     (89.25deg) to 89.75deg, so the flat ground runs out ~3x farther before
+     the cut. Matters past zoom ~12, where the globe turns into mercator and
+     the cut otherwise lands a few km away when zoomed in and tilted.
+     And in the mercator farZ calc, `f=u>d?2*u*(.5+n.y/(l*2)):d` is now
+     `f=u>d?u:d`: u (the horizon-cut angle) is already measured from the padded
+     center, so re-applying the center offset shrank it -- with the elevation
+     card's bottom padding, to about half, clipping the ground mid-screen past
+     zoom 12.
+     And maxPitchScaleFactor() (mercator transform) returns 100 instead of its
+     raw value whenever that goes <= 0: it projects the screen's top-left
+     corner, which past ~71deg pitch (50deg FOV + bottom padding) is above the
+     horizon, flipping the sign -- negative query padding then made every
+     queryRenderedFeatures (track hover/click, markers) return nothing. -->
+<script type="module">import * as maplibregl from "./engine/js/vendor/maplibre-gl.mjs"; window.maplibregl = maplibregl;</script>
+<script defer src="js/vendor/chart.umd.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

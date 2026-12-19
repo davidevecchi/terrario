@@ -1,0 +1,16 @@
+[project]
+name = "mapengine"
+version = "0.1.0"
+description = "Shared map engine (DEM tiles, OSM extracts) for sterrario and spotlines"
+requires-python = ">=3.11"
+dependencies = ["numpy", "rasterio>=1.4", "shapely>=2.0", "pillow>=10.0", "scipy"]
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["mapengine"]
+
+[tool.setuptools.package-data]
+mapengine = ["data/*.json"]

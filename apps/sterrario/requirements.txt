@@ -1,0 +1,8 @@
+# Install from this folder (apps/sterrario): pip install -r requirements.txt
+-e ../../engine/py  # mapengine: OSM extracts + DEM baking (pulls rasterio, shapely, numpy, pillow)
+shapely>=2.0
+pillow>=10.0        # scripts/build_photos.py
+
+# Not pip-installable: the `osmium` CLI (osmium-tool), from your system package
+# manager (e.g. `dnf install osmium-tool`). build_trips.py needs it to read the
+# local OSM extracts for surface/road-type info.

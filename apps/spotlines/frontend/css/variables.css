@@ -1,0 +1,61 @@
+:root {
+  /* Brand */
+  --color-primary:        #c65f8d;
+  --color-primary-dark:   #9c4570;
+  --color-primary-amber:  #f4e0ea;
+
+  /* Palette (docs/palette.html): shirt pink, oval khaki, lettering teal */
+  --pink:        #c65f8d;
+  --pink-dark:   #9c4570;
+  --khaki:       #beb682;
+  --khaki-dark:  #a39a5e;  /* ground edges and rock texture */
+  --soil:        #b5a274;  /* highline rock and soil (slider): khaki toward brown */
+  --soil-dark:   #988758;
+  --khaki-light: #f1edd8;
+  --coral:       #f2a285; /* cap, first photo */
+  --coral-light: #fbe0d5;
+  --teal:        #759299;
+  --teal-dark:   #55696b;
+  --teal-light:  #dde7e8;
+  --sun:         #e2a93b;  /* the pin's core */
+
+  /* Surface: islands in coral */
+  --surface-bg:           rgba(251, 224, 213, 0.95);
+  --surface-bg-solid:     rgba(251, 224, 213, 0.97);
+  --surface-border:       rgba(242, 162, 133, 0.55);
+  --surface-border-light: rgba(242, 162, 133, 0.40);
+  --surface-border-input: rgba(190, 182, 130, 0.32);
+
+  /* Text */
+  --text-base:   #3a3229;
+  --text-muted:  #78716c;
+  --text-subtle: #a8a29e;
+  --text-med:    #44403c;
+  --text-dark:   #1c1917;
+  --text-label:  #57534e;
+
+  /* Shadows */
+  --shadow-island: 0 4px 20px rgba(0, 0, 0, 0.14);
+
+  /* Border radius */
+  --radius-panel: 10px;
+  --radius-btn:   6px;
+  --radius-input: 5px;
+
+  /* Map engine theme (engine/css/engine.css), from the palette above */
+  --bg:            #f0eee3;
+  --bg-alt:        #e2ddc8;
+  --bg-panel:      rgba(251, 224, 213, 0.95);
+  --border:        rgba(190, 182, 130, 0.32);
+  --border-strong: #beb682;
+  --text:          #3a3229;
+  --accent:        #c65f8d;
+  --accent-2:      #9c4570;
+  --accent-ink:    #ffffff;
+  --shadow-color:  rgba(0, 0, 0, 0.14);
+  --sign-white:    #f0eee3;
+  --sign-red:      #ef4444;
+  --font-body:     'Signika Negative', system-ui, sans-serif;
+  --font-display:  'Fraunces', Georgia, serif;
+  --font-data:     'Courier Prime', ui-monospace, monospace;
+}

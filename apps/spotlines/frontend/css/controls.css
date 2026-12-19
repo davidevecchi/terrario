@@ -1,0 +1,6 @@
+/* Draw mode cursor */
+.draw-mode #map .maplibregl-canvas-container {
+    cursor: crosshair !important;
+}
+
+.rig-info { font-size: 12px; line-height: 1.5; white-space: pre-line; opacity: .8; margin: 2px 0 8px; }

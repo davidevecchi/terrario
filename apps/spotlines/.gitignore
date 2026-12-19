@@ -1,0 +1,12 @@
+venv/
+.venv/
+.idea/
+old/
+__pycache__/
+*.pyc
+*.pyo
+*.zip
+/*.html
+.claude/
+/OSM Map Features Checklist_files/
+.env

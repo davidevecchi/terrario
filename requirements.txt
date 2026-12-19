@@ -1,7 +1,9 @@
-pyrosm>=0.13.1
-shapely>=2.0
-pillow>=10.0
-
-# Optional, not pip-installable: install the `osmium` CLI (osmium-tool) via your
-# system package manager (e.g. `dnf install osmium-tool`) to speed up
-# build_trips.py's OSM way extraction for whole-country regions.
+# The Python stack of the resq project, from the repo root, in one virtual environment:
+#   python -m venv venv && source venv/bin/activate && pip install -r requirements.txt
+# System tools (not pip): osmium-tool (local OSM extracts), ffmpeg (sarfoot.video), git-lfs (SAREnv datasets),
+# Node.js (engine JS tests). See README.md.
+-e engine/py              # mapengine: DEM, OSM, walking model, engine server
+-r SAREnv/requirements.txt  # sarenv declares no dependencies in its pyproject
+-e SAREnv                 # sarenv: lost-person prior and datasets (our fork)
+-e sar-foot               # sarfoot: planners for foot search teams
+pytest

@@ -1,0 +1,15 @@
+[project]
+name = "sarfoot"
+version = "0.1.0"
+description = "Bio-inspired planners (ACO, PSO, GWO, GA, Levy foraging) for foot search teams, on SAREnv's lost-person prior"
+requires-python = ">=3.11"  # mapengine needs 3.11
+dependencies = ["numpy", "scipy", "matplotlib", "pyproj", "rasterio", "geopandas", "mapengine"]  # pip install -e ../engine/py
+
+[project.optional-dependencies]
+sarenv = ["sarenv"]  # pip install -e ../SAREnv: needed for --dataset
+
+[tool.setuptools]
+packages = ["sarfoot", "sarfoot.algos"]
+
+[tool.ruff.lint]
+ignore = ["C408"]  # dict(...) tables read better than literals

@@ -1,0 +1,16 @@
+**sar-foot wiki**
+
+- [Home](Home.md)
+- [Getting started](Getting-started.md)
+- [Foot search vs. UAV search](Foot-search-vs-UAV.md)
+- [Terrain and walk model](Terrain-and-walk-model.md)
+- [Lost-person prior](Lost-person-prior.md)
+- [Search problem and metrics](Search-problem.md)
+- [Planners](Planners.md)
+- [Field operations](Field-operations.md)
+- [Results](Results.md)
+- [Trentino-Alto Adige](Trentino-Alto-Adige.md)
+- [Engine integration](Engine-integration.md)
+- [Development](Development.md)
+- [Limits and next steps](Limits-and-next-steps.md)
+- [References](References.md)

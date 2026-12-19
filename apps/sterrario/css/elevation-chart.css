@@ -1,0 +1,256 @@
+
+/* Floats as its own rounded card above the map (see css/layout.css's shared
+   grid-area:map with #mapWrap) instead of a flush, square-cornered docked
+   footer -- same offset-shadow/double-border "stamped card" language as
+   .card (css/sidebar.css) and .layer-switcher-panel. */
+#elevationPanel {
+  align-self: end;
+  justify-self: stretch;
+  z-index: 15;
+  margin: 0 16px 16px;
+  height: var(--elevation-h);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 4px 4px 0 var(--shadow-color);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  transition: height 0.2s ease;
+}
+#app.elevation-collapsed #elevationPanel {
+  height: var(--elevation-h-collapsed);
+}
+#elevationHeader {
+  display: flex;
+  align-items: center;
+  padding: 6px 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+#elevationDayInfo { flex: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-family: var(--font-display); letter-spacing: 0.02em; }
+#elevationDayInfo b { color: var(--text); }
+#elevationDayInfo .stat-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 8px 2px 6px;
+  cursor: default;
+}
+#elevationDayInfo .stat-item::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translate(-50%, 4px);
+  z-index: 20;
+  background: var(--sign-white);
+  color: var(--sign-ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  box-shadow: 2px 2px 0 var(--shadow-color);
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+#elevationDayInfo .stat-item:hover::after { opacity: 1; }
+#elevationDayInfo .stat-item .msym { font-size: 20px; --msym-opsz: 20; color: var(--accent-2); margin-right: 2px; }
+#elevationDayInfo .stat-value { font-size: 14px; font-weight: 500; color: var(--text); }
+#elevationDayInfo .stat-sep { font-weight: 300; color: var(--text-muted); }
+#elevationDayInfo .stat-unit { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+#elevationHeader #colorModeToggle { width: auto; flex-shrink: 0; margin: 0 14px; }
+#elevationHeader #colorModeToggle.hidden { display: none; }
+/* Single hover-dropdown trigger, replacing the old 5-way segmented control
+   (same stamped-card button look as .segmented button). Its dropdown is
+   position:fixed (see js/app.js's positionColorModeDropdown) rather than
+   plain absolute, since #elevationPanel clips overflow for the chart
+   canvas and would otherwise cut the flyout off. */
+.color-mode-picker { position: relative; }
+.color-mode-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--text);
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.color-mode-btn .msym { font-size: 18px; --msym-opsz: 20; }
+.color-mode-picker:hover .color-mode-btn,
+.color-mode-picker.open .color-mode-btn {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+/* Grows *upward* -- js/app.js pins its bottom edge flush against the
+   button's own top (in viewport coordinates, since fixed positioning can't
+   read off the button's layout the way plain absolute could). The visual
+   card sits inside with its own padding-bottom gap below it: that gap is
+   still part of this (hoverable) box, so crossing it while moving the
+   pointer from button to card never drops out of :hover and closes the
+   menu (mirrors .crumb-dropdown-wrap::after's bridge). */
+.color-mode-dropdown {
+  display: none;
+  position: fixed;
+  z-index: 40;
+  padding-bottom: 8px;
+}
+.color-mode-picker:hover .color-mode-dropdown { display: block; }
+.color-mode-dropdown-card {
+  min-width: 150px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: 4px 4px 0 var(--shadow-color);
+  padding: 6px;
+}
+/* Font/hover/active styling reused from .dropdown-item
+   (css/breadcrumb-timeline.css) via the shared class in index.html. */
+#elevationCollapse {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+#elevationChartWrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 0 10px 8px;
+}
+#elevationChartWrap.hidden { display: none; }
+.elevation-collapsed #elevationChartWrap { display: none; }
+
+/* All Trips level only: elevation doesn't apply with no single trip
+   selected, so this is the one place a separate strip still exists -- a
+   Gantt-style calendar-time chart, fundamentally time- not distance-axed,
+   so it can't share the elevation chart's x-axis the way POIs/photos/day
+   boundaries now do (see drawChart's isPoiLayer/isPhotoLayer datasets and
+   dayBoundaryPlugin). */
+#dayTimelineStrip {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0 10px 8px;
+}
+#dayTimelineStrip.hidden { display: none; }
+.elevation-collapsed #dayTimelineStrip { display: none; }
+
+/* All Trips level: a real Gantt-style calendar-time chart. A month/year
+   axis runs along the bottom (grid lines behind, ticks + labels below the
+   baseline); each trip is a bar sized to its true date span and laid out
+   in the first free lane above the baseline, with its name printed beside
+   it (never squeezed inside the bar, never clipped). */
+.dts-axis-baseline {
+  position: absolute;
+  left: 0; right: 0;
+  height: 2px;
+  background: var(--border-strong);
+  border-radius: 1px;
+}
+.dts-axis-grid {
+  position: absolute;
+  top: 0;
+  bottom: 16px;
+  width: 1px;
+  background: var(--border);
+  opacity: 0.5;
+}
+.dts-axis-grid-year { opacity: 0.9; background: var(--border-strong); }
+.dts-axis-tick-label {
+  position: absolute;
+  transform: translateX(-50%);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.dts-gantt-bar {
+  position: absolute;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  box-shadow: 1px 1px 0 var(--shadow-color);
+  padding: 0;
+}
+.dts-gantt-bar:hover, .dts-gantt-point:hover { filter: brightness(1.15); z-index: 2; }
+.dts-gantt-point {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: none;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  box-shadow: 1px 1px 0 var(--shadow-color);
+  padding: 0;
+}
+.dts-gantt-label {
+  position: absolute;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.dts-gantt-label:hover { color: var(--accent); }
+
+/* Custom chart tooltip (replaces Chart.js's own canvas-rendered one) so the
+   altitude can sit top-right of the title, and each detail line can carry a
+   color swatch matching its legend entry -- neither is possible with the
+   built-in tooltip's plain title/body text layout. */
+.chart-tooltip {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  background: var(--sign-white);
+  color: var(--sign-ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  box-shadow: 3px 3px 0 var(--shadow-color);
+  padding: 6px 10px;
+  min-width: 140px;
+  font-size: 12px;
+}
+.chart-tooltip.hidden { display: none; }
+.chart-tooltip-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--font-display);
+}
+.chart-tooltip-title { font-weight: 600; }
+.chart-tooltip-title .msym { font-size: 16px; --msym-opsz: 20; vertical-align: -3px; }
+.chart-tooltip-ele { font-weight: 700; color: var(--accent); white-space: nowrap; }
+.chart-tooltip-body { margin-top: 4px; }
+.chart-tooltip-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.chart-tooltip-line .swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
