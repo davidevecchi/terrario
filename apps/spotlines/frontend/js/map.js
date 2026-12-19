@@ -10,24 +10,6 @@ import { icoHtml } from '../engine/js/icons.js';
 import { searchState } from './state.js';
 import { _escXml as esc } from './corridor.js';
 
-registerOverlay('Land use', {
-    icon: 'forest',
-    description: {it: 'Classi di uso del suolo da OSM, trasparente [osmlanduse.org]', en: 'OSM land use classes, transparent [osmlanduse.org / HeiGIT]'},
-    factory: (id) => ({
-        sources: {
-            [id]: {
-                type: 'raster',
-                tiles: ['https://maps.heigit.org/osmlanduse/wms?service=WMS&request=GetMap&version=1.1.1'
-                    + '&layers=osmlanduse:osm_lulc_combined_osm4eo,osmlanduse:osm_lulc&styles=&format=image/png'
-                    + '&transparent=true&srs=EPSG:3857&width=256&height=256&bbox={bbox-epsg-3857}'],
-                tileSize: 256,
-                attribution: 'Land use &copy; <a href="https://osmlanduse.org" target="_blank">osmlanduse.org</a> / HeiGIT',
-            },
-        },
-        layers: [{id, type: 'raster', source: id, paint: {'raster-opacity': 0.65}}],
-    }),
-});
-
 registerOverlay('Surface height', {
     icon: 'height',
     description: {it: 'Altezza degli oggetti sul terreno (DSM - DTM), 0-30 m, dove i dati LiDAR sono sul server', en: 'Height of objects above the ground (DSM - DTM), 0-30 m, where the LiDAR sheets are on the server'},
