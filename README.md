@@ -47,7 +47,7 @@ Each app has a symlink `engine -> ../../engine`. Thus an app loads the engine's 
 
 | Tool | Version | For |
 |---|---|---|
-| Python | 3.11 or later (we use 3.14) | the engine server, mapengine, sarenv, sarfoot |
+| Python | 3.11 to 3.14 (we use 3.14). Not 3.15 yet: scikit-image (for sarenv) has no wheel for it, and pip then needs a C++ compiler. | the engine server, mapengine, sarenv, sarfoot |
 | A modern browser | WebGL2 | the apps (MapLibre, sun shadows) |
 | `osmium-tool` | 1.15 or later | local Geofabrik extracts (mapengine, SAREnv). Without it, the code uses Overpass. |
 | `git-lfs` | any | the SAREnv datasets (`SAREnv/sarenv_dataset/*/features.geojson`); install it before the clone |
@@ -65,7 +65,7 @@ Disk: the SAREnv datasets that sar-foot uses take about 250 MB (all 60: 2.7 GB).
 git lfs install                          # once, before the clone: the SAREnv datasets are LFS files (~250 MB)
 git clone --recurse-submodules https://github.com/davidevecchi/terrario.git
 cd terrario
-python -m venv venv
+python3.14 -m venv venv                  # any Python 3.11–3.14; check with: python3 --version
 source venv/bin/activate
 pip install -r requirements.txt          # mapengine, sarenv, sarfoot, pytest (all editable)
 ```
