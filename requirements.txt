@@ -1,0 +1,9 @@
+# The Python stack of the resq project, from the repo root, in one virtual environment:
+#   python -m venv venv && source venv/bin/activate && pip install -r requirements.txt
+# System tools (not pip): osmium-tool (local OSM extracts), ffmpeg (sarfoot.video), git-lfs (SAREnv datasets),
+# Node.js (engine JS tests). See README.md.
+-e engine/py              # mapengine: DEM, OSM, walking model, engine server
+-r SAREnv/requirements.txt  # sarenv declares no dependencies in its pyproject
+-e SAREnv                 # sarenv: lost-person prior and datasets (our fork)
+-e sar-foot               # sarfoot: planners for foot search teams
+pytest
