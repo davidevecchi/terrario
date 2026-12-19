@@ -50,25 +50,28 @@ Each app has a symlink `engine -> ../../engine`. Thus an app loads the engine's 
 | Python | 3.11 or later (we use 3.14) | the engine server, mapengine, sarenv, sarfoot |
 | A modern browser | WebGL2 | the apps (MapLibre, sun shadows) |
 | `osmium-tool` | 1.15 or later | local Geofabrik extracts (mapengine, SAREnv). Without it, the code uses Overpass. |
-| `git-lfs` | any | the SAREnv datasets (`SAREnv/sarenv_dataset/*/features.geojson`) |
+| `git-lfs` | any | the SAREnv datasets (`SAREnv/sarenv_dataset/*/features.geojson`); install it before the clone |
 | `ffmpeg` | any | `python -m sarfoot.video` only |
 | Node.js | 20 or later | the engine JS tests only |
 
 On Fedora: `sudo dnf install osmium-tool git-lfs ffmpeg nodejs`. On Debian/Ubuntu: `sudo apt install osmium-tool
 git-lfs ffmpeg nodejs`.
 
-Disk: the SAREnv datasets use about 2 GB. The shared cache (`~/.cache/mapengine`) keeps at most 8 GB.
+Disk: the SAREnv datasets that sar-foot uses take about 250 MB (all 60: 2.7 GB). The shared cache (`~/.cache/mapengine`) keeps at most 8 GB.
 
 ## Setup
 
 ```bash
-git lfs install                          # once: the SAREnv datasets are LFS files
+git lfs install                          # once, before the clone: the SAREnv datasets are LFS files (~250 MB)
 git clone --recurse-submodules https://github.com/davidevecchi/terrario.git
 cd terrario
 python -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt          # mapengine, sarenv, sarfoot, pytest (all editable)
 ```
+
+The clone gets only the SAREnv datasets that sar-foot uses. For another dataset, a clone made before git-lfs was
+installed, or an empty `SAREnv/`, refer to [SAREnv/README.md](SAREnv/README.md#download-and-install).
 
 The apps need only `mapengine` (`pip install -e engine/py`). Spotlines has its own requirements: refer to
 [apps/spotlines/README.md](apps/spotlines/README.md).
