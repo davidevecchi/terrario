@@ -3,6 +3,7 @@
 Row 0 is the south edge, as in SAREnv (heatmap row i is at miny + i * cell).
 """
 import logging
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -16,7 +17,7 @@ log = logging.getLogger("sarfoot")
 class Terrain:
     prob: np.ndarray       # (H, W) prior probability of area (POA) per cell
     elev: np.ndarray       # (H, W) m above sea level; zeros where there is no DEM
-    passable: np.ndarray   # (H, W) bool: False on water and where the DEM is missing
+    passable: np.ndarray   # (H, W) bool: False on water, on cliffs and where the DEM is missing
     trail: np.ndarray      # (H, W) uint8 trail grade (1 easy .. 6 hard), 0 = no trail
     cell: float            # m
     start: tuple           # IPP (row, col)
@@ -28,15 +29,19 @@ class Terrain:
     rank: np.ndarray | None = None  # (H, W) elevation rank in the 2 km circle (mapengine.sar.terrain_ranks); None: from elev
     # the prior's inputs: env, climate (Koester's tables), radius_km, ipp_xy
     koester: dict = field(default_factory=lambda: {"env": "mountainous", "climate": "temperate", "radius_km": np.inf})
+    points: list = field(default_factory=list)  # [(flat cell, kind)]: OSM places to check (POINTS): P tasks
+    cuts: np.ndarray | None = None  # (H, W) bool: streams and power lines (CUTS), extra cut lines of the zones
+    cliff: np.ndarray | None = None  # (H, W) bool: the cliffs in ~passable, open to a climber (mapengine.walk.passable)
+    row: float = 0.0  # the rest of the world (ROW): the chance that the person is outside prob's area (Koester p. 313)
+
+    def layers(self):
+        """The engine's walk layers (mapengine.walk)."""
+        opt = {"cover": self.cover, "cliff": self.cliff, "levels": self.levels or None}
+        return {"elev": self.elev, "passable": self.passable, "trail": self.trail, **{k: v for k, v in opt.items() if v is not None}}
 
     def graph(self, profile="hiker"):
         """Walking time (s) between neighbours, a sparse directed matrix (the engine's walk model)."""
-        layers = {"elev": self.elev, "passable": self.passable, "trail": self.trail}
-        if self.cover is not None:
-            layers["cover"] = self.cover
-        if self.levels:
-            layers["levels"] = self.levels
-        return walk.graph(layers, self.cell, profile)
+        return walk.graph(self.layers(), self.cell, profile)
 
     def level_nodes(self):
         """(ground cell, level) of the graph's extra nodes (after the H * W ground cells)."""
@@ -68,9 +73,9 @@ SAR_COVER = {"field": "meadow", "woodland": "wood", "brush": "scrub", "scrub": "
              "structure": "built", "water": "water"}
 
 
-def from_sarenv(dataset_dir, size="medium", cell=None):
-    """A SAREnv dataset (features.geojson + heatmap.npy) as a Terrain: its heatmap is the prior (the baseline), the rest
-    as from_point. cell: grid size in m (default: the dataset's 30 m); a finer grid splits each prior cell evenly."""
+def from_sarenv(dataset_dir, size="medium", cell=None, victim=None):
+    """A SAREnv dataset (features.geojson + heatmap.npy) as a Terrain, the rest as from_point. victim: a Koester category:
+    its Koester prior (sarfoot.prior) is prob, in the dataset's circle; None: SAREnv's heatmap (the baseline). cell: grid size in m (default: the dataset's 30 m); a finer grid splits each prior cell evenly."""
     import geopandas as gpd
     import shapely
     from sarenv import DatasetLoader
@@ -91,8 +96,17 @@ def from_sarenv(dataset_dir, size="medium", cell=None):
     prob = np.kron(item.heatmap.astype(float), np.ones((f, f))) / f ** 2
     ipp = gpd.GeoSeries([shapely.Point(item.center_point)], crs=4326).to_crs(item.features.crs).iloc[0]
     radius = get_environment_radius_by_size(item.environment_type, item.environment_climate, size)
-    return _build(prob, bounds, str(item.features.crs), (ipp.x, ipp.y), radius, item.environment_type,
-                  item.environment_climate, item.features)
+    t = _build(prob, bounds, str(item.features.crs), (ipp.x, ipp.y), radius, item.environment_type,
+               item.environment_climate, item.features)
+    from . import prior
+    if victim:
+        maps, parts = prior.model(t, victim)
+        t.prob, t.row = prior.composite(maps), parts["row"]
+    else:
+        # the heatmap sums to its share of the dataset's largest circle: upstream's end at 95 %, ours at 75 % (SAREnv/README.md)
+        outer = prior.cdf(mw * bw / 2000, "hiker", item.environment_type, item.environment_climate)
+        t.row = 1 - float(prob.sum() * outer)
+    return t
 
 
 def from_point(lon, lat, size="medium", cell=10.0, env="mountainous", climate="temperate", victim="hiker"):
@@ -111,8 +125,70 @@ def from_point(lon, lat, size="medium", cell=10.0, env="mountainous", climate="t
     n = int(np.ceil(2 * radius * 1000 / cell))
     x0, y0 = x - n * cell / 2, y - n * cell / 2
     t = _build(np.zeros((n, n)), (x0, y0, x0 + n * cell, y0 + n * cell), crs, (x, y), radius, env, climate)
-    t.prob = prior.composite(prior.model(t, victim)[0])  # the prior: all three levels, sum 1
+    maps, parts = prior.model(t, victim)
+    t.prob, t.row = prior.composite(maps), parts["row"]  # the prior: all three levels, sum 1
     return t
+
+
+# Search features from OSM, as CNSAS and the TAS cell cut an area (CNSAS 2010 guidelines; VVF TAS procedure 2021).
+# P: places a team checks. CNSAS: "malga, casera, ricovero"; TAS: wells; CNSAS: underground zones; Koester's hasty
+# search: attractions (viewpoints, peaks). A name counts for a hut where no other key says what the element is.
+HUT_NAME = re.compile(r"(?i)^(malga|casera|baita|bivacco|rifugio|capanna|ricovero|cason)\b|(alm|hütte)$")
+POINTS = {
+    "hut": lambda t: t.get("tourism") in ("alpine_hut", "wilderness_hut") or (t.get("amenity") == "shelter" and t.get("shelter_type") != "public_transport")
+    or t.get("building") in ("hut", "cabin") or (not t.keys() & {"highway", "waterway", "landuse", "natural", "power",
+                                                                   "railway", "boundary"} and bool(HUT_NAME.search(t.get("name", "")))),
+    "well": lambda t: t.get("man_made") == "water_well",
+    "cave": lambda t: t.get("natural") == "cave_entrance" or t.get("man_made") in ("adit", "mineshaft"),
+    "lookout": lambda t: t.get("tourism") == "viewpoint" or t.get("natural") == "peak",
+}
+POINT_KEYS = {"tourism", "amenity", "place"}  # the rest (building, man_made, natural) the walk layers fetch already
+# Z cut lines besides the trails and the ridges (CNSAS Annex C: "torrenti", "linee elettriche")
+CUTS = lambda t: (t.get("waterway") in ("stream", "river", "canal", "ditch", "drain") or t.get("power") == "line") \
+    and t.get("tunnel") not in ("yes", "culvert")
+
+
+def _features(els, bounds, crs, shape):
+    """OSM points to check ([(flat cell, kind)], row 0 south) and the cut lines (bool, row 0 south) on the grid.
+    els: the walk layers' elements; the POINT_KEYS come from a second fetch (none if it fails: no P tasks)."""
+    from mapengine import osm
+    from pyproj import Transformer
+    from rasterio.features import rasterize
+    from rasterio.transform import from_bounds
+    from rasterio.warp import transform_bounds
+
+    H, W = shape
+    minx, miny, maxx, maxy = bounds
+    geoms = ways._geoms(els, crs)
+    lines = [g for _, t, g in geoms if g.geom_type == "LineString" and CUTS(t)]
+    cuts = np.flipud(rasterize(lines, shape, transform=from_bounds(*bounds, W, H)).astype(bool)) if lines \
+        else np.zeros(shape, bool)
+    w, s, e, n = transform_bounds(crs, "EPSG:4326", *bounds)
+    try:
+        extra = osm.fetch_bbox(s, w, n, e, POINT_KEYS)["elements"]
+    except (OSError, RuntimeError) as err:  # Overpass can refuse: plan without the extra points
+        log.warning("OSM points (%s): %s", ", ".join(sorted(POINT_KEYS)), err)
+        extra = []
+    to = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform
+    xy, kinds = [], []
+    for src in (els, extra):
+        for e_ in src:
+            t = e_.get("tags") or {}
+            kind = next((k for k, f in POINTS.items() if f(t)), None)
+            if kind and e_["type"] == "node":
+                xy.append(to(e_["lon"], e_["lat"]))
+                kinds.append(kind)
+        for _, t, g in ways._geoms(src, crs):  # a hut drawn as a building: its centre
+            kind = next((k for k, f in POINTS.items() if f(t)), None)
+            if kind:
+                xy.append((g.centroid.x, g.centroid.y))
+                kinds.append(kind)
+    points = {}
+    for (x, y), kind in zip(xy, kinds):
+        r, c = int((y - miny) / (maxy - miny) * H), int((x - minx) / (maxx - minx) * W)
+        if 0 <= r < H and 0 <= c < W:
+            points.setdefault(r * W + c, kind)
+    return sorted(points.items()), cuts
 
 
 def _build(prob, bounds, crs, ipp_xy, radius_km, env, climate, sar_features=None):
@@ -148,8 +224,11 @@ def _build(prob, bounds, crs, ipp_xy, radius_km, env, climate, sar_features=None
     log.info("%d bridges and tunnels, %d of their %d portals on no trail", len(levels), orphan, 2 * len(levels))
     start = (int((ipp_xy[1] - miny) / (maxy - miny) * H), int((ipp_xy[0] - minx) / (maxx - minx) * W))
     passable[start] = True
+    points, cuts = _features(els, bounds, crs, (H, W))
+    log.info("OSM: %d points to check, %d cut-line cells", len(points), cuts.sum())
     return Terrain(prob, np.flipud(lay["elev"]), passable, trail, cell, start, bounds, crs, np.flipud(north), levels,
-                   category, np.flipud(elev_rank), {"env": env, "climate": climate, "radius_km": radius_km, "ipp_xy": ipp_xy})
+                   category, np.flipud(elev_rank), {"env": env, "climate": climate, "radius_km": radius_km, "ipp_xy": ipp_xy},
+                   points, cuts, np.flipud(lay["cliff"] & ~water))
 
 
 def synthetic(n=90, cell=30.0, seed=0):

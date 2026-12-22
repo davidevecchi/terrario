@@ -42,7 +42,8 @@ def sarenv_parts(terrain, mpb=30.0):
     return np.divide(heat, dist, out=np.zeros_like(dist), where=(dist > 0) & (d > 0.1)), dist, heat
 
 
-def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=True, agents=False):
+def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=True, agents=False, elapsed=None, search=None,
+         plan=None, plan_name="GA"):
     """2 x 3. Top: Koester's category of each cell (mapengine.sar.COLORS), the elevation (10 m contours) and the slope
     (the victim's slope limit as a line). Bottom, from model()'s parts: the category factor per cell (prior.pden: Jacobs'
     PDEN fitted to Koester's find shares; no distance or time, before the raking), Koester's ring mass on the equal-area walking distance
@@ -50,7 +51,8 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     outlined in white, a tunnel in black). sarenv (base is SAREnv's heatmap): a third row, SAREnv's own output in the
     same order: its feature map, its log-normal f(d) on each cell (the straight distance) and its heatmap.
     Every map is in times more likely than average (its density over its mean in the circle: 1 = average); the SAREnv row is SAREnv's own maps (sarenv_parts)
-    times one constant each. Every panel has a log scale from its 1st to its 99th percentile, over SUNSET from its 0.1 to its 0.9, with 1 on its middle (ticks: 1 and 3 a side, evenly in the log, the last on the end, 2 significant digits; arrows: beyond). White: outside the circle. Grey (SAREnv row): no data (no SAREnv feature; in its feature map also within 100 m of the IPP, where its pdf goes to 0), left out of the sum. A red star: the IPP."""
+    times one constant each. search (a Problem on the model's prior): two more rows, the search steps (_search_rows),
+    with plan (one task or hub sequence per team, planned by plan_name) on the hub map; none for SAREnv. Every panel has a log scale from its 1st to its 99th percentile, over SUNSET from its 0.1 to its 0.9, with 1 on its middle (ticks: 1 and 3 a side, evenly in the log, the last on the end, 2 significant digits; arrows: beyond). White: outside the circle. Grey (SAREnv row): no data (no SAREnv feature; in its feature map also within 100 m of the IPP, where its pdf goes to 0), left out of the sum. A red star: the IPP."""
     import matplotlib.pyplot as plt
     from mapengine.sar import COLORS
     from matplotlib.cm import ScalarMappable
@@ -64,7 +66,8 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     from matplotlib.patheffects import withStroke
     cb = prior.composite(mod)
     category, start = terrain.category, terrain.start
-    fig, ax = plt.subplots(3 if sarenv else 2, 3, figsize=(16, 15 if sarenv else 10), layout="compressed")
+    rows = 2 + sarenv + 2 * (search is not None)
+    fig, ax = plt.subplots(rows, 3, figsize=(16, 5 * rows), layout="compressed")
     circle = terrain.distance_km() <= terrain.koester["radius_km"]  # every colour scale from the circle only
     colors = [COLORS[c] for c in prior.CATEGORIES]  # the engine's SAREnv overlay has the same
     ax[0, 0].imshow(np.ma.masked_where(~circle, category), origin="lower", interpolation="nearest",
@@ -89,11 +92,11 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     fig.colorbar(ScalarMappable(Normalize(zlo, zhi), earth), ax=ax[0, 1], shrink=0.7, label="m")
     gy, gx = np.gradient(z, terrain.cell)
     slope = np.degrees(np.arctan(np.hypot(gx, gy)))
-    limit = np.degrees(np.arctan(walk.Profile.get(prior.VICTIMS[victim]["profile"]).max_slope))
+    limit = np.degrees(np.arctan(walk.Profile.get(prior.VICTIMS[prior.main_category(victim)]["profile"]).max_slope))
     bins = sorted({*range(0, 61, 10), round(limit)})  # colour-bar ticks: every 10°, and the victim's limit off the trails
     im = ax[0, 2].imshow(slope, origin="lower", cmap="viridis_r", vmin=0, vmax=60)
     contours(ax[0, 2], "k")
-    ax[0, 2].set_title(f"Slope (dark: over {limit:.0f}° off trails)", fontsize=9)
+    ax[0, 2].set_title("Slope" + (f" (dark: over {limit:.0f}° off trails)" if limit < 90 else ""), fontsize=9)
     fig.colorbar(im, ax=ax[0, 2], shrink=0.7, label="degrees", ticks=bins, format="%.0f")
     H, W = category.shape
     radial = parts["radial"][:H * W].reshape(H, W)  # the ground nodes: the cells
@@ -131,6 +134,8 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
                            label="times more likely than avg", extend="both")
         bar.minorticks_off()
     _outline(ax[1, 2], mod)
+    if search is not None:
+        _search_rows(fig, ax[2 + sarenv:], search, circle, plan, plan_name)
     hs = LightSource(315, 45).hillshade(z, vert_exag=2, dx=terrain.cell, dy=terrain.cell)  # the relief, instead of contour lines
     shade = np.zeros(z.shape + (4,))
     shade[..., 3] = np.clip((1 - hs) * 0.35, 0, 1)  # black, darker on the slopes away from the light
@@ -142,6 +147,9 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     top = int(np.nanmax(np.where(circle, tm, np.nan)) // 15 * 15)  # the last full 15 min inside the circle
     cs = ax[1, 1].contour(tm, levels=range(15, top + 1, 15), colors="k", origin="lower",  # 15 min wider, 30 min 1 px wider again (at 250 dpi)
                           linewidths=[0.4 + 72 / 250 * (m % 30 == 0) for m in range(15, top + 1, 15)])
+    if elapsed:  # the farthest a walker can be (Koester p. 78: the theoretical zone, for the containment)
+        for x in ax[1, 1:3]:
+            x.contour(tm, levels=[elapsed * 60], colors="red", linewidths=1.2, origin="lower", zorder=4)
     rings = [q for q in prior.quantiles(victim, terrain.koester["env"], terrain.koester["climate"])[:3] if q * 1000 / terrain.cell < r]
     # a label on every 15 min line in the circle, at least GAP pt apart (their boxes, ~12 x 7 pt) and from the star, the rings, the edge and the grey ground. First the ray from the
     # IPP whose crossings sit furthest apart: where it first reaches each level; a label that would touch one already
@@ -216,6 +224,80 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     plt.close(fig)
 
 
+def _search_rows(fig, ax, p, circle, plan=None, plan_name="GA"):
+    """The search steps (sarfoot.problem) on two rows. First: the sight range R and the POD per pass (SIGHT, from the
+    cover; a team sees min(R) of its cell and the target's), and the fastest step into each cell (Tobler on the trails:
+    a hasty search; at most search_kmh off them). Second: the detectable prior (prior x POD) with the hubs (circles, by
+    prize) or the tasks (zones outlined, trail stretches as dots, points as triangles), and the plan's routes (one colour per team; a zone
+    that a team sweeps in its colour), the walk out and back (the budget as a line: the reach), and the upper bound's
+    effort (passes per cell)."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import BoundaryNorm, ListedColormap, LogNorm
+    H, W = p.shape
+    budget = p.budget / 3600
+
+    def grid(v):
+        return np.where(circle, np.asarray(v, float)[:H * W].reshape(H, W), np.nan)
+
+    def show(a, y, title, label, ticks=None, **kw):
+        im = a.imshow(y, origin="lower", **kw)
+        a.set_title(title, fontsize=9)
+        fig.colorbar(im, ax=a, shrink=0.7, label=label, ticks=ticks)
+
+    show(ax[0, 0], grid(p.R), "Sight range R (m): a team sees min(R) of both ends", "m", cmap="viridis", vmin=0)
+    show(ax[0, 1], grid(p.pod), "POD per pass inside R", "POD", cmap="viridis", vmin=0, vmax=1)
+    cap = f"at most {p.search_kmh:g} km/h off them" if p.search_kmh else "no cap"
+    show(ax[0, 2], grid(p.speed_in() * 3.6), f"Fastest step in (km/h): trails hasty, {cap}", "km/h", cmap="viridis")
+    det = grid(p.prob * p.pod)
+    lo, hi = np.nanpercentile(det[det > 0], [1, 99.9])
+    zone = np.array([k == "Z" for k in p.kind])
+    point = np.array([k.startswith("P:") for k in p.kind])
+    nodes = (f"{zone.sum()} zones, {sum(k == 'L' for k in p.kind)} trail stretches, {point.sum()} points"
+             if p.area is not None else f"{len(p.hubs) - p.n_ends} hubs")
+    show(ax[1, 0], det, f"Detectable prior (prior x POD) and its {nodes}", "per cell", cmap=SUNSET, norm=LogNorm(lo, hi))
+    team = plt.get_cmap("tab10")
+    if p.area is not None:  # tasks: the zones outlined, the trail stretches as dots
+        from skimage.segmentation import find_boundaries
+        lab = np.zeros(H * W, int)
+        for i in np.flatnonzero(zone):
+            lab[p.area[i]] = i
+        lab = lab.reshape(H, W)
+        edge = np.zeros((H, W, 4))
+        edge[find_boundaries(lab, mode="inner") & (lab > 0)] = (0, 0, 0, 0.55)
+        if plan is not None:
+            for k, seq in enumerate(p.feasible(plan)):
+                done = np.isin(lab, [i for i in seq if zone[i]])
+                edge[done & (edge[..., 3] == 0)] = (*team(k % 10)[:3], 0.45)
+        ax[1, 0].imshow(edge, origin="lower", interpolation="nearest", zorder=6)
+        r, c = np.divmod(p.hubs[[k == "L" for k in p.kind]], W)
+        ax[1, 0].scatter(c, r, s=3, c="k", linewidths=0, zorder=6)
+        r, c = np.divmod(p.hubs[point], W)  # huts, wells, caves, lookouts: white triangles
+        ax[1, 0].scatter(c, r, s=22, marker="^", c="w", edgecolors="k", linewidths=0.6, zorder=8)
+    else:
+        r, c = np.divmod(p.hubs[p.n_ends:], W)
+        ax[1, 0].scatter(c, r, s=4 + 40 * p.prize[p.n_ends:] / p.prize.max(), facecolors="none", edgecolors="k",
+                         linewidths=0.6, zorder=6)
+    ub = p.bound()
+    if plan is not None:
+        from matplotlib.patheffects import withStroke
+        routes = p.expand(plan)
+        for k, (cells, _) in enumerate(p.ground(routes)):
+            r, c = np.divmod(cells, W)
+            ax[1, 0].plot(c, r, color=team(k % 10), lw=1.1, zorder=7,
+                          path_effects=[withStroke(linewidth=2.2, foreground="white")])
+        ax[1, 0].set_title(f"Detectable prior, its {nodes}, and the {plan_name} plan ({p.teams} teams, "
+                           f"disc {p.score(routes)['disc'] / ub['disc']:.0%} of the bound)", fontsize=9)
+    trip = p.trip[:H * W].reshape(H, W) / 3600
+    show(ax[1, 1], np.where(circle & np.isfinite(trip), trip, np.nan), f"Walk out and back (h); line: the {budget:g} h budget",
+         "h", cmap=plt.get_cmap("viridis_r").with_extremes(bad="0.8"), vmin=0, vmax=budget)  # grey: beyond the budget
+    ax[1, 1].contour(np.nan_to_num(trip, posinf=2 * budget), levels=[budget], colors="k", linewidths=0.8, origin="lower")
+    passes = grid(ub["passes"])
+    show(ax[1, 2], np.where(passes > 0, passes, np.nan),
+         f"Upper bound's effort (passes per cell): POS {ub['pos'] / p.prob.sum():.0%}, disc {ub['disc'] / p.prob.sum():.1%}",
+         "passes", ticks=range(1, p.teams + 1), cmap=ListedColormap(SUNSET(np.linspace(0.2, 0.9, p.teams))),
+         norm=BoundaryNorm(np.arange(0.5, p.teams + 1), p.teams))
+
+
 def plot_easiest(terrain, path, victim="hiker", blocks=100):
     """The easy directions over the hillshade, as the engine's "Easiest step" overlay (mapengine.sar.easiest_field:
     per k x k cells, about `blocks` a side, the fans of the directions likelier than average (walk.step_fans' p), longer
@@ -228,10 +310,7 @@ def plot_easiest(terrain, path, victim="hiker", blocks=100):
     from matplotlib.colors import LightSource, LinearSegmentedColormap, Normalize
     H, W = terrain.elev.shape
     k = max(1, max(H, W) // blocks)
-    layers = {"elev": terrain.elev, "passable": terrain.passable, "trail": terrain.trail}
-    if terrain.cover is not None:
-        layers["cover"] = terrain.cover
-    polys = fan_polygons(easiest_field(layers, terrain.cell, victim, k), k)  # cell units
+    polys = fan_polygons(easiest_field(terrain.layers(), terrain.cell, prior.main_category(victim), k), k)  # cell units
     top = SPEED_STOPS[-1][0]
     cmap = LinearSegmentedColormap.from_list("speed", [(s / top, c) for s, c in SPEED_STOPS])
     fig, ax = plt.subplots(figsize=(10, 10), layout="compressed")

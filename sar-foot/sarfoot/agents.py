@@ -1,6 +1,6 @@
 """Lost-person Monte Carlo: Koester's way-finding strategies (Lost Person Behavior, ch. 5) as agents on the walking graph.
 
-One run is one subject category (prior.RAW: the tables as printed, nothing averaged, no table borrowed from another
+One run is one subject category (prior.VICTIMS: the tables as printed, nothing averaged, no table borrowed from another
 category). Each agent:
 - draws its time moving from Koester's mobility quartiles (a quarter of the hikers do not move: staying put);
 - has one strategy, drawn from the category's mix: "random" (path of least resistance, some persistence), "route"
@@ -50,7 +50,7 @@ def _net(terrain, profile):
 
 def _run(terrain, victim, n, hours, climate, seed, par, pace=None):
     """(node of each agent at the end, or at each of hours), and node -> cell."""
-    v = prior.RAW[victim]
+    v = prior.VICTIMS.get(victim, {"mobility": None})  # a blend has no agents
     mob = (climate == "dry" and v.get("mobility_dry")) or v["mobility"]
     if mob is None or victim not in PARAMS:
         raise ValueError(f"Koester has no mobility table or no parameters for {victim}: not averaged in from others")
@@ -121,7 +121,7 @@ def _tables(terrain, victim, m, d):
     """Koester's tables and the map m against them, as shares (sum 1 each): (model, Koester) for the distance bins up to
     the circle (Koester's cdf over its value at the radius), the elevation change and the find location."""
     k = terrain.koester
-    r = prior.RAW[victim]
+    r = prior.VICTIMS[victim]
     km = prior.quantiles(victim, k["env"], k["climate"])
     inside = np.interp(k["radius_km"], [0, *km], [0, *prior.Q])
     x = [e for e in km if e < k["radius_km"]]

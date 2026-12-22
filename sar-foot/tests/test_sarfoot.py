@@ -2,6 +2,7 @@
 import numpy as np
 
 from sarfoot import ALGOS, Problem, synthetic
+from sarfoot.algos.levy import levy
 
 
 def test_agents():
@@ -23,10 +24,11 @@ def test_agents():
 
 def test_all():
     t = synthetic(n=50, seed=1)
-    p = Problem(t, teams=3, hours=1.5, sweep_m=60, pod=0.8, hubs=80)
+    p = Problem(t, teams=3, hours=1.5, hubs=80)
     W = t.prob.shape[1]
+    ub = p.bound()
     fit = {}
-    for name, algo in ALGOS.items():
+    for name, algo in {**ALGOS, "levy": levy}.items():  # levy: the field rule, not compared, but valid routes
         seqs = algo(p, rng=np.random.default_rng(0), evals=200)
         routes = p.expand(seqs)
         for cells, times in p.ground(routes):
@@ -34,18 +36,137 @@ def test_all():
             assert np.all(np.maximum(abs(np.diff(r)), abs(np.diff(c))) <= 2), name  # 16-neighbour steps
             assert t.passable.ravel()[cells].all(), name
             assert np.all(np.diff(times) > 0) and times[-1] <= p.budget, name
+            assert cells[-1] == cells[0], name  # back at the base (here: the start)
         fit[name] = p.fitness(seqs)
-    for name in ("aco", "pso", "gwo", "ga"):  # seeded with greedy: never worse
+        m = p.score(routes)
+        assert m["pos"] <= ub["pos"] and m["disc"] <= ub["disc"], (name, m, ub)  # one cover: the bound is exact
+    for name in ("aco", "pso", "ga"):  # seeded with greedy: never worse
         assert fit[name] >= fit["greedy"] - 1e-12, (name, fit)
     assert fit["aco"] > fit["random"], fit
 
-    # pod = 1, one team: POS is the prior summed over the distinct cells it saw
-    p1 = Problem(t, teams=1, hours=1.0, sweep_m=30, pod=1.0, hubs=40)
+    # POD = 1 and R = cell / 2, one team: it sees its own cells only, and POS is the prior summed over them
+    from mapengine import walk
+    p1 = Problem(t, teams=1, hours=1.0, hubs=40, sight={c: (15.0, 1.0) for c in walk.COVER})
     routes = p1.expand(ALGOS["greedy"](p1))
     assert np.isclose(p1.score(routes)["pos"], t.prob.ravel()[np.unique(routes[0][0])].sum())
     # the posterior keeps what was not found
     assert np.isclose(p1.posterior(routes).sum(), t.prob.sum() - p1.score(routes)["pos"])
-    print("ok", {k: round(v, 4) for k, v in fit.items()})
+    print("ok", {k: round(v, 4) for k, v in fit.items()}, "bound", round(ub["disc"], 4))
+
+
+def test_base():
+    """A team that starts away from its base walks back to it in the budget."""
+    t = synthetic(n=50, seed=1)
+    p = Problem(t, teams=2, hours=1.5, hubs=40, starts=[(25, 25), (25, 32)], base=[(25, 25), (25, 25)])
+    for cells, times in p.ground(p.expand(ALGOS["greedy"](p))):
+        assert cells[-1] == 25 * 50 + 25 and times[-1] <= p.budget
+
+
+def test_sight():
+    """A team sees min(R_source, R_target): 82 m across a meadow, 30 m into a wood from anywhere. The POD is the
+    target's, at least SIGHT["way"] on a trail. Two sightings of one cell multiply their misses."""
+    from mapengine import walk
+    t = synthetic(n=50, seed=1)  # trails: row 25 and the diagonal
+    t.cover = np.full(t.prob.shape, walk.COVER.index("meadow"), np.uint8)
+    t.cover[:, 30:] = walk.COVER.index("wood")
+    t.cover[10, 20] = t.cover[25, 20] = walk.COVER.index("scrub")
+    p = Problem(t, teams=1, hours=1.0, hubs=20)
+
+    def seen(r, c):
+        ids, _, pd = p.sightings([(np.array([r * 50 + c]), np.zeros(1))])
+        return {divmod(int(i), 50): x for i, x in zip(ids, pd)}
+
+    m = seen(10, 29)  # meadow, at the wood's edge
+    assert m[10, 27] == 0.8 and (10, 26) not in m  # 60 m and 90 m across the meadow (R 82 m)
+    assert (10, 30) in m and (10, 31) not in m  # 30 m and 60 m into the wood (R 30 m)
+    w = seen(10, 31)  # in the wood
+    assert (10, 30) in w and (10, 29) not in w and (10, 32) in w and (10, 33) not in w
+    assert seen(10, 20)[10, 20] == 0.55  # scrub hides: its own POD
+    assert seen(25, 20)[25, 20] == 0.83 and seen(25, 27)[25, 27] == 0.83  # on a trail: at least the trail's POD
+    ids, pd = np.array([7, 7, 9]), np.array([0.5, 0.8, 0.8])
+    assert np.allclose(p.gain(ids, pd), p.prob[ids] * [0.5, 0.4, 0.8])
+    assert np.isclose(p.miss(ids, pd)[7], 0.1)
+
+
+def test_prize_legs():
+    """Legs that bend through rich ground: each tree's time is the sum of the steps along its own path, the routes
+    stay valid and under the bound."""
+    t = synthetic(n=50, seed=1)
+    p = Problem(t, teams=2, hours=1.0, hubs=30, prize_legs=True, disk_prize=True)
+    j = int(np.argmax(np.isfinite(p.T[0]) & (p.T[0] > 600)))  # a leg of more than 10 min
+    cells, times = p.path(0, j)
+    steps = np.r_[p.hubs[0], cells]
+    assert np.isclose(np.asarray(p.G[steps[:-1], steps[1:]]).sum(), times[-1], rtol=1e-5)
+    routes = p.expand(ALGOS["greedy"](p))
+    for cells, times in routes:
+        assert np.all(np.diff(times) > 0) and times[-1] <= p.budget and cells[-1] == cells[0]
+    assert p.score(routes)["disc"] <= p.bound()["disc"]
+
+
+def test_tasks_and_bio():
+    """Search tasks: zones have a service walk, every route ends at its base within the budget; coevolution never
+    falls below its greedy seed; the NSGA-II front is non-dominated; the GP rule is never below greedy on training."""
+    from sarfoot.algos.gp import GREEDY, gp, plan
+    from sarfoot.algos.nsga2 import nsga2
+    p = Problem(synthetic(n=50, seed=1), teams=2, hours=1.5, hubs=60, nodes="tasks")
+    assert (p.serv_t > 0).any() and (p.serv_t == 0).any()  # zones and trail stretches
+    assert np.all(np.isinf(np.diag(p.T)))
+    rng = np.random.default_rng(0)
+    seqs = ALGOS["cc"](p, rng, evals=200)
+    assert p.fitness(seqs) >= p.fitness(ALGOS["greedy"](p)) - 1e-12
+    for cells, times in p.expand(seqs):
+        assert cells[-1] == cells[0] and times[-1] <= p.budget + 1e-6 and np.all(np.diff(times) >= 0)
+    F = np.array([(-d, h) for _, d, h in nsga2(p, rng, evals=120, pop=12)])
+    assert not any((F[i] <= F[j]).all() and (F[i] < F[j]).any() for i in range(len(F)) for j in range(len(F)))
+    tree, f = gp([p], rng, evals=60, pop=10)
+    assert f >= 1 - 1e-9 and p.fitness(plan(p, tree)) >= p.fitness(plan(p, GREEDY)) - 1e-12
+
+
+def test_points_and_cuts():
+    """OSM tags to P kinds; a point becomes a P task, a cut line splits a zone and no zone holds its cells."""
+    from sarfoot.terrain import CUTS, POINTS
+
+    def kind(t):
+        return next((k for k, f in POINTS.items() if f(t)), None)
+    assert kind({"name": "Malga Fratte"}) == "hut" and kind({"name": "Seiser Alm"}) == "hut"
+    assert kind({"tourism": "alpine_hut"}) == "hut" and kind({"building": "cabin"}) == "hut"
+    assert kind({"highway": "track", "name": "Malga Fratte"}) is None  # a road named after the malga
+    assert kind({"amenity": "shelter", "shelter_type": "public_transport"}) is None  # a bus stop
+    assert kind({"man_made": "water_well"}) == "well" and kind({"natural": "cave_entrance"}) == "cave"
+    assert CUTS({"waterway": "stream"}) and CUTS({"power": "line"}) and not CUTS({"waterway": "stream", "tunnel": "culvert"})
+    t = synthetic(n=50, seed=1)
+    W = t.prob.shape[1]
+    t.points = [(10 * W + 15, "hut")]
+    t.cuts = np.zeros_like(t.passable)
+    t.cuts[:, 35] = True
+    p = Problem(t, teams=2, hours=1.5, hubs=500, nodes="tasks")
+    i = p.kind.index("P:hut")
+    assert p.hubs[i] == 10 * W + 15 and p.prize[i] > 0
+    zones = [a for a, k in zip(p.area, p.kind) if k == "Z"]
+    assert not any(np.any(a % W == 35) for a in zones)
+    assert not any(np.any(a % W < 35) and np.any(a % W > 35) for a in zones)
+    # the line is walked: an L:line task enters at one end of its piece and walks it, one row a step
+    j = next(i for i, k in enumerate(p.kind) if k == "L:line" and len(p.area[i]) > 3)
+    walk_ = np.r_[p.hubs[j], p.serv[j][0]]
+    assert sorted(walk_) == sorted(p.area[j]) and np.all(np.abs(np.diff(walk_ // W)) == 1) and p.serv_t[j] > 0
+    # the check of the hut: standing on it adds a sighting with POD 1; passing by does not
+    hut = p.hubs[i]
+    ids, _, pr = p.sightings([(np.array([hut]), np.zeros(1))])
+    assert np.isclose(pr[ids == hut].max(), 1) and (ids == hut).sum() == 2
+    ids, _, pr = p.sightings([(np.array([hut + 1]), np.zeros(1))])
+    assert pr[ids == hut].max() < 1
+    assert p.score(p.expand([[i], []]))["pos"] <= p.bound()["pos"]
+
+
+def test_hasty():
+    """Off the trails a team searches at most at search_kmh; on a trail it walks at Tobler's speed."""
+    t = synthetic(n=50, seed=1)
+    p = Problem(t, teams=1, hours=1.0, hubs=20, search_kmh=2.0)
+    G = p.G.tocoo()
+    kmh = p._run(G.row, G.col) / G.data * 3.6
+    tr = t.trail.ravel()
+    on = (tr[G.row] > 0) & (tr[G.col] > 0)
+    assert kmh[~on].max() <= 2.0 + 1e-4 and kmh[on].max() > 4.0
 
 
 def test_bridge_and_tunnel():
@@ -88,7 +209,7 @@ def test_radial():
     """Koester's ring mass on an even disk (its equal-area distance is the straight one): exactly his 25 % within 1.1 km
     and 50 % within 3.1 km, and the IPP cell has the most (no donut hole: Lost Person Behavior pp. 64-67). The density
     never rises outward.
-    The average subject is a blend of the five distributions (p. 315): its median lies between theirs."""
+    A blend of two categories (p. 315): its median lies between theirs, its cdf is the weighted mean."""
     from sarfoot import prior
     from sarfoot.prior import equal_area_km
     r, c = np.mgrid[-320:321, -320:321]
@@ -100,8 +221,41 @@ def test_radial():
     assert np.isclose(m[np.argmin(d)], m.max()) and m[~inside].max() == 0
     assert (np.diff(m[inside][np.argsort(e[inside])]) <= 1e-12).all()  # no hole, no step up
     assert np.allclose(prior.ppf(prior.cdf(np.array(prior.Q[:-1]) * 3)), np.array(prior.Q[:-1]) * 3, atol=1e-3)
-    med = [prior.quantiles(v)[1] for v in ("hiker", "gatherer", "hunter", "climber", "dementia")]
-    assert min(med) < prior.quantiles("average")[1] < max(med)
+    b = "hunter:0.5,despondent:0.5"
+    assert prior.quantiles("despondent")[1] < prior.quantiles(b)[1] < prior.quantiles("hunter")[1]
+    assert np.isclose(prior.cdf(2.0, b), (prior.cdf(2.0, "hunter") + prior.cdf(2.0, "despondent")) / 2)
+
+
+def test_terrain_tables():
+    """Each category has its own distances on each terrain; no table is an error, not the hiker's; no donut hole."""
+    from sarfoot import prior
+    assert prior.quantiles("dementia", "flat") == (0.3, 1.0, 2.4, 12.8) != prior.quantiles("hiker", "flat")
+    for victim, env, climate in (("gatherer", "flat", "temperate"), ("climber", "mountainous", "dry")):
+        try:
+            prior.quantiles(victim, env, climate)
+        except ValueError:
+            continue
+        raise AssertionError(f"{victim}: Koester has no {env} {climate} table")
+    for (env, climate), km in prior.KM.items():
+        for v in km:
+            q = prior.quantiles(v, env, climate)
+            assert np.allclose(prior.cdf(np.array(q), v, env, climate), prior.Q, atol=1e-6), (v, env, climate)
+            d = np.linspace(1e-3, q[0], 200)
+            density = np.diff(prior.cdf(d, v, env, climate)) / np.diff(d ** 2)
+            assert (density > 0).all() and density.argmax() == 0, (v, env, climate)
+
+
+def test_zone_rate():
+    """A zone is swept at Koester's rate for a searchable segment (p. 311: 32-65 ha in 2-6 h)."""
+    p = Problem(synthetic(), nodes="tasks", plan=False)
+    z = [i for i, k in enumerate(p.kind) if k == "Z" and p.serv_t[i] > 1800]
+    ha = np.array([p.area[i].size for i in z]) * p.terrain.cell ** 2 / 1e4
+    rate = np.median(ha / p.serv_t[z] * 3600)
+    assert z and 32 / 6 <= rate <= 65 / 2, rate
+    det = (p.prob * p.pod).reshape(p.shape)
+    whole, cut = p._tasks(det), p._tasks(det, sweep_s=1800.0)  # a long sweep is cut: no cell or value lost
+    assert max(t[-1] for _, t in cut[2] if len(t)) <= 1800 + 60 and len(cut[0]) > len(whole[0])
+    assert np.isclose(cut[3].sum(), whole[3].sum()) and sum(map(len, cut[4])) == sum(map(len, whole[4]))
 
 
 def test_hub():
@@ -125,12 +279,71 @@ def test_pden():
     p, s = prior.pden("hiker"), prior.shares("hiker")
     ix = {c: i for i, c in enumerate(prior.CATEGORIES)}
     assert np.isclose(p[ix["linear"]], 0.78 * 5 + 0.22 * 7)
-    assert p[ix["field"]] == p[ix["woodland"]] == p[ix["structure"]] < 1
+    assert p[ix["field"]] == p[ix["woodland"]] < 1 < p[ix["structure"]]
     a = s / p  # the implied US area share of each category
-    feat = [ix[c] for c in prior.JACOBS]
+    feat = [ix[c] for c in prior.FEATURES]
+    assert np.isclose(a[ix["structure"]], a[ix["road"]])  # the same US area
     assert a[feat].sum() < 1 and np.isclose(a.sum(), 1)
     d, sd = prior.pden("dementia"), prior.shares("dementia")
     assert np.allclose(d[feat], sd[feat] / a[feat]) and np.isclose((sd / d).sum(), 1)
+    c = prior.pden("climber")  # 11 finds: a blank says nothing, thus the rest's PDEN, not 0
+    assert c[ix["road"]] == c[ix["structure"]] == c[ix["field"]] > 0
+    for v in prior.VICTIMS:
+        assert (prior.pden(v) > 0).all() and sum(prior.VICTIMS[v]["find"].values()) in range(97, 103), v
+
+
+def test_low_drainage():
+    """A low drainage or shore gets the larger of its PDEN and the low-point factor; a low trail gets the product."""
+    from sarfoot import prior
+    ix = {c: i for i, c in enumerate(prior.CATEGORIES)}
+    p, lo = prior.pden("hiker"), prior.mixed(prior.RELIEF[0][1])
+    f = prior.factor(np.array([ix["drainage"], ix["drainage"], ix["linear"]]), np.array([0.1, 0.5, 0.1]))
+    assert np.allclose(f, [max(p[ix["drainage"]], lo), p[ix["drainage"]], p[ix["linear"]] * lo])
+
+
+def test_climbers():
+    """A ring of cliffs round the IPP: hikers stay inside, climbers cross it (the teams and the lost person)."""
+    from sarfoot import prior
+    t = synthetic(n=50, seed=1)
+    t.elev[:], t.trail[:] = 500, 0
+    r, c = np.mgrid[:50, :50]
+    ring = np.maximum(abs(r - t.start[0]), abs(c - t.start[1])) == 8
+    t.passable, t.cliff = ~ring, ring
+    for who, crosses in (("hiker", False), ("climber", True)):
+        assert Problem(t, 1, 4.0, profile=who, plan=False).reach.reshape(50, 50)[0, 0] == crosses
+        assert prior.walk_time(t, who)[1][0, 0] == crosses
+
+
+def test_mix():
+    """A blend's prior is the sum of the categories' maps, each weighted by its share of finds in the circle; a wrong
+    category or weight is an error."""
+    from sarfoot import prior, terrain
+    t = terrain.synthetic()
+    t.category = np.random.default_rng(0).integers(0, 10, t.elev.shape).astype(np.uint8)
+    t.koester["radius_km"] = 1.2
+    run = lambda v: prior.model(t, v, hub_pod=0)[1]
+    a, b, m = run("hunter"), run("child1-3"), run("hunter:3,child1-3:1")
+    w = np.array([0.75 * prior.cdf(1.2, "hunter"), 0.25 * prior.cdf(1.2, "child1-3")])
+    assert np.allclose(m["p"], (w[0] * a["p"] + w[1] * b["p"]) / w.sum()) and np.isclose(m["row"], 1 - w.sum())
+    for bad in ("average", "hunter:0", "hunter:x", "hunter:nan", "hunter,hunter", ""):
+        try:
+            prior.mix(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_rest_of_world():
+    """A search that finds nobody raises the ROW (Koester p. 313) and keeps the odds: 5 % outside, half of the inside
+    searched: 0.05 / (0.05 + 0.95 x 0.5). The hub search does the same."""
+    from dataclasses import replace
+
+    from sarfoot import prior
+    p = Problem(replace(synthetic(n=50, seed=1), row=0.05), teams=2, hours=1.5, hubs=40)
+    routes = p.expand(ALGOS["greedy"](p))
+    t, pos = p.searched(routes), p.score(routes)["pos"]
+    assert np.isclose(t.prob.sum(), 1) and np.isclose(t.row, 0.05 / (0.05 + 0.95 * (1 - pos))) and t.row > 0.05
+    assert np.isclose(prior.rest_of_world(0.05, 0.5), 0.05 / 0.525) and prior.rest_of_world(0.0, 0.5) == 0
 
 
 def test_relief():
@@ -203,7 +416,9 @@ def test_report_and_plots(tmp_path=None):
     assert np.isclose(prior.category_mass(t, mod).sum(), 1) and np.isclose(sum(prior.elevation_split(t, mod)), 1)
     poa.report(t, t.prob, mod, "hiker", parts)
     out = Path(tmp_path or tempfile.mkdtemp())
-    poa.plot(t, t.prob, maps, parts, out / "poa.png")
+    from dataclasses import replace
+    sp = Problem(replace(t, prob=mod), teams=6, hours=1.0, hubs=40, nodes="tasks")
+    poa.plot(t, t.prob, maps, parts, out / "poa.png", search=sp, plan=ALGOS["greedy"](sp), plan_name="greedy")
     poa.plot_easiest(t, out / "easiest.png")
     assert (out / "poa.png").stat().st_size > 0 and (out / "easiest.png").stat().st_size > 0
 
@@ -213,11 +428,23 @@ if __name__ == "__main__":
     test_steep_ground_soft()
     test_agents()
     test_all()
+    test_base()
+    test_sight()
+    test_hasty()
+    test_prize_legs()
+    test_tasks_and_bio()
+    test_points_and_cuts()
     test_bridge_and_tunnel()
     test_rake()
     test_radial()
+    test_terrain_tables()
+    test_zone_rate()
     test_hub()
     test_equal_area()
     test_pden()
+    test_low_drainage()
+    test_climbers()
+    test_mix()
+    test_rest_of_world()
     test_relief()
     test_water_shore()

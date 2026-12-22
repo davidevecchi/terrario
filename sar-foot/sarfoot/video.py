@@ -30,16 +30,16 @@ def main():
     ap.add_argument("--out", default="out/alto_adige.mp4")
     a = ap.parse_args()
 
-    terrain = from_sarenv(a.dataset, a.size)
+    terrain = from_sarenv(a.dataset, a.size, victim="hiker")
     p = Problem(terrain, a.teams, a.hours)
     H, W = p.shape
     prior = terrain.prob.sum()
     runs = {}
     for name in a.algos.split(","):
         routes = p.expand(ALGOS[name](p, rng=np.random.default_rng(a.seed), evals=a.evals))
-        ids, ts, j = p.sightings(routes)
+        ids, ts, pd = p.sightings(routes)
         order = np.argsort(ts)
-        gain = p.prob[ids] * p.pod * (1 - p.pod) ** j
+        gain = p.gain(ids, pd)
         runs[name] = dict(routes=p.ground(routes), ids=ids[order], ts=ts[order], cum=np.cumsum(gain[order]) / prior,
                           disc=(gain * p.lam ** (ts / 3600)).sum() / prior)
         print(f"{name}: final POS {runs[name]['cum'][-1]:.1%}, disc {runs[name]['disc']:.2%}")

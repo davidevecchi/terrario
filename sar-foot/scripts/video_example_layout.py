@@ -6,7 +6,7 @@ The layout, the metrics and the three graphs are SAREnv's own: the script's sour
 two panel names changed (its layout is keyed by name), and the foot routes go in as its paths.
 Greedy and RandomWalk stay SAREnv's UAV baselines, with the budget set to the foot teams' total walk,
 so the distance axes match. They ignore terrain and walking speed: a UAV rule next to two foot plans.
-Metrics use SAREnv's camera model (45 deg, 80 m: a 33 m radius), near the 30 m of a 60 m sweep.
+Metrics use SAREnv's camera model (45 deg, 80 m: a 33 m radius), near the foot teams' 30 m sight range in a wood.
 """
 import sys
 from pathlib import Path

@@ -44,14 +44,16 @@ def report(terrain, base, mod, victim="hiker", parts=None, hub_pod=prior.HUB_POD
           f"   model mass where the baseline has none {mb[ma == 0].sum():.1%}")
     print(f"the circle ({k['radius_km']:g} km) holds {held:.0%} of Koester's finds: the rest of the world (ROW) is {1 - held:.0%}"
           " (pp. 77, 313); every share below is of the circle")
-    if hub_pod:
+    if hub_pod and parts:
         print(f"hub (soft, R {min(prior.quantiles(*env)[0], prior.HUB_KM):g} km) searched with POD {hub_pod:g} at the IPP:"
-              " the prior is after it (p. 318)")
+              f" the prior is after it (p. 318), and the ROW is {parts['row']:.0%}")
     print(f"distance quantiles (km) 25/50/75/95: Koester in the circle {np.round(prior.ppf(qs * held, *env), 2)}"
           f"  straight: baseline {np.round(wquantile(d, ma, qs), 2)}  model {np.round(wquantile(d, mb, qs), 2)}"
           + (f"  equal-area: model {np.round(wquantile(parts['r'][parts['inside']], parts['p'][parts['inside']], qs), 2)}"
              if parts else ""))
-    print("elevation change up/down/same: Koester " + "/".join(f"{x:.0f}%" for x in prior.VICTIMS[victim]["elev"][:3]) + "".join(
+    elev = [prior.VICTIMS[v]["elev"] for v, _ in prior.mix(victim)]
+    print("elevation change up/down/same: Koester " + ("no table" if None in elev else "/".join(
+        f"{x:.0f}%" for x in np.average(elev, 0, [w for _, w in prior.mix(victim)]))) + "".join(
         f"  {name} " + "/".join(f"{x:.0%}" for x in prior.elevation_split(terrain, m)) for name, m in (("baseline", ma), ("model", mb))))
 
 
@@ -76,7 +78,8 @@ def main():
     ap.add_argument("--env", default="mountainous", choices=["mountainous", "flat"], help="with --point")
     ap.add_argument("--climate", default="temperate", choices=["temperate", "dry"], help="with --point")
     ap.add_argument("--cell", type=float, default=10.0)
-    ap.add_argument("--victim", default="hiker", choices=list(prior.VICTIMS), help="Koester's subject category")
+    ap.add_argument("--victim", default="hiker", type=prior.victim_arg, help="Koester's category, or a blend: hunter:0.5,despondent:0.5")
+    ap.add_argument("--elapsed", type=float, metavar="H", help="hours since the person was last seen: draws how far a walker can be (for the containment, p. 78)")
     ap.add_argument("--relief", action=argparse.BooleanOptionalAction, default=True,
                     help="times Jacobs' relief factor: low and high points (elevation rank in 2 km), mixed by the status (hiker x2.25, x1.71; default on)")
     ap.add_argument("--eps", type=float, default=prior.EPS, help="share spread evenly over the reachable cells")
@@ -108,9 +111,17 @@ def main():
         none = np.full(terrain.prob.shape, np.nan)
         maps = {-1: none, 0: agents.simulate(terrain, a.victim, 60000, a.pace, [None], seed=a.seed)[0], 1: none}
     report(terrain, base, prior.composite(maps), a.victim, parts if a.model == "raked" else None, a.hub_pod)
+    if a.elapsed:
+        far = parts["t"] > a.elapsed * 3600
+        print(f"a walker can be at most at the {a.elapsed:g} h isochrone; {parts['p'][far].sum():.0%} of the prior is past it"
+              " (not removed: for the containment, p. 78)")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    plot(terrain, base, maps, parts, out / "poa.png", a.victim, sarenv=bool(a.dataset), relief=a.relief, agents=a.model == "agents")
+    model = prior.composite(maps)
+    search = Problem(replace(terrain, prob=model / model.sum()), a.teams, a.hours, profile=a.rescuer, nodes="tasks")
+    plan = ALGOS["cc"](search, np.random.default_rng(a.seed), evals=a.evals)  # the best planner on tasks (Results)
+    plot(terrain, base, maps, parts, out / "poa.png", a.victim, sarenv=bool(a.dataset), relief=a.relief,
+         elapsed=a.elapsed, agents=a.model == "agents", search=search, plan=plan, plan_name="CC")
     plot_easiest(terrain, out / "easiest.png", a.victim)
     print(f"wrote {out}/poa.png, easiest.png")
     if a.cross:
