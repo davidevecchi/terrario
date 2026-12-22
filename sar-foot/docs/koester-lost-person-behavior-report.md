@@ -322,6 +322,7 @@ Koester adds (p. 326) that it "would not be unreasonable for 5 % of the book to 
 - Distances are straight lines from the IPP. Users round them: the dementia data show peaks at round distances (p. 302).
 - The model for the interaction of terrain and distance is missing. Jacobs (2015) starts to fill the gap.
 - The book contradicts itself in a few places: despondent track offset (500 m in ch. 7, 275 m in the table), the share of searches that need formal theory (20 % on p. 48, 5 % on p. 323),
-  the number of planning regions (6–12 or 5–12), the trail team POD (0.99 or 95 %).
+  the number of planning regions (6–12 or 5–12), the trail team POD (0.99 or 95 %),
+  the dry-domain climbers (p. 68: 67 % go up; the table on p. 157: 22 % up, 66 % down, 11 % same).
 - Not re-checked by a reviewer: the dry and urban rows of child 1–3 (dry only), 4–6, 7–9, 10–12 and youth 13–15, and the gatherer dry row.
   The first readers took them from the page images.

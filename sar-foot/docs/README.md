@@ -277,7 +277,7 @@ The links are reference links, defined at the end of the file. The four figures 
 - **Phase 6:** closure and data for statistics.
 - **Annex B (pp. 29–34):** typical behavior by age and attitude, to estimate the maximum zone radius. **Annex C (p. 35):** zone limits, usually natural features that are easy to see.
 
-### 6.6 TAS procedure of the Vigili del Fuoco Trentino (2021)
+### 6.6 TAS procedure of the Vigili del Fuoco (national, 2021)
 
 The procedure gives no algorithm for zones of higher probability. They come from common sense, experience and the opinion of psychologists and field experts.
 This is the gap that the sar-foot priors fill.

@@ -17,6 +17,8 @@ Row 0 is the south edge, as in SAREnv (heatmap row i is at miny + i × cell).
 | `levels` | Bridges (+1) and tunnels, adits, mines (−1). Each cell is an extra graph node. |
 | `passable` | False on SAREnv "water", where the DEM is missing, and on OSM cliffs (but not on a trail). |
 | `category` | Koester's find-location category per cell (`mapengine.sar.categories`): refer to [Lost-person prior](Lost-person-prior.md). |
+| `points` | OSM places to check: `[(flat cell, kind)]`, kind hut, well, cave or lookout. The P tasks: refer to [Search problem](Search-problem.md#search-tasks-nodestasks). |
+| `cuts` | OSM streams and power lines: extra cut lines of the zones (CNSAS Annex C). |
 | `elev_rank` | The elevation rank of each cell in its 2 km circle (`mapengine.sar.terrain_ranks`), for the relief factor. |
 
 OSM comes from a local Geofabrik extract if the region is downloaded, else from Overpass
@@ -38,7 +40,8 @@ OSM comes from a local Geofabrik extract if the region is downloaded, else from 
 - Speed on an edge: **v = Tobler(s) × ground factor × profile scale**. Tobler: 6·e^(−3.5·|s + 0.05|) km/h.
 - On a trail (grade within the profile's limit): the factor is 1.0 … 0.2 by grade.
 - Off the trails: the cover factor (meadow 0.85 … scrub 0.3; water: no edge).
-- Off the trails, there is no edge above the slope limit (40°; the climber: 65° on rock and scree).
+- Off the trails, there is no edge above the slope limit (hiker 40°), and no edge on an OSM cliff. The climber
+  has no slope limit and crosses cliffs.
 - A trail has no slope limit. On a 10–30 m DEM, a switchback climbs the fall line (Povo: 0.2–0.3 % of the trail
   edges), and Tobler already makes it slow.
 - The factors are start values from the literature, not calibrated: `engine/py/mapengine/data/walk_tables.json`.
@@ -47,15 +50,19 @@ OSM comes from a local Geofabrik extract if the region is downloaded, else from 
 
 | Profile | Trail grades | Steep ground |
 |---|---|---|
-| `hiker` | 1–4 | no edge above 40° |
-| `climber` | 1–6 | up to 65° on rock and scree; cover factor rock 0.8, scree 0.6 (hiker: 0.5, 0.4) |
+| `hiker` | 1–4 | up to 40°, no cliffs |
+| `climber` | 1–6 | no limit, cliffs are open |
 
 The profiles and the victim → profile table (`victims`) are in `engine/py/mapengine/data/walk_tables.json`.
 
-- The rescuers' profile: `--rescuer`.
+- These are the only differences: the speed on the same ground is the same. The limits are a choice, not from a source.
+  The model has no ropes: check a climber's route before you use it.
+- The rescuers' profile: `--rescuer hiker` or `--rescuer climber`. All the teams of a run share it.
 - The lost person (`--victim`, a Koester category) walks with the profile of the category: the climber with
   `climber`, the others with `hiker`.
-- While a team searches, its speed is capped at 2 km/h (`Problem(search_kmh=2.0)`, Koester's worked example).
+- Off the trails a team searches, and its speed is capped at 2 km/h (`Problem(search_kmh=2.0)`, Koester's worked
+  example). On a trail it walks at Tobler's speed × the grade factor: a hasty search. The cover factors replace
+  Tobler's own off-path factor (3/5): do not apply both.
 
 ## What the model ignores
 

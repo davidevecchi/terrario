@@ -9,13 +9,18 @@ Notes for the target area.
   ([SAREnv/README.md](../SAREnv/README.md#datasets-that-we-use)). For another point, use `--point lon,lat`, or make a
   dataset with `scripts/make_dataset.py` and a local Geofabrik extract
   ([how](../SAREnv/README.md#local-osm-extract)): Overpass refuses SAREnv's parallel queries in practice.
-- **Lost-person types**: `--victim hiker|gatherer|hunter|climber|dementia|average` (refer to
+- **Lost-person types**: `--victim` (hiker, gatherer, hunter, climber, dementia, despondent, children, youth; refer to
   [Lost-person prior](Lost-person-prior.md)). Koester's and Jacobs' data are from the US. Jacobs' PDENs take out the share of each feature on the US terrain.
 - **Season**: in winter, set `max_slope=0.58` (30°) to keep teams out of avalanche terrain, and lower the hours for the
   daylight.
 - **Teams**: in Trentino, the Soccorso Alpino e Speleologico Trentino (CNSAS); in Alto Adige, CNSAS and the
-  Bergrettungsdienst (BRD). Set `teams`, `sweep_m` and `pod` from their real team sizes and the vegetation (a forest
-  needs a narrower sweep and gives a lower POD).
+  Bergrettungsdienst (BRD). Set `teams` from their real teams. The sight range and the POD come from the cover; dense
+  dwarf pine (mugo) and the Vaia windthrow are denser than any measured site, so give them a lower R and POD with
+  `sight=` (refer to [Search problem](Search-problem.md#sight-range-and-pod)).
+
+- **Who coordinates**: not in this wiki. We found no official text of the provincial plan for missing persons. The notes in
+  [sar-foot/docs](../sar-foot/docs/README.md#67-trentino-command-chain-ai-text-unverified) are unverified AI text: ask the
+  provincial authorities before you use them.
 
 ## Test points
 

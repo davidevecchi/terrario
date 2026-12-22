@@ -8,14 +8,16 @@ the resq project.
 - It adds the terrain that a walker feels: slope, trails, land cover, cliffs, water, bridges and tunnels.
 - It builds its own prior from Koester's *Lost Person Behavior* (2008), on the walking distance and not on the
   straight distance.
-- It compares seven planners on one shared simulator: ACO, GA, PSO, GWO, Lévy foraging, greedy and random.
+- It compares six planners on one shared simulator: ACO, GA, cooperative coevolution, PSO, greedy and random, and it gives an upper bound
+  that no plan can beat. Lévy foraging is the field fallback.
 
 The target area is Trentino-Alto Adige.
 
 ## The short answer
 
-**Plan with a metaheuristic, and plan again at each shift.** ACO, GA and PSO beat greedy by 19–32 % on the Alpine
-scenarios. On the current model no single one is first everywhere (ACO was first on the older model). Refer to
+**Plan with a metaheuristic, and plan again at each shift.** CC, GA, ACO and PSO beat greedy by 9–19 % on the Alpine
+scenarios. CC and the memetic GA are level, ahead of the others. No plan reaches more than 56 % of the upper
+bound, and local search does not close the gap: the next gains are in the problem, not in the optimizer. Refer to
 [Planners](Planners.md) and [Results](Results.md).
 
 ## Pages
@@ -26,8 +28,8 @@ scenarios. On the current model no single one is first everywhere (ACO was first
 | [Foot search vs. UAV search](Foot-search-vs-UAV.md) | What SAREnv gives, and why a foot search is a different problem |
 | [Terrain and walk model](Terrain-and-walk-model.md) | Elevation, trails, cover, levels, the walking-time graph |
 | [Lost-person prior](Lost-person-prior.md) | Koester's tables, ring mass, raking, the agent model |
-| [Search problem and metrics](Search-problem.md) | Hubs, plans, sightings, POS, the fitness |
-| [Planners](Planners.md) | The seven planners, when to use each, how to add one |
+| [Search problem and metrics](Search-problem.md) | Hubs, plans, sight range and POD, POS, the fitness, the upper bound |
+| [Planners](Planners.md) | The six planners, the NSGA-II and GP prototypes and the field rule, when to use each, how to add one |
 | [Field operations](Field-operations.md) | How to use the planners before and during a search |
 | [Results](Results.md) | The benchmark on SAREnv's Alpine scenarios |
 | [Trentino-Alto Adige](Trentino-Alto-Adige.md) | Notes for the target area |

@@ -11,20 +11,70 @@ the book splits them. `--victim` selects the category:
 | `--victim` | distance km (25/50/75/95 %) | find shares from | elevation up/down/same | mobility h (50 %) | uninjured / injured / dead |
 |---|---|---|---|---|---|
 | `hiker` (p. 184) | 1.1 / 3.1 / 5.8 / 18.3 | 312 cases | 32 / 52 / 16 % | 3 | 78 / 16 / 6 % (p. 185) |
-| `gatherer` (p. 180): mushrooms, berries | 1.5 / 3.2 / 6.4 / 12.9 | 10 cases | mean | mean | 89 / 7 / 3 % |
+| `gatherer` (p. 180): mushrooms, berries | 1.5 / 3.2 / 6.4 / 12.9 | 10 cases | none | none | 89 / 7 / 3 % |
 | `hunter` (p. 194) | 1.0 / 2.1 / 4.8 / 17.2 | 52 cases | 32 / 46 / 22 % | 4 | 86 / 9 / 4 % (p. 195) |
 | `climber` (p. 157): mountaineers | 0.1 / 1.0 / 3.0 / 10.5 | 11 cases | 20 / 30 / 50 % | 5.5 | 75 / 15 / 10 % (p. 158) |
 | `dementia` (p. 164) | 0.3 / 0.8 / 1.9 / 8.3 | 207 cases | 19 / 42 / 39 % | 0.25 | 73 / 17 / 8 % (p. 165) |
-| `average`: type not known | 0.6 / 1.8 / 4.6 / 12.0: a blend of the five (the mean of their cdfs, p. 315) | the mean of the five | | | the mean of the five |
+| `despondent` (p. 173) | 0.3 / 1.1 / 3.2 / 21.6 | 337 cases | 31 / 36 / 33 % | 2 | 50 / 15 / 36 % (p. 174) |
+| `child1-3` (p. 130) | 0.2 / 0.3 / 0.6 / 4.5 | 197 cases, ages 1–12 | 33 / 36 / 31 % | 1 | 87 / 6 / 6 % |
+| `child4-6` (p. 135) | 0.2 / 0.8 / 1.5 / 3.7 | as `child1-3` | as `child1-3` | 1 | 90 / 4 / 4 % |
+| `child7-9` (p. 140) | 0.8 / 1.6 / 3.2 / 11.3 | as `child1-3` | as `child1-3` | 1 | 91 / 4 / 4 % |
+| `child10-12` (p. 145) | 0.8 / 1.6 / 3.2 / 9.0 | as `child1-3` | as `child1-3` | 3 | 93 / 4 / 2 % |
+| `youth` (p. 151): 13–15 | 0.8 / 2.1 / 4.8 / 21.4 | 59 cases | 37 / 43 / 20 % | 3.5 | 92 / 6 / 2 % |
+
+- **Which category**: Koester's order is the mental state, then the age (15 or younger), then the activity. Thus a
+  child on a hike is a child, and a hunter who is possibly suicidal is not only a hunter.
+- **Blend**: when two categories fit, give weights: `--victim hunter:0.5,despondent:0.5` (his example, p. 315). The prior
+  is the weighted sum of the maps of the categories, each with its own share of finds in the circle. There is no "average"
+  or "other" category: Koester (p. 316) rejects it. Use the best match.
 
 - SAREnv's tables are the hiker's.
-- "mean": the book has no table for the category. Thus the mean of the categories with a complete table is used.
-- The find shares are Koester's printed ones, not shrunk or averaged. A category that he leaves blank gets 0.
+- Other terrains (`prior.KM`, same pages, km at 25/50/75/95 %). `--env`, `--climate`, or the dataset, selects the table:
+
+  | | flat temperate | mountain dry | flat dry |
+  |---|---|---|---|
+  | `hiker` | 0.6 / 1.8 / 3.2 / 9.9 | 1.6 / 3.2 / 6.5 / 19.3 | 1.3 / 2.1 / 6.6 / 13.1 |
+  | `hunter` | 0.6 / 1.6 / 3.1 / 13.7 | 2.1 / 4.8 / 8.1 / 22.2 | 1.6 / 3.1 / 6.4 / 11.3 |
+  | `dementia` | 0.3 / 1.0 / 2.4 / 12.8 | 1.0 / 1.9 / 3.1 / 6.1 | 0.5 / 1.6 / 3.6 / 11.8 |
+  | `gatherer` (dry: not split) | none | 1.6 / 2.6 / 5.8 / 11.1 | 1.6 / 2.6 / 5.8 / 11.1 |
+  | `climber` | none | none (median only, n 7) | none |
+  | `despondent` | 0.3 / 0.8 / 2.3 / 17.3 | 0.8 / 1.6 / 3.4 / 18.0 | 0.5 / 1.9 / 3.7 / 20.7 |
+  | `child1-3` (dry: not split) | 0.2 / 0.3 / 1.0 / 3.2 | 0.6 / 1.3 / 3.9 / 9.0 | 0.6 / 1.3 / 3.9 / 9.0 |
+  | `child4-6` (dry: not split) | 0.2 / 0.6 / 1.5 / 6.6 | 0.6 / 1.9 / 3.2 / 8.2 | 0.6 / 1.9 / 3.2 / 8.2 |
+  | `child7-9` | 0.2 / 0.8 / 2.0 / 8.0 | 0.4 / 1.2 / 3.2 / 7.2 | none |
+  | `child10-12` | 0.4 / 1.6 / 4.8 / 10.0 | 0.8 / 2.0 / 7.2 / 16.1 | none |
+  | `youth` | 0.6 / 1.3 / 3.2 / 10.0 | 2.4 / 3.2 / 4.8 / 11.9 | none |
+
+  Where Koester has no table, the code stops with an error.
+  Only the distances (and the agents' mobility) change with the terrain. The find shares and the status stay temperate.
+- The find shares are Koester's printed ones, not shrunk or averaged. For a blank,
+  refer to step 3.
 - The status is his "wilderness" survivability; "no trace" is left out.
 - `--size` gives the circle: the category's 25/50/75/95 % distance (`--point`; a `--dataset` keeps its own circle).
 - The circle holds only Koester's share at its radius (`medium`: 50 %). Koester (pp. 77, 313): do not use the median
   as the boundary; the rest is the "rest of the world" (ROW). The prior sums to 1 in the circle, thus every POS is a
-  share of the circle. `sarfoot.poa` prints the ROW.
+  share of the circle. `Terrain.row` holds the ROW. A search that finds nobody lowers the mass inside, thus the
+  ROW goes up: row / (row + (1 − row) × the share kept) (`prior.rest_of_world`, p. 313). The hub search does this, and so does
+  `Problem.searched`. The real chance to find the person is POS × (1 − ROW); `sarfoot.run` and `sarfoot.poa` print the ROW.
+
+### The CNSAS radii
+
+The CNSAS 2010 guidelines (Annex B) print find radii too. Medians in km, beside Koester's (temperate mountains):
+
+| CNSAS category | CNSAS | Koester 2008 |
+|---|---|---|
+| Children 1–6 | 0.95 | 0.3 (`child1-3`), 0.8 (`child4-6`) |
+| Children 7–12 | 2.10 | 1.6 (`child7-9`, `child10-12`) |
+| Adolescents 13–15 | 1.80 | 2.1 (`youth`) |
+| Hikers | 2.33 | 3.1 |
+| Hunters | 2.40 | 2.1 |
+| Depressed persons | 1.03 | 1.1 (`despondent`) |
+| Alzheimer | 0.80 | 0.8 (`dementia`) |
+
+CNSAS takes them from Hill (1997) and, for Alzheimer, Koester (2000). Thus they are **not** Italian data, and they do not
+validate the prior for the Alps. The code does not use them.
+
+### Marginals, not a map
 
 Koester gives marginals of the find locations:
 
@@ -82,8 +132,8 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
      quartiles, not a log-normal.
    - His table has no point inside his 25 % distance q1 (hiker: 1.1 km), thus the shape there is a choice. Inside q1
      the density per km² is a + b·u + c·u², with u = d²: it holds his 25 % and meets his curve at q1 in value and in
-     slope, thus the map has no edge at q1. It is highest at the IPP and falls all the way (checked for every
-     subject). A straight cdf from (0, 0) to q1 would give 1/d per km², a spike that puts a quarter of the circle
+     slope, thus the map has no edge at q1. It is highest at the IPP for every table. It falls all the way in temperate
+     mountains; in some sparse dry tables it rises a little just before q1. A straight cdf from (0, 0) to q1 would give 1/d per km², a spike that puts a quarter of the circle
      within 0.5 km; this core puts 19 % there (hiker).
    - SAREnv puts the log-normal f(d) on each cell. A ring at d holds about 2πd cells, thus its mass follows d·f(d):
      a hole at the IPP, and the mass too far out. At Chegul (medium) SAREnv's median find distance is 2.0 km.
@@ -98,7 +148,7 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
      | **Koester** | 1.10 km | 50 % | 0.28 / 0.17 / 0.011 |
      | SAREnv (log-normal f(d) on each cell) | 1.93 km | 18 % | 0 / 0.052 / 0.023 |
 
-     Chegul (`python -m sarfoot.poa --cell 10`): the prior's equal-area median is 1.24 km (after the hub search; 1.16 km with `--hub-pod 0`). Against SAREnv's heatmap the total variation is 0.442.
+     Chegul (`python -m sarfoot.poa --cell 10`): the prior's equal-area median is 1.24 km (after the hub search; 1.16 km with `--hub-pod 0`). Against SAREnv's heatmap the total variation is 0.456.
    - A cell with no edge for a walker (steep ground, cliffs, water) takes the walking time of its nearest reachable
      cell: a searcher cannot go there, but a subject falls or drowns there. The category is the soft factor.
 3. **Category factor** (`prior.pden`). Koester's shares are shares of finds. They depend on how much of each
@@ -118,26 +168,34 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
      victim (`prior.mixed`): the hiker is 22 % injured or dead, so a trail gets 0.78 × 5 + 0.22 × 7 = 5.44.
    - Koester's share s and the PDEN give the US area of each feature: a = s / PDEN. For the hiker the four features
      need 20 % of the area. Jacobs had 35 % within 100 m of a road, trail or stream: the same order.
-   - All other categories (field, brush, woodland, rock, structure) get one PDEN: the rest of Koester's shares over
-     the rest of the area. It is one value because Jacobs found no effect of land cover. Structure has no number of
-     its own in Jacobs.
+   - **Structures** have no number in Jacobs, but they are Koester's first find location for dementia, despondent persons and
+     children. Their US area is taken as the roads' (thus the hiker's PDEN is the roads', 2.67). Our maps support this: the
+     structure area is 0.73–1.03 of the road area (datasets 20, 21, `chegul`, `povo`, 10 m cells). It is a choice, not a source.
+     How much it matters (total variation of the prior; hiker, dementia, despondent, `child4-6` on the four maps): with half
+     or twice the area, 0.02–0.15; with no PDEN for structures (as woodland), 0.05–0.36. Povo, a town, changes the most.
+   - All other categories (field, brush, woodland, rock) get one PDEN: the rest of Koester's shares over the rest of the
+     area. It is one value because Jacobs found no effect of land cover.
    - Jacobs' data are hikers, hunters and gatherers (`prior.FOOT`); he found no difference between them. The other
-     victims (climber, dementia, average) get their own feature PDEN: their Koester share over the hiker's US area
-     (the US terrain is the same, the behaviour is theirs). A feature where Koester finds nobody gets 0 (climber:
-     road).
+     victims get their own feature PDEN: their Koester share over the hiker's US area (the US terrain is the same, the
+     behaviour is theirs).
+   - A feature that Koester leaves blank gets 0. But in a table of fewer than 14 finds (his minimum for full statistics,
+     p. 77) a blank says nothing: the feature gets the rest's PDEN (climber, 11 finds: roads and structures).
 
-     | victim | injured or dead | trail | road | drainage | water | rest |
-     |---|---|---|---|---|---|---|
-     | hiker | 22 % | 5.44 | 2.67 | 1.83 | 2 | 0.53 |
-     | hunter | 13 % | 5.26 | 2.80 | 1.70 | 2 | 0.35 |
-     | gatherer | 10 % | 5.20 | 2.85 | 1.65 | 2 | 0.28 |
-     | climber | 25 % | 4.00 | 0 | 1.40 | 6.89 | 0.57 |
-     | dementia | 26 % | 1.98 | 3.73 | 1.39 | 1.77 | 0.71 |
-     | average | 19 % | 4.13 | 3.91 | 1.85 | 3.15 | 0.47 |
+     | victim | injured or dead | trail | road | structure | drainage | water | rest |
+     |---|---|---|---|---|---|---|---|
+     | hiker | 22 % | 5.44 | 2.67 | 2.67 | 1.83 | 2 | 0.39 |
+     | hunter | 13 % | 5.26 | 2.80 | 2.67 | 1.70 | 2 | 0.24 |
+     | gatherer | 10 % | 5.20 | 2.85 | 2.67 | 1.65 | 2 | 0.28 |
+     | climber | 25 % | 4.00 | 0.53 | 0.53 | 1.40 | 6.89 | 0.53 |
+     | dementia | 26 % | 1.98 | 3.73 | 4.15 | 1.39 | 1.77 | 0.49 |
+     | despondent | 50 % | 1.31 | 2.46 | 5.34 | 1.22 | 3.75 | 0.45 |
+     | children 1–12 | 6–12 % | 3.08 | 3.11 | 6.02 | 1.39 | 2.52 | 0.31 |
+     | youth | 8 % | 2.86 | 4.36 | 5.19 | 1.23 | 2.02 | 0.33 |
 
+   - Jacobs calls his Table 1 "a rough guide only, and not \[...\] the basis for detailed calculations".
    - Thus the factors give back Koester's shares on his terrain, and no free power is needed.
-   - Result: a trail gets 10× woodland. Chegul (hiker): linear 66.2 % of the prior on 23.2 % of the area, drainage
-     4.8 % on 4.7 %. Dementia (`--victim dementia`): linear 41.1 %, woodland 44.0 %.
+   - Result: a trail gets 14× woodland. Chegul (hiker): linear 69.0 % of the prior on 23.3 % of the area, drainage
+     4.9 % on 4.7 %. Dementia (`--victim dementia`): linear 46.9 %, woodland 36.1 %.
    - Before, the factor was Koester's share over this map's area share to the power 0.5. That power had no source,
      and drainage got 1.8× a trail.
    - **Relief factor** (`prior.relief`, `--relief`, on by default; `--no-relief` removes it). Jacobs (2015)
@@ -146,7 +204,10 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
      (uninjured ×1.8) and steep slopes (rescues only, ×1.7–2.3) had smaller effects; the prior does not use them:
      - A low point (rank < 0.2: lower than 80 % of the circle) gets his PDEN 1.9 (uninjured) or 3.5 (injured), mixed by
        the status as in 3: ×2.25 for the hiker. A high point (rank > 0.9) gets 1.6 or 2.1: ×1.71 for the hiker. The
-       effect holds on and off the trails.
+       effect holds on and off the trails. These are the values of his text; his Table 1 is not the same (low 2 and 5, high
+       1.5 and 2).
+     - A low drainage or shore gets the **larger** of its PDEN and the low-point PDEN, not the product (`prior.factor`): low
+       points overlap the streams, and Jacobs could not separate the two effects (4.4.3, 4.5.2). Hiker: 2.25, not 4.12.
      - Land cover and canopy had no effect. The density is the same 100–400 m and more than 400 m from a road, trail
        or stream. Thus a decay with the track offset has no support.
      - The rank (`mapengine.sar.rank`, shared with the drainages) is the share of sample points in the 2 km circle that are lower (ties count half, flat ground 0.5).
@@ -168,14 +229,14 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
 
      | category | Koester | default | `--no-relief` | area |
      |---|---|---|---|---|
-     | linear | 24.8 % | 60.3 % | 60.3 % | 26.9 % |
-     | field | 13.9 % | 3.7 % | 3.8 % | 9.4 % |
-     | structure | 12.9 % | 5.5 % | 5.5 % | 17.0 % |
-     | road | 12.9 % | 21.8 % | 22.1 % | 16.6 % |
-     | drainage | 11.9 % | 3.4 % | 3.2 % | 3.6 % |
-     | water | 7.9 % | 0.5 % | 0.4 % | 1.0 % |
-     | brush | 5.0 % | 0.1 % | 0.1 % | 0.2 % |
-     | woodland | 6.9 % | 4.6 % | 4.7 % | 25.2 % |
+     | linear | 24.8 % | 52.3 % | 52.0 % | 26.9 % |
+     | field | 13.9 % | 2.6 % | 2.6 % | 9.4 % |
+     | structure | 12.9 % | 19.9 % | 19.9 % | 17.0 % |
+     | road | 12.9 % | 18.6 % | 18.7 % | 16.6 % |
+     | drainage | 11.9 % | 2.7 % | 2.8 % | 3.6 % |
+     | water | 7.9 % | 0.3 % | 0.3 % | 1.0 % |
+     | brush | 5.0 % | 0.0 % | 0.0 % | 0.2 % |
+     | woodland | 6.9 % | 3.6 % | 3.6 % | 25.2 % |
      | rock | 4.0 % | 0.0 % | 0.0 % | 0.1 % |
 
 5. **Mixture.** A share `--eps` (0.05) is spread evenly over the reachable cells. Thus no reachable cell is ever 0.
@@ -186,8 +247,8 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
    the disk of radius R (the coverage summed over the area); POD = 1 − e^(−coverage) (the exponential detection
    function, Stone 1975). Thus a cell keeps (1 − POD)^exp(−(r/R)²) of its mass: 1 − POD at the IPP, fading out past
    R, with no edge on the map. The renormalised map is Koester's formula POA' = (1 − POD)·POA / (1 − POD·POA).
-   - The POD 0.6 is below the planners' own `--pod` (0.8 per pass, `sarfoot.run`: one full pass at the sweep
-     spacing): a reflex search is fast, and not every part of the hub gets a full pass. No source gives a hub POD:
+   - The POD 0.6 is below the planners' POD per pass (0.8 for a medium-visibility adult, `SIGHT` in
+     `problem.py`): a reflex search is fast, and not every part of the hub gets a full pass. No source gives a hub POD:
      Koester's examples (p. 318) are 10 %, 95 % and 67 %. Use 0.8 for a full pass, 0.3–0.5 for a hasty search of
      the hub's trails only.
    - `--hub-pod 0` gives the prior before any search: highest at the IPP, with no hole.
@@ -199,7 +260,9 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
 ## No change with time
 
 The prior says where people are found. It does not change with the time since the person got lost: Koester
-(pp. 50–51) finds "no obvious relationship" between the time missing and the distance. His mobility is biased short:
+(pp. 50–51) finds "no obvious relationship" between the time missing and the distance. `sarfoot.poa --elapsed H` draws how far a
+walker can be H hours after the person was last seen (a red line: the H hour isochrone). It is for the containment (p. 78,
+the theoretical zone). It does not change the prior; the report prints the share of the prior past the line. His mobility is biased short:
 most people are found early (p. 80). The agent model gives a map at hour h.
 
 ## The agent model (`--model agents`, `sarfoot.agents`)
@@ -242,7 +305,14 @@ python -m sarfoot.poa --point 11.150,46.065 --model agents
   - row 3, with `--dataset` only: SAREnv's own feature map, its log-normal and its heatmap. Light grey: no data, and
     in the feature map also within 100 m of the IPP, where the log-normal goes to 0. These cells are left out of the
     sum.
-  - The colour bars give "times more likely than average": the density over its mean in the circle (1 = average).
+  - the last two rows (the model only, none for SAREnv): the search steps on the model's prior (`Problem(nodes="tasks")`).
+    First row: the sight range R and the POD per pass from the cover, and the fastest step into each cell (hasty on the
+    trails, at most `search_kmh` off them). Second row: the detectable prior (prior × POD) with the search tasks (zones
+    outlined, trail stretches as dots) and the cooperative coevolution plan (one colour per team, `--teams`, `--evals`;
+    a zone that a team sweeps is filled in its colour), the walk out to each cell and back (the budget as a line), and
+    the upper bound's effort (passes per cell).
+    Refer to [Search problem](Search-problem.md).
+  - The colour bars of rows 2 and 3 give "times more likely than average": the density over its mean in the circle (1 = average).
   - Each panel has a log scale from its 1st to its 99th percentile, with 1 in the middle of the colours. Ticks: 1 and
     3 a side, evenly in the log, the last on the end, 2 significant digits. Arrows: values beyond the scale.
   - The distance panel (row 2, middle) has the walking-time isochrones (5 min thin, 15 min wider, 30 min wider again)

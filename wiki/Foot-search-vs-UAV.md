@@ -19,13 +19,13 @@ time-dependent probability as future work. It does not discuss ground teams, obs
 
 | | UAV (SAREnv) | Foot team (sar-foot) |
 |---|---|---|
-| Speed | constant, ~10 m/s | Tobler's hiking function × a factor for the trail grade or the cover, capped at 2 km/h (`search_kmh`, Koester's search rate) |
-| Obstacles | none | cliffs (slope > 40°; a climber: 65° on rock), water |
+| Speed | constant, ~10 m/s | Tobler's hiking function × a factor for the trail grade or the cover; off the trails capped at 2 km/h (`search_kmh`, Koester's search rate), on a trail not (a hasty search) |
+| Obstacles | none | cliffs and slopes above 40° (a climber: neither), water |
 | Time | the path length | walking time; trails are fast |
-| Seen area | a camera disk (altitude, FOV) | a sweep of ~60 m (4 searchers 15 m apart), POD < 1 per pass |
+| Seen area | a camera disk (altitude, FOV) | one searcher: a sight range of 30 m in a wood to 82 m or more in the open, POD 0.55–0.8 per pass (Koester's detection experiments) |
 
-Thus the budget is always too small. Four teams that walk 4 hours see about 2–3 km². The "medium" mountainous area is
-30 km².
+Thus the budget is always too small. Four teams that search 4 hours at 2 km/h see a band 60 m wide in a wood and
+164 m wide in the open: about 2–5 km². The "medium" mountainous area is 30 km².
 
 The search is then a **team orienteering problem** (TOP):
 

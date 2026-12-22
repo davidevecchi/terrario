@@ -5,12 +5,12 @@
 | Path | Contents |
 |---|---|
 | `sarfoot/terrain.py` | `Terrain` (the layers) and its builders: `from_sarenv`, `from_point`, `synthetic` |
-| `sarfoot/prior.py` | Koester's tables (`RAW`, `VICTIMS`), Jacobs' PDENs and the prior model (`model`, `ring_mass`, `equal_area_km`, `rake`) |
+| `sarfoot/prior.py` | Koester's tables (`VICTIMS`, `KM`), Jacobs' PDENs and the prior model (`model`, `ring_mass`, `equal_area_km`, `rake`) |
 | `sarfoot/poa.py` | The prior on a terrain against a baseline, and its report. CLI. |
 | `sarfoot/plots.py` | The figures of `sarfoot.poa`: `poa.png`, `easiest.png` |
 | `sarfoot/agents.py` | Lost-person agents (Monte Carlo of Koester's strategies), `tune`. CLI. |
-| `sarfoot/problem.py` | `Problem`: hubs, fastest paths, `expand`, `construct`, `decode`, metrics, `posterior` |
-| `sarfoot/algos/` | The planners and `ALGOS` |
+| `sarfoot/problem.py` | `SIGHT` (sight range and POD per cover); `Problem`: hubs, fastest paths, `feasible`, `expand`, `construct`, `decode`, metrics, `posterior`, `bound` |
+| `sarfoot/algos/` | The planners, `ALGOS` and `local_search` |
 | `sarfoot/run.py` | Compare the planners. CLI. |
 | `sarfoot/video.py` | MP4 of the planners side by side. CLI. |
 | `sarfoot/cmap.py` | The colour map of every prior (Paul Tol's "sunset") |
@@ -30,11 +30,14 @@ pytest ../engine/py/tests           # the shared walk model and OSM code
 
 The tests use the synthetic scenario. They need no network and no dataset. They check:
 
-- the simulator's sums and the routes of every planner in `ALGOS`;
+- the simulator's sums and the routes of every planner in `ALGOS`, back at the base, below the upper bound;
+- the sight rule (min of the two ranges, the target's POD), the gain of repeated sightings, the speed cap off the
+  trails and the return to a base away from the start;
 - bridges and tunnels;
 - the raking of the prior to Koester's distance bins;
 - the water shore;
-- Koester's ring mass on an even disk, and the blend of the average subject (the mean of the five cdfs);
+- Koester's ring mass on an even disk, the tables of every terrain, and the blend of two categories;
+- the ROW after a search, and the low drainages;
 - Jacobs' PDENs fitted to Koester's shares, the relief factor and the hub search;
 - the equal-area walking distance, and steep ground that a subject can reach but a searcher cannot walk;
 - the agent model;

@@ -22,5 +22,41 @@ are not in git: put your own copies in `sar-foot/docs/` (git ignores `*Koester*.
   Engineering* 54(3).
 - Kennedy, J., Eberhart, R. (1995). Particle swarm optimization. *Proc. ICNN*.
 - Clerc, M., Kennedy, J. (2002). The particle swarm: explosion, stability, and convergence. *IEEE TEC* 6(1).
-- Mirjalili, S., Mirjalili, S. M., Lewis, A. (2014). Grey Wolf Optimizer. *Advances in Engineering Software* 69.
+- Moscato, P. (1989). On evolution, search, optimization, genetic algorithms and martial arts: towards memetic
+  algorithms. Caltech Concurrent Computation Program, Report 826.
+- Sörensen, K. (2015). Metaheuristics — the metaphor exposed. *International Transactions in Operational Research*
+  22(1).
+- Camacho-Villalón, C. L., Dorigo, M., Stützle, T. (2023). Exposing the grey wolf, moth-flame, whale, firefly, bat,
+  and antlion algorithms: six misleading optimization techniques inspired by bestial metaphors. *International
+  Transactions in Operational Research* 30(6). (Why GWO is not in sar-foot.)
+- Potter, M. A., De Jong, K. A. (1994). A cooperative coevolutionary approach to function optimization. *PPSN III*,
+  LNCS 866.
+- Deb, K., Pratap, A., Agarwal, S., Meyarivan, T. (2002). A fast and elitist multiobjective genetic algorithm:
+  NSGA-II. *IEEE TEC* 6(2).
+- Koza, J. R. (1992). *Genetic Programming*. MIT Press.
+- Burke, E. K. et al. (2013). Hyper-heuristics: a survey of the state of the art. *Journal of the Operational Research
+  Society* 64(12).
+- CNSAS (2010). Linee guida ricerca e soccorso persone disperse. Notiziario CNSAS n. 47.
+  https://www.cnsas.it/wp-content/uploads/2017/05/linee-guida-n.-47-pdf.pdf (cycles of 2–5 h; a dog unit searches
+  5–7 ha in 2–3 h, a sweep line in 3–5 h; cut lines: Annex C)
+- Corpo Nazionale dei Vigili del Fuoco (2021). Procedura operativa TAS: ricerca persona. (Zones, paths and points;
+  status to search / in progress / searched.)
 - Viswanathan, G. M. et al. (1999). Optimizing the success of random searches. *Nature* 401.
+
+### Detection: sight range, sweep width, POD
+
+- Koopman, B. O. (1980). *Search and Screening: General Principles with Historical Applications*. Pergamon.
+- Koester, R. J., Cooper, D. C., Frost, J. R., Robe, R. Q. (2004). *Sweep Width Estimation for Ground Search and
+  Rescue*. US Coast Guard report, Task Order DTCG32-03-F000012. AMDR and effective sweep width per site and object:
+  Tables 11-1 to 11-3 (`SIGHT` in `problem.py`).
+- Koester, R. J., Chiacchia, K. B., Twardy, C. R., Cooper, D. C., Frost, J. R., Robe, R. Q. (2014). Use of the visual
+  range of detection to estimate effective sweep width for land search and rescue based on 10 detection experiments
+  in North America. *Wilderness & Environmental Medicine* 25(2), 132–142. doi:10.1016/j.wem.2013.09.016. W = Cf ×
+  AMDR, Cf 1.8 / 1.6 / 1.1 for high / medium / low visibility (as quoted by McClanahan 2021; we could not read the
+  paper itself).
+- Koester, R. J. (2020). Land search and rescue probability of detection: new sweep width values, correction factors,
+  models, and detection model validation. *Journal of Search & Rescue* 4(1). Night factor 0.34, dim flashlights 0.5.
+- McClanahan, S. (2021). Object recognition and detection: potential implications from vision science for wilderness
+  searching. *Journal of Search & Rescue* 5(1).
+- Twardy, C. R., Chiacchia, K., Koester, R. J., Laskey, K. (2012). Sweep width for land search. Poster, MORSS 80.
+  The lateral range curves: thin tails, convex.
