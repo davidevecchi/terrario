@@ -3,11 +3,12 @@
 Speed on an edge: v = Tobler(slope) x ground factor x profile scale (at least v_min).
 - on a trail (both cells trail, grade <= the profile's max_grade): factor from the trail grade (1 easy .. 6 hard);
 - else: the harmonic mean of the two cells' cover factors (cover class -> factor; 0 = impassable, e.g. water);
-- off the trails, a slope above the limit has no edge: max_slope (40 degrees), or rock_slope on rock and scree (a climber).
+- off the trails, a slope above max_slope (a hiker: 40 degrees) and a cliff have no edge; a climber has no limit.
   A trail has no limit: on a 10-30 m DEM a switchback trail climbs the fall line, and Tobler already makes it slow.
 
 Layers (numpy, row 0 = the first row of the grid; the same shape):
-  elev (m), passable (bool), trail (uint8 grade, 0 = no trail), cover (uint8 index into COVER).
+  elev (m), passable (bool: for a hiker), trail (uint8 grade, 0 = no trail), cover (uint8 index into COVER).
+  cliff (optional, bool): the cells of passable that are False only for a cliff: a climber crosses them.
   levels (optional): bridges (+1) and tunnels (-1), [{"cells": flat cell ids along the way, "level": +-1, "grade": 1..6}].
   Each cell of a level is an extra node (ids from H*W up, in list order). The way is joined to the ground at its two
   end cells only, and its height is a straight line between them: a deck does not follow the gorge below, a tunnel
@@ -15,7 +16,7 @@ Layers (numpy, row 0 = the first row of the grid; the same shape):
 Tables: data/walk_tables.json (starting values, not calibrated).
 """
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -24,8 +25,8 @@ from scipy import ndimage, sparse
 TABLES = json.loads((Path(__file__).parent / "data" / "walk_tables.json").read_text())
 TOBLER = TABLES["tobler"]
 COVER = list(TABLES["cover"])  # name -> code is the index; "default" is 0
+COVER_FACTOR = np.array([TABLES["cover"][c] for c in COVER], np.float32)  # per cover code
 GRADE_FACTOR = np.array([0.0] + [TABLES["grade_factor"][str(g)] for g in range(1, 7)], np.float32)
-ROCKY = [COVER.index("rock"), COVER.index("scree")]
 VICTIMS = TABLES["victims"]  # Koester's subject categories: walk profile and lost-person agents' parameters (_victims_doc)
 
 # 8 neighbours plus the knight moves: the direction bias drops from ~8 % to ~3 %
@@ -37,20 +38,17 @@ NEIGHBOURS = [(dr, dc) for dr in range(-2, 3) for dc in range(-2, 3) if (dr, dc)
 class Profile:
     scale: float = 1.0
     max_grade: int = 4
-    max_slope: float = 0.84
-    rock_slope: float = 0.84
+    max_slope: float = 0.84  # None (inf): no limit, and the cliffs are open (a climber)
     v_min: float = 0.05
     v_max: float = float("inf")  # m/s cap, e.g. a search team's pace
-    cover: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        if self.max_slope is None:
+            self.max_slope = float("inf")
 
     @classmethod
     def get(cls, name):
         return cls(**TABLES["profiles"][name]) if isinstance(name, str) else name
-
-    def cover_factor(self):
-        """Factor per cover code (float32); the profile's own values override the table."""
-        f = {**TABLES["cover"], **self.cover}
-        return np.array([f[c] for c in COVER], np.float32)
 
     @property
     def flat_speed(self):
@@ -81,17 +79,21 @@ def level_nodes(layers):
             np.concatenate([np.full(len(x["cells"]), x["level"], np.int8) for x in lv]))
 
 
+def passable(layers, p):
+    """bool raster: the layers' passable cells for Profile p (the cliffs too if it has no slope limit)."""
+    return layers["passable"] | layers["cliff"] if p.max_slope == np.inf and "cliff" in layers else layers["passable"]
+
+
 def graph(layers, cell, profile="hiker"):
     """Sparse directed matrix of walking times (s) between neighbouring cells (flat index r * W + c); up != down."""
     p = Profile.get(profile)
-    elev, passable = layers["elev"], layers["passable"]
+    elev, can = layers["elev"], passable(layers, p)
     trail = layers.get("trail")
     H, W = elev.shape
     cover = layers.get("cover", np.zeros((H, W), np.uint8))
-    cf = p.cover_factor()[cover]
-    rocky = np.isin(cover, ROCKY)
+    cf = COVER_FACTOR[cover]
     idx = np.arange(H * W, dtype=np.int32).reshape(H, W)
-    free = passable & (cf > 0)
+    free = can & (cf > 0)
     rows, cols, times = [], [], []
     for dr, dc in NEIGHBOURS:
         a = (slice(max(0, -dr), H - max(0, dr)), slice(max(0, -dc), W - max(0, dc)))
@@ -100,13 +102,13 @@ def graph(layers, cell, profile="hiker"):
         slope = (elev[b] - elev[a]) / run
         fa, fb = cf[a], cf[b]
         factor = np.where((fa > 0) & (fb > 0), 2 * fa * fb / np.maximum(fa + fb, 1e-9), 0)  # harmonic mean
-        limit = np.where(rocky[a] & rocky[b], p.rock_slope, p.max_slope)
+        limit = p.max_slope
         if trail is not None:
             g = np.maximum(trail[a], trail[b])
             on = (trail[a] > 0) & (trail[b] > 0) & (g <= p.max_grade)
             factor = np.where(on, GRADE_FACTOR[g], factor)
             limit = np.where(on, np.inf, limit)
-        ok = passable[a] & passable[b] & (factor > 0) & (np.abs(slope) <= limit)
+        ok = can[a] & can[b] & (factor > 0) & (np.abs(slope) <= limit)
         if abs(dr) + abs(dc) == 3:  # a knight move must not jump over a one-cell river: its two side cells are free
             m = (0, dc // 2) if abs(dc) == 2 else (dr // 2, 0)
             n2 = (dr, dc // 2) if abs(dc) == 2 else (dr // 2, dc)
@@ -231,15 +233,14 @@ def speed_at(V, angle):
 
 def impassable(layers, cell, profile="hiker"):
     """bool raster of the cells a walker cannot cross, as graph() and the page's Impassable overlay see them: no DEM,
-    water and cliffs (passable False), a cover with factor 0, and off the trails ground steeper (on the fall line)
-    than the profile's limit (max_slope; rock_slope on rock and scree): too steep to climb straight."""
+    water and cliffs (passable()), a cover with factor 0, and off the trails ground steeper (on the fall line)
+    than the profile's max_slope: too steep to climb straight."""
     p = Profile.get(profile)
     elev = layers["elev"]
     cover = layers.get("cover", np.zeros(elev.shape, np.uint8))
     gy, gx = np.gradient(elev.astype(np.float64), cell)
-    limit = np.where(np.isin(cover, ROCKY), p.rock_slope, p.max_slope)
     trail = layers.get("trail")
-    steep = np.hypot(gx, gy) > limit
+    steep = np.hypot(gx, gy) > p.max_slope
     if trail is not None:
         steep &= trail == 0
-    return ~layers["passable"] | (p.cover_factor()[cover] <= 0) | steep
+    return ~passable(layers, p) | (COVER_FACTOR[cover] <= 0) | steep

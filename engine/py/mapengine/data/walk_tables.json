@@ -7,9 +7,8 @@
     "scree": 0.40, "rock": 0.50, "wetland": 0.30, "built": 0.90, "water": 0.0
   },
   "profiles": {
-    "hiker":   {"scale": 1.0, "max_grade": 4, "max_slope": 0.84, "rock_slope": 0.84, "v_min": 0.05, "cover": {}},
-    "climber": {"scale": 1.0, "max_grade": 6, "max_slope": 0.84, "rock_slope": 2.1,  "v_min": 0.10,
-                "cover": {"rock": 0.80, "scree": 0.60}}
+    "hiker":   {"max_grade": 4, "max_slope": 0.84},
+    "climber": {"max_grade": 6, "max_slope": null}
   },
   "_victims_doc": "Koester's subject categories: the walk profile (above) and, where fitted, the lost-person agents' parameters (sarfoot.agents). agents: mix (shares of the random, route and direction walkers), persist (weight exp(persist cos(turn)) for random and route), focus (exp(focus cos(to the bearing)) for direction), uphill (weight exp(uphill x slope): view enhancing), min_h (hours moving, at least), pace (share of the walking speed). Tuned on one area (IPP 11.150, 46.065, 30 m cells, 90 evaluations of 3000 agents: python -m sarfoot.agents --tune 90); dementia fits worse; climber: the start values (Koester's table has 11 finds). Hashimoto et al. 2022 (ISRID, 65 hikers) fit far fewer random walkers (random .055, route .377, direction .559): not compared here. The Easiest step overlay uses the profile only.",
   "victims": {
@@ -22,6 +21,11 @@
     "climber":  {"profile": "climber",
                  "agents": {"mix": [0.3, 0.6, 0.1], "persist": 2.0, "focus": 8.0, "uphill": 0.0, "min_h": 0.0, "pace": 0.3}},
     "gatherer": {"profile": "hiker"},
-    "average":  {"profile": "hiker"}
+    "despondent": {"profile": "hiker"},
+    "child1-3":   {"profile": "hiker"},
+    "child4-6":   {"profile": "hiker"},
+    "child7-9":   {"profile": "hiker"},
+    "child10-12": {"profile": "hiker"},
+    "youth":      {"profile": "hiker"}
   }
 }

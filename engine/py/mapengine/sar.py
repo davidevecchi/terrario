@@ -204,7 +204,7 @@ def _osm(bounds, shape, crs="EPSG:3857", first=None):
 def ground(bounds, crs, shape, cell, first=None, lidar=False):
     """The walk layers (walk.graph's) on a grid of `shape` over `bounds` in `crs` (row 0 north; cell: ground metres):
     elev (the engine's DEM: z14 for cells of 15 m or less, else z13; 0 where none), passable (a DEM, no cliff but on
-    a trail), cover (first: e.g. sar-foot's SAREnv areas, then OSM, then WorldCover), trail (grades) and levels
+    a trail), cliff (the cliff cells, open to a climber), cover (first: e.g. sar-foot's SAREnv areas, then OSM, then WorldCover), trail (grades) and levels
     (bridges and tunnels). lidar: the Trentino LiDAR DTM where its sheets are cached (dem.DTM), the DEM in the gaps.
     The one place that makes them: the engine's tiles and routes and sar-foot's terrain.
     Returns (layers, OSM elements, ids of the ways on levels)."""
@@ -212,8 +212,9 @@ def ground(bounds, crs, shape, cell, first=None, lidar=False):
     els, cover = _osm(bounds, shape, crs, first)
     levels, ids = ways.levels(els, bounds, crs, shape)
     trail = ways.trail_grade(els, bounds, crs, shape, ids)
-    passable = ~np.isnan(elev) & ~ways.cliffs(els, bounds, crs, shape, trail)
-    return ({"elev": np.nan_to_num(elev), "passable": passable, "cover": cover, "trail": trail, "levels": levels},
+    seen = ~np.isnan(elev)
+    cliff = ways.cliffs(els, bounds, crs, shape, trail) & seen
+    return ({"elev": np.nan_to_num(elev), "passable": seen & ~cliff, "cliff": cliff, "cover": cover, "trail": trail, "levels": levels},
             els, ids)
 
 
@@ -243,14 +244,14 @@ def easiest_field(layers, cell, victim="hiker", k=BLOCK):
 
 
 def profile(victim="hiker", limit_deg=None):
-    """The victim's walk profile (walk.VICTIMS), its slope limits set to limit_deg if given (the page's setting): the
-    limit off the rock, and on rock too unless the profile climbs steeper there (the climber)."""
+    """The victim's walk profile (walk.VICTIMS), its slope limit set to limit_deg if given (the page's setting); a
+    climber keeps none."""
     from dataclasses import replace
     p = walk.Profile.get(walk.VICTIMS[victim]["profile"])
-    if limit_deg is None:
+    if limit_deg is None or p.max_slope == np.inf:
         return p
     lim = np.tan(np.radians(limit_deg))
-    return replace(p, max_slope=lim, rock_slope=max(p.rock_slope, lim) if p.rock_slope > p.max_slope else lim)
+    return replace(p, max_slope=lim)
 
 
 def _speeds(layers, cell, profile, k):
