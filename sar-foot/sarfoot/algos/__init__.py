@@ -3,9 +3,10 @@ evals: the fitness evaluations of a metaheuristic; the constructive planners ign
 import numpy as np
 
 
-def greedy(p, rng=None, evals=None):
-    """Baseline (SAREnv's Greedy, lifted to hubs and walking time): the best discounted prize per hour."""
-    return p.construct(lambda k, cur, cand, t: cand[np.argmax(p.eta(cur, cand, t))])
+def greedy(p, rng=None, evals=None, seqs=None):
+    """Baseline (SAREnv's Greedy, lifted to hubs and walking time): the best discounted prize per hour. seqs: a plan to
+    go on from."""
+    return p.construct(lambda k, cur, cand, t: cand[np.argmax(p.eta(cur, cand, t))], seqs)
 
 
 def random(p, rng, evals=None):
@@ -14,66 +15,100 @@ def random(p, rng, evals=None):
 
 
 def population(p, rng, pop, seed_plan):
-    """pop random plans in the continuous encoding (PSO, GA); seed_plan: "greedy", or any plan (e.g. ACO's) to
-    refine, as the first member; None: from scratch."""
-    x = rng.random((pop, p.dim))
+    """pop random plans; seed_plan: "greedy", or any plan (e.g. ACO's) to refine, as the first member; None: from
+    scratch."""
+    x = [random(p, rng) for _ in range(pop)]
     if seed_plan is not None:
-        x[0] = p.encode(greedy(p) if seed_plan == "greedy" else seed_plan)
+        x[0] = greedy(p) if seed_plan == "greedy" else p.feasible(seed_plan)
     return x
 
 
-def vary(p, rng, a, b, sigma):
-    """One child of a and b in the continuous encoding (a whole plan or one team's part): uniform crossover per
-    waypoint, then Gaussian mutation of about 2 waypoints per team."""
-    n = a.size // 2
-    kid = np.where(np.repeat(rng.random(n) < 0.5, 2), a, b)
-    mut = np.repeat(rng.random(n) < 2 / p.k, 2)
-    return np.clip(kid + mut * rng.normal(0, sigma, a.size), 0, 1)
+MOVES = ("drop", "insert", "replace", "reverse")
+NEAR = 30  # the candidates of a move: the tasks closest (walk to the entry) to the task before
+
+
+def neighbour(p, seqs, k, move, i, j):
+    """The feasible plan after one move on team k's sequence at place i, or None (the move changes nothing):
+      drop     take out task i;
+      insert   put the j-th nearest task before place i; if another team has it, that team gives it (a transfer);
+      replace  put it in place of task i; if another team has it, that team gets task i (a swap);
+      reverse  walk the stretch i..j backwards, each sweep from its other end (i = j: turn one sweep)."""
+    new = [list(q) for q in seqs]
+    seq = new[k]
+    if move == "drop":
+        del seq[i]
+    elif move == "reverse":
+        seq[i:j + 1] = [int(p.twin[h]) for h in seq[i:j + 1][::-1]]
+    else:
+        prev = seq[i - 1] if i else p.start_hub[k]
+        walk = p.T[prev] - p.serv_t
+        walk[:p.n_ends] = np.inf
+        walk[np.isin(p.task, p.task[seq])] = np.inf
+        if j >= len(walk) or not np.isfinite(walk[h := int(np.argsort(walk, kind="stable")[j])]):
+            return None
+        old = seq[i:i + 1] if move == "replace" else []
+        for q in new:
+            at = next((n for n, x in enumerate(q) if p.task[x] == p.task[h]), None)
+            if at is not None:
+                q[at:at + 1] = old
+        seq[i:i + len(old)] = [h]
+    new = p.feasible(new)
+    return None if new == seqs else new
+
+
+def random_neighbour(p, rng, seqs, k):
+    n = len(seqs[k])
+    move = MOVES[rng.integers(len(MOVES))] if n else "insert"
+    i = int(rng.integers(n + (move == "insert")))
+    return neighbour(p, seqs, k, move, i, int(rng.integers(i, n)) if move == "reverse" else int(rng.integers(NEAR)))
+
+
+def splice(rng, a, b):
+    """One-point crossover of two routes: the head of a, then the tail of b (feasible() drops a task that comes twice)."""
+    i = int(rng.integers(max(len(a), len(b)) + 1))
+    return a[:i] + b[i:]
+
+
+def give(p, seqs, k, route):
+    """The plan with this route for team k; the other teams lose its tasks."""
+    has = set(p.task[route])
+    return [list(route) if n == k else [j for j in q if p.task[j] not in has] for n, q in enumerate(seqs)]
+
+
+def vary(p, rng, seqs, k):
+    """A child: the plan with one random move on team k, then greedy uses the time left of every team."""
+    seqs = p.feasible(seqs)
+    return greedy(p, seqs=random_neighbour(p, rng, seqs, k) or seqs)
 
 
 def tournament(rng, x, f, n=3):
     i = rng.integers(len(x), size=n)
-    return x[i[np.argmax(f[i])]]
+    return x[i[np.argmax(np.asarray(f)[i])]]
 
 
-def local_search(p, seqs, rng, evals, f=None, near=8):
-    """Stochastic hill climbing on hub sequences, for ACO (MMAS + local search, Stutzle & Hoos 2000) and GA (memetic,
-    Moscato 1989). One move per evaluation: drop a hub, insert or put in place a free hub (one of the `near` closest
-    to the one before), or reverse a stretch of one team's sequence. A move that raises the fitness stays.
+def local_search(p, seqs, rng, evals, f=None):
+    """Stochastic hill climbing on task sequences, for climb, ACO (MMAS + local search, Stutzle & Hoos 2000), GA
+    and CC (memetic, Moscato 1989): one random move (neighbour) per evaluation, and a move that raises the fitness stays.
     Returns (the feasible sequences, their fitness)."""
     seqs = p.feasible(seqs)
     f = p.fitness(seqs) if f is None else f
     for _ in range(evals):
-        k = int(rng.integers(p.teams))
-        new = list(seqs[k])
-        move = int(rng.integers(4)) if new else 1
-        i = int(rng.integers(len(new) + (move == 1)))
-        if move == 0:
-            del new[i]
-        elif move == 3:
-            j = int(rng.integers(i, len(new))) + 1
-            new[i:j] = new[i:j][::-1]
-        else:
-            used = {h for q in seqs for h in q}
-            prev = new[i - 1] if i else p.start_hub[k]
-            free = [h for h in np.argsort(p.T[prev]) if h >= p.n_ends and h not in used][:near]
-            if not free:
-                continue
-            h = int(free[rng.integers(len(free))])
-            if move == 1:
-                new.insert(i, h)
-            else:
-                new[i] = h
-        trial = p.feasible(seqs[:k] + [new] + seqs[k + 1:])
-        ft = p.fitness(trial)
-        if ft > f:
+        trial = random_neighbour(p, rng, seqs, int(rng.integers(p.teams)))
+        if trial is not None and (ft := p.fitness(trial)) > f:
             seqs, f = trial, ft
     return seqs, f
+
+
+def climb(p, rng=None, evals=1500):
+    """The default planner: the greedy plan, then local search with every evaluation. No population. Without rng the
+    seed is fixed: the same problem gives the same plan."""
+    return local_search(p, greedy(p), np.random.default_rng(0) if rng is None else rng, evals - 1)[0]
 
 
 from .aco import aco  # last: they import greedy and population from here
 from .cc import cc
 from .ga import ga
-from .pso import pso
+from .hgs import hgs
 
-ALGOS = {"random": random, "greedy": greedy, "aco": aco, "pso": pso, "ga": ga, "cc": cc}  # levy: the field rule
+ALGOS = {"random": random, "greedy": greedy, "aco": aco, "ga": ga, "cc": cc,
+         "hgs": hgs, "climb": climb}  # levy: the field rule

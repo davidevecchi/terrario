@@ -131,13 +131,15 @@ def from_point(lon, lat, size="medium", cell=10.0, env="mountainous", climate="t
 
 
 # Search features from OSM, as CNSAS and the TAS cell cut an area (CNSAS 2010 guidelines; VVF TAS procedure 2021).
-# P: places a team checks. CNSAS: "malga, casera, ricovero"; TAS: wells; CNSAS: underground zones; Koester's hasty
+# P: places a team checks. CNSAS: "malga, casera, ricovero, etc." (shelter: where a person can take cover); TAS: wells; CNSAS: underground zones; Koester's hasty
 # search: attractions (viewpoints, peaks). A name counts for a hut where no other key says what the element is.
 HUT_NAME = re.compile(r"(?i)^(malga|casera|baita|bivacco|rifugio|capanna|ricovero|cason)\b|(alm|hütte)$")
 POINTS = {
     "hut": lambda t: t.get("tourism") in ("alpine_hut", "wilderness_hut") or (t.get("amenity") == "shelter" and t.get("shelter_type") != "public_transport")
     or t.get("building") in ("hut", "cabin") or (not t.keys() & {"highway", "waterway", "landuse", "natural", "power",
                                                                    "railway", "boundary"} and bool(HUT_NAME.search(t.get("name", "")))),
+    "shelter": lambda t: t.get("building") in ("ruins", "barn", "shed", "stable", "farm_auxiliary", "chapel")
+    or t.get("historic") == "ruins" or ("building" in t and t.get("ruins") == "yes") or t.get("amenity") == "hunting_stand",
     "well": lambda t: t.get("man_made") == "water_well",
     "cave": lambda t: t.get("natural") == "cave_entrance" or t.get("man_made") in ("adit", "mineshaft"),
     "lookout": lambda t: t.get("tourism") == "viewpoint" or t.get("natural") == "peak",

@@ -10,6 +10,7 @@ import './flow.js';
 import { updateLineHint, updateFiltersHint } from './controls.js';
 import { focusLine, copyCoords } from './selection.js';
 import './anchors.js';
+import './downloads.js';
 import './len-logo.js';
 import './share.js';
 

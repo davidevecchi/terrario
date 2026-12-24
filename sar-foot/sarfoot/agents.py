@@ -25,6 +25,15 @@ RANDOM, ROUTE, DIRECTION = 0, 1, 2
 # engine (mapengine/data/walk_tables.json "victims", its "_victims_doc" says what each is and how they were tuned).
 PARAMS = {k: v["agents"] for k, v in walk.VICTIMS.items() if "agents" in v}
 BOX = dict(persist=(0, 10), focus=(2, 16), uphill=(-1, 4), min_h=(0, 1.5), pace=(0.1, 1.0))  # mix: softmax of 2 logits, +-3
+# A person of the population (sarfoot.population): the weights of one rule for each step, exp(speed log(v) + persist cos(turn) + bearing
+# cos(to the own bearing) + trail (both cells on a trail) + uphill slope), the pace, and pull: an hour on a cell uses
+# PDEN^pull hours of the time moving, thus people stop more at trails, huts and water (0: as PARAMS). before: the hours that the
+# person hikes from the IPP (HIKE, at the full pace) before getting lost or hurt: only then the time moving starts. Koester's 0 h
+# is not a stop at the IPP. No source gives before: the evolution fits it to the distances
+GENES = dict(speed=(0, 3), persist=(0, 10), bearing=(0, 16), trail=(0, 10), uphill=(-1, 4), pace=(0.1, 1), pull=(0, 2),
+             before=(0, 4))
+HIKE = np.array([2, 9.8, 0, 8, 0], np.float32)  # the first 5 genes of a hiker who is not lost: along the trails, onward
+LO, HI = np.array([*BOX.values(), (-3, 3), (-3, 3)], float).T  # the bounds of _vec
 _NET = {}
 
 
@@ -48,50 +57,79 @@ def _net(terrain, profile):
     return _NET[key]
 
 
-def _run(terrain, victim, n, hours, climate, seed, par, pace=None):
-    """(node of each agent at the end, or at each of hours), and node -> cell."""
+def _run(terrain, victim, n, hours, climate, seed, par, pace=None, track=None):
+    """(node of each agent at the end, or at each of hours), node -> cell, who left the circle, and per agent (the hours moved once
+    lost, the time moving that was drawn).
+    par: one dict for all (PARAMS), or a row of GENES per agent. track: a list that gets each step (agents, nodes, times s)."""
     v = prior.VICTIMS.get(victim, {"mobility": None})  # a blend has no agents
     mob = (climate == "dry" and v.get("mobility_dry")) or v["mobility"]
     if mob is None or victim not in PARAMS:
         raise ValueError(f"Koester has no mobility table or no parameters for {victim}: not averaged in from others")
-    par = par or PARAMS[victim]
-    pace = pace or par["pace"]
+    par = PARAMS[victim] if par is None else par
+    genes = None if isinstance(par, dict) else np.asarray(par, np.float32)
+    pace = np.full(n, pace or par["pace"]) if genes is None else genes[:, 5]
+    lead = np.zeros(n) if genes is None else genes[:, 7] * 3600.0  # s before getting lost
     rng = np.random.default_rng(seed)
     W = terrain.prob.shape[1]
     nbr, tm, cell, rc, trail, z = _net(terrain, v["profile"])
     T = np.interp(rng.random(n), [0, *prior.Q, 1], [0, *mob, 1.5 * mob[-1]]) * 3600  # ponytail: tail past the 95 % is a guess
-    T = np.maximum(T, par["min_h"] * 3600)
-    kind = rng.choice(3, n, p=par["mix"])
+    T = np.maximum(T, (PARAMS[victim] if genes is not None else par)["min_h"] * 3600)
+    if genes is None:
+        kind = rng.choice(3, n, p=par["mix"])
+    pden = np.ones(len(cell)) if genes is None or terrain.category is None else \
+        np.maximum(prior.pden(victim)[terrain.category.ravel()[cell]], 0.1)  # not 0: nobody walks for ever
     th = rng.uniform(0, 2 * np.pi, n)
     goal = np.column_stack([np.sin(th), np.cos(th)]).astype(np.float32)
     pos = np.full(n, terrain.start[0] * W + terrain.start[1])
     far = np.hypot(*(rc - rc[pos[0]]).T) * terrain.cell / 1000 > terrain.koester["radius_km"]  # per node
     gone = np.zeros(n, bool)  # left the circle: not in the map (Koester's tables end at the circle too)
-    last, t = np.zeros((n, 2), np.float32), np.zeros(n)
+    last, t, used = np.zeros((n, 2), np.float32), np.zeros(n), np.zeros(n)  # used: of the time moving T
+    lost, sums = np.zeros(n), np.zeros(2)  # lost: s moved once lost; sums: of it, of used (their ratio keeps Koester's time moving)
+    hop = np.zeros(n, bool)  # the last step was onto or off a bridge or tunnel, in one cell (it takes no time)
     snaps = [pos.copy() for _ in hours]
     alive = np.arange(n)
     while alive.size:
         p, nb = pos[alive], nbr[pos[alive]]
-        dt = tm[p] / pace
+        here = cell[nb] == cell[p][:, None]
+        early = t[alive] < lead[alive]
+        dt = np.where(here & hop[alive][:, None], np.inf, tm[p] / np.where(early, 1, pace[alive])[:, None])  # not straight back: it would jump for ever
         off = rc[nb] - rc[p][:, None]
         norm = np.maximum(np.hypot(off[..., 0], off[..., 1]), 1e-6)
         ln = np.maximum(np.hypot(*last[alive].T), 1e-6)[:, None]
         turn = (off * last[alive][:, None]).sum(-1) / norm / ln  # cos of the turn (0 at the start)
         speed = norm / dt  # 0 where there is no edge
-        up = np.exp(par["uphill"] * np.clip((z[nb] - z[p][:, None]) / (norm * terrain.cell), -1, 1))
-        w_rand = speed ** 2 * np.exp(par["persist"] * turn) * up
-        w_route = w_rand * (trail[nb] & trail[p][:, None] & (turn > -.5))
-        w_dir = (speed > 0) * np.exp(par["focus"] * (off * goal[alive][:, None]).sum(-1) / norm) * up
-        k = kind[alive][:, None]
-        w = np.where(k == RANDOM, w_rand, np.where(k == ROUTE, w_route, w_dir))
-        w = np.where((k == ROUTE) & (w_route.sum(1, keepdims=True) == 0), w_rand, w)  # no trail here: random
+        ahead = (off * goal[alive][:, None]).sum(-1) / norm  # cos to the bearing
+        slope = np.clip((z[nb] - z[p][:, None]) / (norm * terrain.cell), -1, 1)
+        way = trail[nb] & trail[p][:, None]
+        if genes is None:
+            up = np.exp(par["uphill"] * slope)
+            w_rand = speed ** 2 * np.exp(par["persist"] * turn) * up
+            w_route = w_rand * (way & (turn > -.5))
+            w_dir = (speed > 0) * np.exp(par["focus"] * ahead) * up
+            k = kind[alive][:, None]
+            w = np.where(k == RANDOM, w_rand, np.where(k == ROUTE, w_route, w_dir))
+            w = np.where((k == ROUTE) & (w_route.sum(1, keepdims=True) == 0), w_rand, w)  # no trail here: random
+        else:
+            g = np.where(early[:, None], HIKE, genes[alive, :5]).T[:, :, None]
+            w = g[0] * np.log(np.maximum(speed, 1e-9)) + g[1] * turn + g[2] * ahead + g[3] * way + g[4] * slope
+            w = np.where(speed > 0, w, -np.inf)
+            w = np.exp(w - np.maximum(w.max(1, keepdims=True), -1e9))  # all 0: no way on
         cum = np.cumsum(w, 1)
         j = np.minimum((cum < (rng.random(alive.size) * cum[:, -1])[:, None]).sum(1), nb.shape[1] - 1)
         a = np.arange(alive.size)
         t_new = t[alive] + dt[a, j]
-        ok = (cum[:, -1] > 0) & (t_new <= T[alive])  # the others stop where they are
+        step = np.where(early, 0, dt[a, j])
+        cost = step if genes is None else step * pden[p] ** genes[alive, 6]
+        spent = used[alive] + cost * (sums[0] / sums[1] if sums[1] > 0 else 1)
+        ok = (cum[:, -1] > 0) & (spent <= T[alive])  # the others stop where they are
         idx = alive[ok]
-        pos[idx], last[idx], t[idx] = nb[a, j][ok], off[a, j][ok], t_new[ok]
+        pos[idx], t[idx], used[idx], hop[idx] = nb[a, j][ok], t_new[ok], spent[ok], here[a, j][ok]
+        lost[idx] += step[ok]
+        if genes is not None:
+            sums += step[ok].sum(), cost[ok].sum()
+        if track is not None:
+            track.append((idx, pos[idx], t[idx]))
+        last[idx[~hop[idx]]] = off[a, j][ok][~hop[idx]]  # a hop has no direction: keep the one before
         out = far[pos[idx]]
         gone[idx[out]] = True
         idx = idx[~out]
@@ -100,21 +138,22 @@ def _run(terrain, victim, n, hours, climate, seed, par, pace=None):
                 m = idx[t[idx] <= h * 3600]
                 s[m] = pos[m]
         alive = idx
-    return [(pos if h is None else s)[~gone] for s, h in zip(snaps, hours)], cell
+    return [pos if h is None else s for s, h in zip(snaps, hours)], cell, gone, np.column_stack([lost, T]) / 3600
 
 
 def simulate(terrain, victim="hiker", n=20000, pace=None, hours=(None,), climate=None, seed=0, sigma_m=90.0, par=None):
     """[(H, W) map per entry of hours, sum 1]: where the agents are t hours after they got lost (None: where they stop).
-    par: the parameters (default PARAMS[victim]); pace: overrides par["pace"]."""
+    par: the parameters (default PARAMS[victim]), or n rows of GENES; pace: overrides par["pace"]."""
     climate = climate or terrain.koester["climate"]
-    nodes, cell = _run(terrain, victim, n, hours, climate, seed, par, pace)
+    nodes, cell, gone, _ = _run(terrain, victim, n, hours, climate, seed, par, pace)
+    return [spread(terrain, cell[pos[~gone]], sigma_m) for pos in nodes]
+
+
+def spread(terrain, cells, sigma_m=90.0, w=None):
+    """The map (sum 1) of people on these cells, with the weights w, smoothed."""
     H, W = terrain.prob.shape
-    out = []
-    for pos in nodes:
-        m = np.bincount(cell[pos], minlength=H * W).reshape(H, W).astype(float)
-        m = ndimage.gaussian_filter(m, sigma_m / terrain.cell)
-        out.append(m / m.sum())
-    return out
+    m = ndimage.gaussian_filter(np.bincount(cells, w, H * W).reshape(H, W).astype(float), sigma_m / terrain.cell)
+    return m / m.sum()
 
 
 def _tables(terrain, victim, m, d):
@@ -140,10 +179,14 @@ def loss(terrain, victim, m, d):
     return sum(np.abs(np.subtract(a, b)).sum() / (1 if name == "distance" else 2) for name, (a, b) in t.items())
 
 
-def _par(x):
-    l = np.array([x["mix_logit"][0], x["mix_logit"][1], 0.0])
-    e = np.exp(l - l.max())
-    return {**{k: x[k] for k in BOX}, "mix": tuple(e / e.sum())}
+def _par(v):
+    """The parameters of a vector (BOX, then 2 logits of the mix)."""
+    e = np.exp([*v[-2:], 0.0])
+    return {**{k: float(x) for k, x in zip(BOX, v)}, "mix": tuple(e / e.sum())}
+
+
+def _vec(par):
+    return np.array([par[k] for k in BOX] + list(np.log(np.array(par["mix"])[:2] / par["mix"][2])))
 
 
 def tune(terrain, victim="hiker", evals=80, n=3000, seed=0):
@@ -151,29 +194,46 @@ def tune(terrain, victim="hiker", evals=80, n=3000, seed=0):
     random numbers in every run, so the loss does not jitter. Returns the best parameters and their loss."""
     rng = np.random.default_rng(seed)
     d = terrain.distance_km()
-    lo = np.array([BOX[k][0] for k in BOX] + [-3, -3], float)
-    hi = np.array([BOX[k][1] for k in BOX] + [3, 3], float)
-
-    def unpack(v):
-        return _par({**dict(zip(BOX, v[:-2])), "mix_logit": v[-2:]})
 
     def f(v):
-        return loss(terrain, victim, simulate(terrain, victim, n, par=unpack(v), seed=seed)[0], d)
+        return loss(terrain, victim, simulate(terrain, victim, n, par=_par(v), seed=seed)[0], d)
 
-    start = PARAMS[victim]
-    p0 = np.log(np.array(start["mix"])[:2] / start["mix"][2])
-    best = np.array([start[k] for k in BOX] + list(p0))
+    best = _vec(PARAMS[victim])
     fb = f(best)
     for i in range(evals):
         if i < evals // 3:
-            v = rng.uniform(lo, hi)
+            v = rng.uniform(LO, HI)
         else:
-            v = np.clip(best + rng.normal(0, 0.15 * (hi - lo) * 0.97 ** (i - evals // 3), len(lo)), lo, hi)
+            v = np.clip(best + rng.normal(0, 0.15 * (HI - LO) * 0.97 ** (i - evals // 3), len(LO)), LO, HI)
         fv = f(v)
         if fv < fb:
             best, fb = v, fv
             print(f"  eval {i:3d}  loss {fb:.3f}", flush=True)
-    return unpack(best), fb
+    return _par(best), fb
+
+
+def plausible(f, start, rng, evals=600, batch=24, step=0.2, run=map):
+    """The behaviours that explain Koester's tables at least as well as `start` (POET's minimal criterion), and differ:
+    MAP-Elites (Mouret & Clune 2015) over the shares of "route" and "direction" in the mix, in boxes of `step`. The tables are
+    totals, thus many behaviours can give them: the archive shows the doubt, tune() only one point of it.
+    f: parameters -> loss, the mean over some areas (loss()). run: map, or the map of a process pool.
+    Returns [(parameters, loss)], the best first; the best of each box, `start` or better."""
+    limit, grid = f(start), {}
+
+    def put(vs):
+        for v, fv in zip(vs, run(f, [_par(v) for v in vs])):
+            box = tuple((np.array(_par(v)["mix"][1:]) / step).astype(int))
+            if box not in grid or fv < grid[box][1]:
+                grid[box] = v, fv
+
+    put([_vec(start)])
+    for i in range(0, evals, batch):
+        if i < evals // 3:
+            put(list(rng.uniform(LO, HI, (batch, len(LO)))))
+        else:
+            x = [v for v, _ in grid.values()]
+            put([np.clip(x[rng.integers(len(x))] + rng.normal(0, 0.1 * (HI - LO)), LO, HI) for _ in range(batch)])
+    return sorted(((_par(v), fv) for v, fv in grid.values() if fv <= limit), key=lambda e: e[1])
 
 
 def report(terrain, victim, m):

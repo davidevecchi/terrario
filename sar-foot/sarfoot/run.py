@@ -3,11 +3,11 @@
     python -m sarfoot.run                                   # offline synthetic scenario
     python -m sarfoot.run --dataset ../SAREnv/sarenv_dataset/21 --size medium --teams 4 --hours 4
     python -m sarfoot.run --point 11.150,46.065             # no dataset
-    python -m sarfoot.run --nodes tasks                     # plan over zones, trail stretches and points
+    python -m sarfoot.run --nodes hubs                      # plan over prior peaks (the benchmark), not search tasks
 
 The prior is Koester's (sarfoot.prior) for --victim; --prior sarenv: the dataset's own heatmap.
 
-Prints one row per planner; writes OUT/routes.geojson (WGS84 lines, for a map) and OUT/compare.png.
+Prints one row per planner; writes OUT/routes.geojson (WGS84 lines, for a map) and OUT/compare.pdf.
 """
 import argparse
 import json
@@ -20,6 +20,7 @@ import numpy as np
 from . import ALGOS, Problem, from_point, from_sarenv, synthetic
 from . import prior as koester
 from .cmap import SUNSET
+from .plots import save
 from .terrain import SIZES
 
 
@@ -56,7 +57,7 @@ def plot(terrain, results, path):
     for ax in axs.flat[n:]:
         ax.set_axis_off()
     fig.tight_layout()
-    fig.savefig(path, dpi=130)
+    save(fig, path, 130)
 
 
 def geojson(terrain, results):
@@ -85,7 +86,7 @@ def main():
     ap.add_argument("--teams", type=int, default=4)
     ap.add_argument("--hours", type=float, default=4.0)
     ap.add_argument("--search-kmh", type=float, default=2.0, help="search speed off the trails (on a trail: Tobler, hasty)")
-    ap.add_argument("--nodes", default="hubs", choices=["hubs", "tasks"], help="plan over prior peaks or search tasks")
+    ap.add_argument("--nodes", default="tasks", choices=["tasks", "hubs"], help="plan over search tasks, or prior peaks (the benchmark)")
     ap.add_argument("--evals", type=int, default=1500, help="fitness evaluations per metaheuristic")
     ap.add_argument("--victims", type=int, default=500)
     ap.add_argument("--algos", default=",".join(ALGOS))
@@ -105,8 +106,8 @@ def main():
         terrain = synthetic(seed=a.seed)
     p = Problem(terrain, a.teams, a.hours, profile=a.rescuer, search_kmh=a.search_kmh, nodes=a.nodes)
     print(f"grid {terrain.prob.shape} x {terrain.cell:.0f} m, prior in grid {terrain.prob.sum():.1%}, "
-          f"{len(p.hubs)} {a.nodes} ({', '.join(f'{n} {k}' for k, n in sorted(Counter(x.split(':')[0] for x in p.kind).items()))}), "
-          f"{p.k} waypoints/team, setup {time.time() - t0:.1f} s")
+          f"{len(np.unique(p.task))} {a.nodes} ({', '.join(f'{n} {k}' for k, n in sorted(Counter(x.split(':')[0] for x in np.array(p.kind)[np.unique(p.task)]).items()))}), "
+          f"setup {time.time() - t0:.1f} s")
     prior = terrain.prob.sum()  # POS and disc: shares of the prior inside the area, as 'found'
     ub = p.bound()
     names = a.algos.split(",")
@@ -132,10 +133,10 @@ def main():
     print(f"The shares are of the circle. Outside it: {terrain.row:.0%} (ROW), so a POS of 10% finds the person with {0.1 * (1 - terrain.row):.1%}.")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    plot(terrain, results, out / "compare.png")
+    plot(terrain, results, out / "compare.pdf")
     if terrain.crs:
         (out / "routes.geojson").write_text(json.dumps(geojson(terrain, results)))
-    print(f"wrote {out}/compare.png, {out}/routes.geojson")
+    print(f"wrote {out}/compare.pdf, {out}/routes.geojson")
 
 
 if __name__ == "__main__":

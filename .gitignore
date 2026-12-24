@@ -13,3 +13,32 @@ node_modules/
 # Copyrighted: Koester's book and slides stay local (the repo is public)
 sar-foot/docs/*Koester*.pdf
 .pdm-python
+/BioAI/Project/static/script.js
+/BioAI/Project/app.py
+/BioAI/Project/cmap.svg
+/BioAI/Project/consts.py
+/BioAI/Project/data.json
+/BioAI/Project/dem.py
+/BioAI/Project/dem2.py
+/BioAI/Project/osm.py
+/BioAI/Project/path_manager.py
+/BioAI/Project/person.py
+/BioAI/Project/profile.json
+/BioAI/Project/tinitaly.py
+/BioAI/Project/way.json
+/BioAI/Project/wmts.py
+/BioAI/Theory/01. Introduction to Bio-Inspired AI.pdf
+/BioAI/Theory/02. Evolutionary Algorithms I.pdf
+/BioAI/Theory/03. Evolutionary Algorithms II.pdf
+/BioAI/Theory/04. Multi-Objective Evolutionary Algorithms.pdf
+/BioAI/Theory/05. Constrained Evolutionary Algorithms.pdf
+/BioAI/Theory/06. Swarm Intelligence I.pdf
+/BioAI/Theory/07. Swarm Intelligence II.pdf
+/BioAI/Theory/08. Neuro-evolution.pdf
+/BioAI/Theory/09. Swarm and Evolutionary Robotics.pdf
+/BioAI/Theory/10. Competitive and Cooperative Co-Evolution.pdf
+/BioAI/Theory/11. Genetic Programming.pdf
+/BioAI/Theory/12. Applications and Recent Trends.pdf
+/BioAI/Theory/checkpoints.csv
+/BioAI/Theory/checkpoints.md
+/BioAI/Project Report - Guidelines.pdf

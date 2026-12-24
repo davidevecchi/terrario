@@ -322,9 +322,15 @@
       <!-- Footer: the main action of the step -->
       <div class="panel-foot">
           <div id="status" data-state="idle">Draw an area with the map tools</div>
+          <!-- The running Highline job (status.js jobProgress): the same on every tab and area -->
+          <div id="jobCard" hidden>
+              <div class="job-head"><b id="jobTitle">Highline search</b><button type="button" id="adStop" class="icon-btn" aria-label="Stop search" title="Stop search" hidden><span class="material-symbols-rounded">stop</span></button></div>
+              <div id="jobBar" role="progressbar" aria-label="Search progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+              <div class="job-meta"><span id="jobLabel"></span><b id="jobPct"></b></div>
+              <details id="jobDetails"><summary>Downloads</summary><div id="downloads"></div></details>
+          </div>
           <div class="foot-row">
-              <button id="searchBtn" class="btn-primary" onclick="doSearch()" disabled title="Highline: anchors, heatmap and lines in the area; ready tiles show at once, the rest as the server prepares them. Park line: lines between OSM anchors in the area. Each tab keeps its own area"><span id="searchLabel">Search</span><span id="searchTime" class="btn-time" hidden></span></button>
-              <button type="button" id="adStop" class="btn-secondary" hidden>Stop</button>
+              <button id="searchBtn" class="btn-primary" onclick="doSearch()" disabled title="Highline: anchors, heatmap and lines in the area; ready tiles show at once, the rest as the server prepares them (a new search replaces the running one). Park line: lines between OSM anchors in the area. Each tab keeps its own area"><span id="searchLabel">Search</span><span id="searchTime" class="btn-time" hidden></span></button>
           </div>
       </div>
     </div>

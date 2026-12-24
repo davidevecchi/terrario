@@ -1,6 +1,6 @@
 """An MP4 of the planners side by side: teams walk, the ground they have seen lights up, the score climbs.
 
-    python -m sarfoot.video --dataset ../SAREnv/sarenv_dataset/21 --algos aco,ga,pso,greedy --out out/alto_adige.mp4
+    python -m sarfoot.video --dataset ../SAREnv/sarenv_dataset/21 --algos climb,ga,aco,greedy --out out/alto_adige.mp4
 """
 import argparse
 
@@ -20,7 +20,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", required=True)
     ap.add_argument("--size", default="medium")
-    ap.add_argument("--algos", default="aco,ga,pso,greedy")
+    ap.add_argument("--algos", default="climb,ga,aco,greedy")
     ap.add_argument("--teams", type=int, default=4)
     ap.add_argument("--hours", type=float, default=4.0)
     ap.add_argument("--evals", type=int, default=3000)

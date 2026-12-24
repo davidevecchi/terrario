@@ -1,8 +1,8 @@
-// ---- Share: the shown tab, its area and its rules in the URL hash ----
+// ---- Share: the map position, the shown tab, its area and its rules in the URL hash ----
 //
-// #t=high&len=100,400&a=rect~lon,lat;lon,lat;...&r=812&maxSlope=8&...
+// #m=zoom/lat/lng/bearing/pitch&t=high&len=100,400&a=rect~lon,lat;lon,lat;...&r=812&maxSlope=8&...
 // Written on every change (replaceState: no history entries); a page opened with a hash
-// gets them back and fits the map to the area (not on a reload: no area then). Only the fields that differ from the
+// gets them back (an older link without m: the map fits the area; a reload: no area). Only the fields that differ from the
 // page's defaults are written. The URL bar is the share link.
 import { map, mapLayersReady } from './map.js';
 import { searchState } from './state.js';
@@ -26,7 +26,9 @@ const PER_TAB = ['clearanceM', 'backupW', 'sagPct'];
 const CUSTOM = ['lineW', 'lineMbs'];
 
 function write() {
-    const kv = [['t', currentTab()], ['len', lengthRange.get().join()]];
+    const {lng, lat} = map.getCenter();
+    const kv = [['m', [map.getZoom().toFixed(2), lat.toFixed(5), lng.toFixed(5), Math.round(map.getBearing()), Math.round(map.getPitch())].join('/')],
+        ['t', currentTab()], ['len', lengthRange.get().join()]];
     const a = searchState.currentArea;
     if (a) {
         kv.push(['a', `${a.shape}~` + a.ring.map(p => p.map(v => v.toFixed(5)).join()).join(';')]);
@@ -48,6 +50,9 @@ function read() {
         const i = s.indexOf('=');
         return [s.slice(0, i), decodeURIComponent(s.slice(i + 1))];
     }));
+    const m = h.m?.split('/').map(Number);
+    const placed = m?.length === 5 && m.every(Number.isFinite) && Math.abs(m[1]) <= 90;
+    if (placed) map.jumpTo({zoom: m[0], center: [m[2], m[1]], bearing: m[3], pitch: m[4]});
     if (h.t === 'high' || h.t === 'park') setTab(h.t);
     for (const id of FIELDS) {
         if (h[id] == null) continue;
@@ -73,6 +78,7 @@ function read() {
             const area = {shape, ring};
             if (+h.r > 0) area.radius_m = +h.r;
             setArea(area);
+            if (placed) return;
             const {west, south, east, north} = bboxOf(ring);
             const left = $('left-col').getBoundingClientRect().right;
             map.fitBounds([[west, south], [east, north]], {padding: {left: left + 60, top: 60, right: 60, bottom: 80}, duration: 0});
@@ -86,3 +92,4 @@ panel.addEventListener('change', later);
 panel.addEventListener('tabchange', later);
 lengthRange.on('update', later);
 map.on('spotlines.area', later);
+map.on('moveend', later);

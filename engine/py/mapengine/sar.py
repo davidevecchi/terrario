@@ -132,6 +132,24 @@ def terrain_ranks(bounds, crs, shape, cell, lidar=False):
     return tuple(rank(a, c)[np.ix_(rows, cols)] for a in (z, convergence(z, c)))
 
 
+_tunnel = lambda t: t.get("tunnel") in ("yes", "culvert")
+# (category, test). One buffer for every feature (BUFFER); a cell near several takes the nearest one (its own
+# cells: distance 0), a tie the earlier one in this list: a trail that crosses a stream stays a trail.
+OVERLAYS = [
+    # Koester: trails, power lines, railroads, pipeline rights of way "and other similar linear features". Not
+    # fences or walls: our choice (SAREnv counts them), as a person does not walk along them.
+    ("linear", lambda t: (t.get("highway") in TRAIL
+                          or (t.get("railway") and t["railway"] not in ways.NOT_BUILT | {"platform", "abandoned"})
+                          or t.get("man_made") == "pipeline" or t.get("power") == "line") and not _tunnel(t)),
+    # Koester: small and intermittent streams are "drainage"; canals and irrigation ditches are "water"
+    ("drainage", lambda t: t.get("waterway") == "stream" and not _tunnel(t)),
+    ("water", lambda t: t.get("waterway") in ("canal", "ditch", "drain") and not _tunnel(t)),
+    ("road", lambda t: t.get("highway") in ways.HIGHWAY.keys() - TRAIL and not _tunnel(t)),
+    ("structure", lambda t: ("building" in t or (t.get("man_made") not in (None, "pipeline", "adit", "mineshaft")))
+     and not _tunnel(t)),
+]
+
+
 def categories(cover, elements, bounds, crs, shape, cell, exclude=(), conv_rank=None):
     """uint8 raster (row 0 north) of category indices. cover: engine cover classes (row 0 north). cell: the cell
     size in ground metres (for the buffers). elements: OSM elements (mapengine.ways.fetch), or None: the cover only.
@@ -148,24 +166,8 @@ def categories(cover, elements, bounds, crs, shape, cell, exclude=(), conv_rank=
     out[near(water, max(BUFFER, cell)) & ~water] = CATEGORIES.index("water")  # at least one cell of shore
     if elements is None:
         return out
-    tunnel = lambda t: t.get("tunnel") in ("yes", "culvert")
-    # (category, test). One buffer for every feature (BUFFER); a cell near several takes the nearest one (its own
-    # cells: distance 0), a tie the earlier one in this list: a trail that crosses a stream stays a trail.
-    overlays = [
-        # Koester: trails, power lines, railroads, pipeline rights of way "and other similar linear features". Not
-        # fences or walls: our choice (SAREnv counts them), as a person does not walk along them.
-        ("linear", lambda t: (t.get("highway") in TRAIL
-                              or (t.get("railway") and t["railway"] not in ways.NOT_BUILT | {"platform", "abandoned"})
-                              or t.get("man_made") == "pipeline" or t.get("power") == "line") and not tunnel(t)),
-        # Koester: small and intermittent streams are "drainage"; canals and irrigation ditches are "water"
-        ("drainage", lambda t: t.get("waterway") == "stream" and not tunnel(t)),
-        ("water", lambda t: t.get("waterway") in ("canal", "ditch", "drain") and not tunnel(t)),
-        ("road", lambda t: t.get("highway") in ways.HIGHWAY.keys() - TRAIL and not tunnel(t)),
-        ("structure", lambda t: ("building" in t or (t.get("man_made") not in (None, "pipeline", "adit", "mineshaft")))
-         and not tunnel(t)),
-    ]
     best = np.full(out.shape, np.inf)  # the distance (m) to the nearest feature so far
-    for name, test in overlays:
+    for name, test in OVERLAYS:
         m = ways.mask(elements, bounds, crs, shape, test, exclude)
         if m.any():
             d = ndimage.distance_transform_edt(~m) * cell

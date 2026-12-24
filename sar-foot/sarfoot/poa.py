@@ -59,7 +59,7 @@ def report(terrain, base, mod, victim="hiker", parts=None, hub_pod=prior.HUB_POD
 
 def cross(terrain, a, b, rescuer, teams, hours, evals, seed):
     """Plan on each prior, score each plan on both: the share of the prior found, time-discounted (disc)."""
-    pa, pb = (Problem(replace(terrain, prob=x / x.sum()), teams, hours, profile=rescuer) for x in (a, b))
+    pa, pb = (Problem(replace(terrain, prob=x / x.sum()), teams, hours, profile=rescuer, nodes="hubs") for x in (a, b))  # hubs: half the memory at 10 m
     print(f"{'planner':8} {'plan on baseline':>30}   {'plan on model':>30}\n{'':8} {'scored baseline':>15} {'scored model':>15}   {'scored baseline':>15} {'scored model':>15}")
     for name, algo in ALGOS.items():
         row = []
@@ -118,12 +118,12 @@ def main():
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     model = prior.composite(maps)
-    search = Problem(replace(terrain, prob=model / model.sum()), a.teams, a.hours, profile=a.rescuer, nodes="tasks")
-    plan = ALGOS["cc"](search, np.random.default_rng(a.seed), evals=a.evals)  # the best planner on tasks (Results)
-    plot(terrain, base, maps, parts, out / "poa.png", a.victim, sarenv=bool(a.dataset), relief=a.relief,
-         elapsed=a.elapsed, agents=a.model == "agents", search=search, plan=plan, plan_name="CC")
-    plot_easiest(terrain, out / "easiest.png", a.victim)
-    print(f"wrote {out}/poa.png, easiest.png")
+    search = Problem(replace(terrain, prob=model / model.sum()), a.teams, a.hours, profile=a.rescuer)
+    plan = ALGOS["climb"](search, np.random.default_rng(a.seed), evals=a.evals)  # the default planner (wiki Planners)
+    plot(terrain, base, maps, parts, out / "poa.pdf", a.victim, sarenv=bool(a.dataset), relief=a.relief,
+         elapsed=a.elapsed, agents=a.model == "agents", search=search, plan=plan, plan_name="hill climbing")
+    plot_easiest(terrain, out / "easiest.pdf", a.victim)
+    print(f"wrote {out}/poa.pdf, easiest.pdf")
     if a.cross:
         cross(terrain, base, np.nan_to_num(maps[0]), a.rescuer, a.teams, a.hours, a.evals, a.seed)
 

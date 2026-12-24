@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -90,7 +91,10 @@ _lock = threading.Lock()
 
 
 def job():
-    return {k: v for k, v in _job.items() if k != "cancel"}
+    out = {k: v for k, v in _job.items() if k not in ("cancel", "started")}
+    if "started" in _job:
+        out["elapsed_s"] = round(time.monotonic() - _job["started"])
+    return out
 
 
 def cancel():
@@ -103,10 +107,12 @@ def start(ring, clearance, surface, get_osm=True, tiles=True, reach=anchors.REAC
     ValueError: a bad area."""
     global _job
     g = area_utm(ring)
+    parts = status(ring, clearance, surface, reach)["parts"]  # before the job fetches: the whole of its work
     with _lock:
         cancel()
         _job = {"state": "running", "stage": "starting", "done": 0, "total": 0, "error": None,
-                "km2": round(g.area / 1e6, 1), "surface": surface, "cancel": threading.Event()}
+                "km2": round(g.area / 1e6, 1), "surface": surface, "cancel": threading.Event(),
+                "parts": parts, "started": time.monotonic()}
         job_ = _job
     areas.add(ring, round(g.area / 1e6, 1))  # from now the app works in full here
     threading.Thread(target=_run, args=(job_, ring, g, clearance, surface, get_osm, tiles, reach),

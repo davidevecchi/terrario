@@ -13,14 +13,30 @@ export function setStep(next) {
 // Back from a line: where it was opened from (results, or the rules if there are none yet).
 export const stepBeforeLine = () => prevStep;
 
-export function setStatus(msg) {
+// The status line. msg null: the hint, the next thing to do (setHint). action: {label, run}, a button in the line.
+let hint = {msg: '', state: 'idle', action: null}, hintOn = true;
+export function setHint(msg, state = 'idle', action = null) {
+    if (hint.msg === msg && hint.state === state) return;  // the button stays under the pointer
+    hint = {msg, state, action};
+    if (hintOn) setStatus(null);
+}
+export function setStatus(msg, action = null) {
     const el = document.getElementById('status');
+    hintOn = msg == null;
+    if (hintOn) ({msg, action} = hint);
     el.textContent = msg;
+    if (action) {
+        const b = Object.assign(document.createElement('button'), {type: 'button', className: 'link-btn', textContent: action.label});
+        b.addEventListener('click', action.run);
+        el.append(b);
+    }
+    if (hintOn) {
+        el.dataset.state = hint.state;
+        return;
+    }
     let state = 'idle';
     if (msg.startsWith('Error:')) state = 'error';
-    else if (/\d+ (pairs?|anchors?) found/.test(msg)) state = 'done';
-    else if (msg.includes('Area selected')) state = 'ready';
-    else if (msg.includes('Draw') || msg.includes('first')) state = 'idle';
+    else if (/\d+ (pairs?|anchors?|lines?) found/.test(msg)) state = 'done';
     el.dataset.state = state;
 }
 
@@ -32,7 +48,7 @@ export function setProgress(pct) {
     bar.style.opacity = '1';
     bar.style.transition = 'none';
     bar.style.width = pct + '%';
-    if (document.getElementById('searchBtn').classList.contains('busy')) searchProgress(pct / 100);  // a search's, not a line's
+    if (document.getElementById('searchLabel').textContent === 'Searching…') searchProgress(pct / 100, 'Searching…');  // a search's, not a line's
     const next = PHASES.find(p => p > pct);
     if (next == null) return;
     void bar.offsetWidth;  // apply the jump before the creep starts
@@ -40,18 +56,32 @@ export function setProgress(pct) {
     bar.style.width = (next - 0.5) + '%';
 }
 
-// The Search button as a progress bar while a search runs: frac 0..1 (null: back to Search).
+// Progress 0..1 of the Highline job (its card) and of short work on the Search button (a spinner);
+// null: it ended. 'searchprogress' (len-logo.js) has the job's, else the short work's.
+let jobFrac = null, shortFrac = null;
+const clamp = (f) => f == null ? null : Math.min(1, Math.max(0, f));
+const emit = () => document.dispatchEvent(new CustomEvent('searchprogress', {detail: jobFrac ?? shortFrac}));
+
+export function jobProgress(frac, label) {
+    jobFrac = clamp(frac);
+    const on = jobFrac != null, card = document.getElementById('jobCard');
+    card.hidden = !on;
+    if (on) {
+        const pct = Math.round(100 * jobFrac);
+        document.getElementById('jobBar').firstElementChild.style.width = `${pct}%`;
+        document.getElementById('jobBar').setAttribute('aria-valuenow', pct);
+        document.getElementById('jobPct').textContent = `${pct}%`;
+        document.getElementById('jobLabel').textContent = label;
+    } else document.getElementById('jobDetails').open = false;
+    document.dispatchEvent(new CustomEvent('jobprogress', {detail: on}));
+    emit();
+}
+
 export function searchProgress(frac, label) {
-    const btn = document.getElementById('searchBtn');
-    document.dispatchEvent(new CustomEvent('searchprogress', {detail: frac == null ? null : Math.min(1, Math.max(0, frac))}));  // len-logo.js
-    if (frac == null) {
-        btn.classList.remove('busy');
-        document.getElementById('searchLabel').textContent = 'Search';
-        return;
-    }
-    btn.classList.add('busy');
-    btn.style.setProperty('--prog', `${Math.round(100 * Math.min(1, Math.max(0, frac)))}%`);
-    if (label) document.getElementById('searchLabel').textContent = label;
+    shortFrac = clamp(frac);
+    document.getElementById('searchBtn').classList.toggle('busy', shortFrac != null);
+    document.getElementById('searchLabel').textContent = shortFrac != null ? label : 'Search';
+    emit();
 }
 
 export function setLoading(on) {

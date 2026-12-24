@@ -1,6 +1,6 @@
 import { searchState, drawLineState, selectionState } from './state.js';
 import { map, setData, ringPolygon, updateBlank, haversine } from './map.js';
-import { setStatus } from './status.js';
+import { setStatus } from './status.js';  // null: the hint (anchors.js areaHint)
 import { _cancelDrawLine, toggleDrawLine } from './draw-line.js';
 import { backFromLine } from './detail.js';
 
@@ -95,12 +95,12 @@ function showArea(area) {
 export function setArea(area) {
     tabArea[panel.dataset.tab] = area;
     showArea(area);
-    setStatus('Area selected — click Search');
+    setStatus(null);
 }
 panel.addEventListener('tabchange', (e) => {
     if (searchState.areaMode) _cancelSelectArea();
     showArea(tabArea[e.detail] ?? null);
-    setStatus(tabArea[e.detail] ? 'Area selected — click Search' : 'Draw an area with the map tools');
+    setStatus(null);
 });
 
 // The shape buttons: the area's shape checked, the one being drawn outlined.
@@ -114,7 +114,7 @@ function syncSeg() {
 export function startArea(s) {
     if (searchState.areaMode && shape === s) {  // the same shape again: stop drawing, the area comes back
         _cancelSelectArea();
-        setStatus(searchState.currentArea ? 'Area selected — click Search' : 'Draw an area with the map tools');
+        setStatus(null);
         return;
     }
     if (searchState.areaMode) _cancelSelectArea();
@@ -123,7 +123,7 @@ export function startArea(s) {
         if (s === 'clear' || searchState.currentArea?.shape === 'view') {  // Clear, or View again: no area
             tabArea[panel.dataset.tab] = null;
             showArea(null);
-            setStatus('Draw an area with the map tools');
+            setStatus(null);
             return;
         }
         setArea({shape: 'view', ring: viewRing()});
@@ -263,7 +263,7 @@ function syncPill() {
     const show = !!searchState.currentArea && !searchState.areaMode && !searchBtn.classList.contains('busy');
     pillEl.hidden = !show;
     if (!show) return;
-    pillEl.disabled = searchBtn.disabled;  // too large an area, or a Highline job running: the size says why
+    pillEl.disabled = searchBtn.disabled;  // too large an area: the size says why
     pillEl.innerHTML = searchBtn.innerHTML.replace(/ id="[^"]*"/g, "")  // no second #searchTime
         + `<span class="pill-size">${areaSize(searchState.currentArea)}</span>`;
     pillEl.title = searchBtn.title;

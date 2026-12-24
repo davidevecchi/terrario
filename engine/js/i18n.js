@@ -62,6 +62,8 @@ const STRINGS = {
     total: {it: "Totale", en: "Total"},
     ofBudget: {it: (used, budget) => `${used} di ${budget}`, en: (used, budget) => `${used} of ${budget}`},
     downloading: {it: "Download in corso", en: "Downloading"},
+    dlLeft: {it: (time) => `ancora ${time}`, en: (time) => `${time} left`},
+    dlStalled: {it: (time) => `nessun dato da ${time}`, en: (time) => `no data for ${time}`},
     files: {it: (n) => `${n.toLocaleString("it")} file`, en: (n) => `${n.toLocaleString("en")} file${n === 1 ? "" : "s"}`},
 };
 

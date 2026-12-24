@@ -598,16 +598,33 @@ select.mini-select:focus-visible { outline: 2px solid var(--mode-dark); outline-
     background: var(--surface-bg-solid); border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
 .panel-foot #status { margin-top: 0; }
 .foot-row { display: flex; gap: 6px; }
-.foot-row #searchBtn, .foot-row #adStop { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.foot-row #adStop { flex: none; }
-/* Search while a search runs (status.js searchProgress): the button fills up as a progress bar */
-@property --prog { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
-#searchBtn.busy, #searchBtn.busy:disabled {
-    background: linear-gradient(90deg, var(--mode-dark) var(--prog), color-mix(in srgb, var(--mode) 40%, #fff) var(--prog));
-    color: #fff; cursor: progress; transition: --prog 0.4s ease-out; font-variant-numeric: tabular-nums;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-}
-@media (prefers-reduced-motion: reduce) { #searchBtn.busy { transition: none; } }
+#status .link-btn { flex: none; font-size: 11px; font-weight: 700; }
+.foot-row #searchBtn { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+#searchLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The running job's card: title and Stop, bar, what it does, the downloads */
+#jobCard { display: grid; gap: 6px; padding: 7px 10px 8px; border: 1px solid var(--surface-border); border-radius: 10px; background: rgba(255, 255, 255, 0.55); }
+#jobCard[hidden], #adStop[hidden] { display: none; }
+.job-head, .job-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.job-head { min-height: 26px; }
+#adStop { width: 26px; height: 26px; color: var(--mode-dark); }
+#adStop .material-symbols-rounded { font-variation-settings: 'FILL' 1; }
+#adStop:disabled { opacity: 0.5; cursor: default; }
+#jobBar { height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--mode) 18%, transparent); }
+#jobBar > span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--mode), var(--mode-dark)); transition: width 0.4s ease-out; }
+.job-meta { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+#jobLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#jobDetails summary { font: 600 11px var(--font-body); letter-spacing: normal; text-transform: none; color: var(--mode-dark); cursor: pointer; }
+#jobDetails:has(#downloads:empty) { display: none; }
+#downloads { gap: 0; }
+#downloads .dl { gap: 5px; padding: 7px 0; border: 0; border-radius: 0; background: none; }
+#downloads .dl + .dl { border-top: 1px solid var(--surface-border); }
+#downloads .dl-pct { color: var(--mode-dark); }
+#downloads .dl:not(.stalled) .dl-bar > span { background: var(--mode); }
+#downloads .dl-bar { background: color-mix(in srgb, var(--mode) 18%, transparent); }
+/* Short work (lines, Park line): a spinner on the Search button (status.js searchProgress) */
+#searchBtn.busy::before { content: ''; flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { #searchBtn.busy::before { animation: none; } #jobBar > span { transition: none; } }
 .btn-time { font: 700 10.5px var(--font-data); background: rgba(255, 255, 255, 0.25); padding: 1px 6px; border-radius: 999px; }
 .icon-btn {
     flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;

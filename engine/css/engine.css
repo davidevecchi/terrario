@@ -693,7 +693,23 @@ select.ls-settings-input { flex: 0 0 auto; }
 .ls-cache-downloads:not(:empty) { margin-bottom: 8px; }
 .ls-cache-group { font-weight: 600; }
 .ls-cache-kind { padding-left: 16px; min-height: 20px; }  /* under its type's swatch */
-.ls-cache-downloads progress { flex: 0 0 70px; height: 6px; }
+/* Downloads in progress (js/downloads.js): a row per kind of data. */
+.dl-list { display: grid; gap: 6px; }
+.dl-list:empty { display: none; }
+.dl { display: grid; gap: 5px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--bg) 60%, transparent); font-size: 12px; color: var(--text); }
+.dl-head, .dl-meta { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dl-name { font-weight: 600; }
+.dl-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dl-file, .dl-meta { font-size: 11px; color: var(--text-muted); }
+.dl-pct, .dl-eta { margin-left: auto; }
+.dl-size { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dl-bar { display: block; height: 6px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.dl-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 1s linear; }
+.dl-bar.unknown > span { width: 30%; animation: dl-slide 1.4s ease-in-out infinite alternate; }
+@keyframes dl-slide { to { transform: translateX(233%); } }
+.dl.stalled .dl-bar > span { background: var(--text-muted); animation: none; }
+.dl.stalled .dl-eta { color: var(--text); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .dl-bar > span { transition: none; } .dl-bar.unknown > span { animation: none; width: 100%; opacity: 0.4; } }
 .layer-switcher-row:hover {
   background: var(--bg-alt);
 }

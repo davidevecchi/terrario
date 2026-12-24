@@ -1,40 +1,35 @@
-"""Cooperative coevolution (Potter & De Jong 1994): one population per team, each evolving that team's waypoints
-(the GA's encoding and operators). A member is scored in the context of the best member of every other population,
-so the teams split the area between them through the shared fitness (the overlap counts once). The plan splits by
-team on its own: a search is several teams, each with its own route.
+"""Cooperative coevolution (Potter & De Jong 1994): one population per team, each evolving that team's task sequence
+with the GA's operators. A member is scored in the context plan, the best plan so far: it takes its tasks from the
+other teams there (give), and the greedy fill gives them other tasks for the time they win.
 ls: as the GA (memetic): after each round over the teams, the context plan improves itself with local search."""
 import numpy as np
 
-from . import local_search, population, tournament, vary
+from . import give, local_search, population, splice, tournament, vary
 
 
-def cc(p, rng, evals=1500, pop=10, sigma=0.05, seed_plan="greedy", ls=True):
-    x = population(p, rng, pop, seed_plan).reshape(pop, p.teams, -1)
-    best = x[0].copy()  # the context: the best member of each population (the seed plan first)
-    best_f = p.fitness(p.decode(best.ravel()))
+def cc(p, rng, evals=1500, pop=10, seed_plan="greedy", ls=True):
+    x = population(p, rng, pop, seed_plan)
+    best = x[0]  # the context plan (the seed plan first)
+    best_f = p.fitness(best)
+    x = [[plan[k] for plan in x] for k in range(p.teams)]
     f = np.full((p.teams, pop), -np.inf)
     f[:, 0] = best_f
     left = evals - 1
     while left > 0:
         for k in range(p.teams):
-            kids = [vary(p, rng, tournament(rng, x[:, k], f[k]), tournament(rng, x[:, k], f[k]), sigma)
-                    for _ in range(pop - 1)]
-            fk = []
-            for kid in kids:
-                plan = best.copy()
-                plan[k] = kid
-                fk.append(p.fitness(p.decode(plan.ravel())))
+            kids, fk, context = [], [], best
+            for _ in range(pop - 1):
+                route = splice(rng, tournament(rng, x[k], f[k]), tournament(rng, x[k], f[k]))
+                plan = vary(p, rng, give(p, context, k, route), k)
+                kids.append(plan[k])
+                fk.append(p.fitness(plan))
                 if fk[-1] > best_f:
-                    best[k], best_f = kid, fk[-1]
-            x[0, k], x[1:, k] = best[k], kids  # elitism: the context member stays
-            f[k] = [best_f, *fk]
+                    best, best_f = plan, fk[-1]
+            x[k], f[k] = [best[k], *kids], [best_f, *fk]  # elitism: the context member stays
             left -= pop - 1
         if ls and left > 0:
-            seqs, _ = local_search(p, p.decode(best.ravel()), rng, pop)
+            best, best_f = local_search(p, best, rng, pop, best_f)
             left -= pop
-            new = p.encode(seqs).reshape(p.teams, -1)
-            fn = p.fitness(p.decode(new.ravel()))  # the encoding keeps k waypoints: score what it keeps
-            if fn > best_f:
-                best, best_f = new, fn
-                x[0], f[:, 0] = best, best_f
-    return p.decode(best.ravel())
+            for k in range(p.teams):
+                x[k][0], f[k, 0] = best[k], best_f
+    return best
