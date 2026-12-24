@@ -10,6 +10,7 @@
 - [Field operations](Field-operations.md)
 - [Results](Results.md)
 - [Trentino-Alto Adige](Trentino-Alto-Adige.md)
+- [Italian SAR cases](Italian-SAR-cases.md)
 - [Engine integration](Engine-integration.md)
 - [Development](Development.md)
 - [Limits and next steps](Limits-and-next-steps.md)

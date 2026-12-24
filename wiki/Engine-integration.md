@@ -5,7 +5,7 @@ planners use.
 
 | Shared part | Module | sar-foot uses it for | The map uses it for |
 |---|---|---|---|
-| Walking model | `mapengine/walk.py` | `Terrain.graph`: the walking-time graph | every walking overlay (Easiest step, Walking speed, Impassable, Walking time), and `easiest.png` |
+| Walking model | `mapengine/walk.py` | `Terrain.graph`: the walking-time graph | every walking overlay (Easiest step, Walking speed, Impassable, Walking time), and `easiest.pdf` |
 | Walk layers | `mapengine/sar.py` `ground()` | `terrain._build`: elevation, cover, trails, levels, cliffs (then flipped to row 0 south) | the same layers for every server overlay |
 | OSM ways and cover | `mapengine/ways.py`, `osm.py` | the `trail`, `cover` and `levels` layers | the same layers on the server |
 | Koester's categories | `mapengine/sar.py` | the category per cell of the prior (`sarfoot.prior`) | the "SAREnv" overlay (`/sarenv/{z}/{x}/{y}.png`) |

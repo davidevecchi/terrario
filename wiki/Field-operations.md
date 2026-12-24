@@ -8,12 +8,12 @@ The IPP (initial planning point) is known. The teams drive to the trailheads.
 
 1. Pick the SAREnv dataset whose terrain matches the area, or generate one with `sarenv.DataGenerator`
    (`scripts/make_dataset.py`). Without a dataset, use `--point lon,lat`
-   (`python -m sarfoot.run --point lon,lat --victim ... --nodes tasks`).
+   (`python -m sarfoot.run --point lon,lat --victim ...`).
 2. Pick the lost person's category (`--victim`): the mental state first, then the age, then the activity. If two fit, blend
    them (`hunter:0.5,despondent:0.5`).
 3. Give each team its start and its base: `Problem(..., starts=[(row, col), ...], base=[(row, col), ...])` (the
    trailheads; the base defaults to the start). Each route ends at its base in the budget.
-4. Run CC or the GA with `evals=3000`, with `nodes="tasks"`. Each team then gets zones and trail stretches, the units that
+4. Run `climb` with `evals=3000` on the search tasks (the default). Each team then gets zones and trail stretches, the units that
    the TAS cell gives out (Z and L), not a free route (refer to [Search problem](Search-problem.md#search-tasks-nodestasks)).
 5. Give each team its route from `out/routes.geojson` (WGS84 lines). The code does not write GPX: convert the file for a GPS
    device.
@@ -34,7 +34,7 @@ containment a high priority for hikers, hunters and children of 7–12, and a lo
    up. A high ROW calls for more investigation or a larger circle, not for more search in it (Koester p. 313).
 3. Build a new `Problem` on this terrain with the teams' positions as `starts`, the base as
    `base`, and the remaining hours.
-4. Run CC again. Optional: start from another plan: `cc(p, rng, seed_plan=old_plan)`.
+4. Run `climb` again. Optional: improve another plan: `local_search(p, old_plan, rng, evals)`.
 
 **Task status.** The TAS procedure has three: to search, in progress, searched. The task numbers never start again at a new
 shift or day (Z1, Z2, P3, L4). After a negative search by a helicopter, a drone or a dog unit, or at night, the task
@@ -43,7 +43,8 @@ keep the status by hand.
 
 ## 4. Clues
 
-A found item or a sighting: multiply the prior near the clue, normalise again, and plan again.
+A found item or a sighting: multiply the prior near the clue, normalise again, and plan again. How often each clue
+appears, and a better method: [Italian SAR cases](Italian-SAR-cases.md#clues).
 
 ## Settings from the teams
 

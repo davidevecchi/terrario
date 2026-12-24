@@ -29,16 +29,21 @@ are not in git: put your own copies in `sar-foot/docs/` (git ignores `*Koester*.
 - Camacho-Villalón, C. L., Dorigo, M., Stützle, T. (2023). Exposing the grey wolf, moth-flame, whale, firefly, bat,
   and antlion algorithms: six misleading optimization techniques inspired by bestial metaphors. *International
   Transactions in Operational Research* 30(6). (Why GWO is not in sar-foot.)
+- Vidal, T., Crainic, T. G., Gendreau, M., Lahrichi, N., Rei, W. (2012). A hybrid genetic algorithm for multidepot and
+  periodic vehicle routing problems. *Operations Research* 60(3), 611–624.
 - Potter, M. A., De Jong, K. A. (1994). A cooperative coevolutionary approach to function optimization. *PPSN III*,
   LNCS 866.
 - Deb, K., Pratap, A., Agarwal, S., Meyarivan, T. (2002). A fast and elitist multiobjective genetic algorithm:
   NSGA-II. *IEEE TEC* 6(2).
+- Hillis, W. D. (1990). Co-evolving parasites improve simulated evolution as an optimization procedure. *Physica D*
+  42(1–3), 228–234.
+- Mouret, J.-B., Clune, J. (2015). Illuminating search spaces by mapping elites. arXiv:1504.04909.
 - Koza, J. R. (1992). *Genetic Programming*. MIT Press.
 - Burke, E. K. et al. (2013). Hyper-heuristics: a survey of the state of the art. *Journal of the Operational Research
   Society* 64(12).
 - CNSAS (2010). Linee guida ricerca e soccorso persone disperse. Notiziario CNSAS n. 47.
   https://www.cnsas.it/wp-content/uploads/2017/05/linee-guida-n.-47-pdf.pdf (cycles of 2–5 h; a dog unit searches
-  5–7 ha in 2–3 h, a sweep line in 3–5 h; cut lines: Annex C)
+  5–7 ha in 2–3 h, a sweep line in 3–5 h; zone size and borders: p. 17; cut lines: Annex C)
 - Corpo Nazionale dei Vigili del Fuoco (2021). Procedura operativa TAS: ricerca persona. (Zones, paths and points;
   status to search / in progress / searched.)
 - Viswanathan, G. M. et al. (1999). Optimizing the success of random searches. *Nature* 401.

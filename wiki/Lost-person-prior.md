@@ -252,7 +252,7 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
      Koester's examples (p. 318) are 10 %, 95 % and 67 %. Use 0.8 for a full pass, 0.3–0.5 for a hasty search of
      the hub's trails only.
    - `--hub-pod 0` gives the prior before any search: highest at the IPP, with no hole.
-   - The distance and product panels of `poa.png` both show the map after the hub search.
+   - The distance and product panels of `poa.pdf` both show the map after the hub search.
 
 - **Levels**: a bridge or tunnel cell is a road cell with its own walking time, through the portals.
   The map shows the sum of the levels in a cell (a probability of area is a mass, and the map sums to 1).
@@ -293,32 +293,55 @@ python -m sarfoot.agents --point 11.150,46.065 --victim hiker [--tune 90]
 python -m sarfoot.poa --point 11.150,46.065 --model agents
 ```
 
+## A population of different people (`sarfoot.population`)
+
+A prototype. `sarfoot.poa` and the planners do not use it.
+
+The agents above share one parameter set. Here, each person has own **genes**: the weights of one rule for each step
+(`speed`, `persist`, `bearing`, `trail`, `uphill`), the `pace`, `pull` and `before`. The random, route, direction and view-enhancing
+strategies are points of this rule. The founders start in the shares of Hashimoto et al. (2022): random 5.5 %, route 37.7 %,
+direction 55.9 %, view enhancing 0.6 %. These are chances per time step in that paper, thus they are only a start.
+
+**Before getting lost.** The IPP is where the person was last known, not where the person got lost or hurt. Thus each person first
+hikes `before` hours along the trails from the IPP. Only then the time moving starts: Koester's 0 hours is a stop at that place, not at the
+IPP. No source gives the length of the hike. The founders have 0–2 h, and the evolution fits it to the distances.
+
+**Stop model.** Each person draws the time moving from Koester's mobility quartiles. An hour on a cell uses
+PDEN^`pull` hours of this time (`prior.pden`). Thus people stop more at trails, huts and water. `pull` = 0 has no effect of the place. The cost is scaled in each run, so
+that the total time moving stays Koester's.
+
+**Evolution.** Each generation, every person lives on each training area. A person's fitness is the share of the **target**
+where the person stopped, divided by the population's share there, for the distance, the elevation and the category. The
+target is the usual Koester prior of the area before the hub search (`population.target`). Thus rare outcomes reproduce. The
+next generation comes from fitness-proportionate selection and Gaussian mutation. The time moving is not a gene.
+
 ## Outputs of `sarfoot.poa`
 
 - `--point 11.150,46.065 --cell 10` needs no SAREnv dataset (`from_point`, about 20 s). The baseline is the same
   prior on the straight distance.
 - `--dataset ...` uses a SAREnv dataset: its heatmap is the baseline.
-- It writes `poa.png`:
+- It writes `poa.pdf`:
   - row 1: the category, the elevation and the slope;
-  - row 2: the category factor (`prior.pden`, before the raking: no distance or time), Koester's ring mass and the
-    prior, both after the hub search (`--hub-pod`);
-  - row 3, with `--dataset` only: SAREnv's own feature map, its log-normal and its heatmap. Light grey: no data, and
+  - row 2, with `--dataset` only: SAREnv's own feature map, its log-normal and its heatmap. Light grey: no data, and
     in the feature map also within 100 m of the IPP, where the log-normal goes to 0. These cells are left out of the
     sum.
-  - the last two rows (the model only, none for SAREnv): the search steps on the model's prior (`Problem(nodes="tasks")`).
+  - row 3 (row 2 without `--dataset`): the category factor (`prior.pden`, before the raking: no distance or time), Koester's ring mass and the
+    prior, both after the hub search (`--hub-pod`);
+  - the last two rows (the model only, none for SAREnv): the search steps on the model's prior (`Problem`).
     First row: the sight range R and the POD per pass from the cover, and the fastest step into each cell (hasty on the
     trails, at most `search_kmh` off them). Second row: the detectable prior (prior × POD) with the search tasks (zones
-    outlined, trail stretches as dots) and the cooperative coevolution plan (one colour per team, `--teams`, `--evals`;
-    a zone that a team sweeps is filled in its colour), the walk out to each cell and back (the budget as a line), and
+    outlined, trail stretches as black lines, streams and power lines as blue lines, points as triangles; the title gives
+    their numbers and, in brackets, the number of tasks before the cap) and the hill climbing plan (one colour per team, `--teams`, `--evals`;
+    a zone that a team sweeps has its colour), the walk out to each cell and back (the budget as a line), and
     the upper bound's effort (passes per cell).
     Refer to [Search problem](Search-problem.md).
   - The colour bars of rows 2 and 3 give "times more likely than average": the density over its mean in the circle (1 = average).
   - Each panel has a log scale from its 1st to its 99th percentile, with 1 in the middle of the colours. Ticks: 1 and
     3 a side, evenly in the log, the last on the end, 2 significant digits. Arrows: values beyond the scale.
-  - The distance panel (row 2, middle) has the walking-time isochrones (5 min thin, 15 min wider, 30 min wider again)
+  - The distance panel (the model's row, middle) has the walking-time isochrones (5 min thin, 15 min wider, 30 min wider again)
     and, in grey, the cells that a searcher cannot walk. Every panel is clipped to the circle and has Koester's distances
     as dashed rings; the first column labels them in km.
-- It writes `easiest.png`: the easy directions to walk (the "Easiest step" model of the engine).
+- It writes `easiest.pdf`: the easy directions to walk (the "Easiest step" model of the engine).
 - It prints the mass per category, the ROW, the distance quantiles (straight and
   equal-area) and the elevation change (Koester, baseline, model).
 - `--cross` also plans on each prior and scores each plan on both.

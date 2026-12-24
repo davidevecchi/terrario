@@ -22,6 +22,7 @@ Every app in `apps/` uses the engine through a symlink (`apps/<app>/engine -> ..
 | `js/walk.js` | The settings of the walking overlays (heading, slope limit, pin), and the walking time bands. The server calculates all of them. |
 | `js/climbing.js` | The "Climbing routes" overlay (engine server, static set or Overpass). |
 | `js/lines3d.js` | Straight 3D lines in the air (not draped on the terrain). |
+| `js/downloads.js` | The list of downloads in progress (bar, %, size, speed, time left, stalls), for Settings and the apps' panels. |
 | `js/i18n.js`, `js/icons.js` | UI strings (it, en) and the Material Symbols codepoints. |
 | `js/vendor/` | MapLibre GL JS (local copy). |
 | `css/` | `base.css`, `engine.css` and the local fonts (`css/fonts/`). |
@@ -65,7 +66,7 @@ It serves `folder` (default: the current folder) as static files, and these rout
 | `/impassable/{z}/{x}/{y}.png[?limit=40&victim=hiker&lidar=1]` | The cells a walker cannot cross (`walk.impassable`): cliffs, water and, off the trails, ground steeper than `limit`, z 12–13. `lidar=1`: as `/walkspeed`. |
 | `/walktime?lon=&lat=[&to=1&limit=40&victim=hiker]` | The walking time from the pin (`to=1`: to the pin), up to 2 h, on the z12 grid (about 27 m). `limit`: the slope limit in degrees. Binary: Int32 `[W, px0, py0, 0]`, then W × W Uint16 seconds, 65535 = farther. The first pin in an area takes about 20 s, a pin near it about 1 s. |
 | `/osm/climbing?south=&west=&north=&east=` | OSM climbing elements, as Overpass JSON. |
-| `/cache/usage` | The cache's disk use and downloads, for Settings → "Cached data". |
+| `/cache/usage` | The cache's disk use and the downloads in progress of every process, for Settings → "Cached data" and the apps' download lists (`js/downloads.js`). |
 
 The server compresses its JSON and `/walktime` answers with gzip when the client accepts it.
 

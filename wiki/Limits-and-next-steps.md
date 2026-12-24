@@ -23,11 +23,15 @@
   bound (an LP relaxation of the hub problem, or the walk out and back charged to each cell) would tell how much.
 - **Hubs are points.** A team passes a hub; it does not sweep a segment. Dense hubs (150 m) make the routes zigzag
   through rich areas, which is close. A real segment search pattern is a next step.
-- **Memory.** The hub trees need up to ~2.8 GB on a 10 m grid (refer to [Search problem](Search-problem.md#memory)).
+- **No partial task.** With a short budget, a task that does not fit is left out, also if a part of it fits
+  (refer to [Search problem](Search-problem.md#search-tasks-nodestasks)).
+- **Memory.** The hub trees need more than 1 GB on a 10 m grid (refer to [Search problem](Search-problem.md#memory)).
 - **Wetlands** are passable (factor 0.3), and their category is Koester's "water".
 - **Not calibrated.** The walk factors are start values from the literature. The agent parameters were tuned at one
-  point (Povo).
-- **Free parameters of the prior.** `EPS` and `HUB_POD` (`prior.py`) have no source and no sensitivity study. The
+  point (Povo), and Koester's tables do not tell the mix of strategies (refer to
+  [Results](Results.md#scenarios-from-plausible-behaviours---fit)).
+- **Free parameters of the prior.** `EPS` and `HUB_POD` (`prior.py`) have no source. How much a plan loses when they and the find model are wrong: refer to
+  [Results](Results.md#competitive-coevolution-prototype). The
   feature PDENs outside the foot group (climber, dementia, despondent, children) come from their Koester shares over the hikers' US area, and
   their relief factor is the hikers' (Jacobs has no others). Jacobs' PDENs are for a 40 m band; ours is 15 m, so the
   feature factors are probably low (his 20 m values: trails 8, roads 4.5).
@@ -42,5 +46,6 @@
   find the person) is not modelled.
 - **Terrain tables.** Outside temperate mountains only the distances change; the find shares and the status stay
   temperate. Koester has no table for some categories there: the code stops with an error.
-- **US data.** Koester's statistics come from the US (ISRID). The Alps can differ.
+- **US data.** Koester's statistics come from the US (ISRID). The Alps can differ. What Italy publishes, and the clue
+  rates of 434 cases: [Italian SAR cases](Italian-SAR-cases.md).
 - **The map** does not load the routes and does not do the shift-change workflow yet.
