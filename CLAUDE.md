@@ -6,6 +6,9 @@ and `SAREnv/` (git submodule: davidevecchi/SAREnv, branch `terrario`, a fork of 
 of its README). Docs: `README.md` (structure, setup, how to run the terrario engine), `engine/README.md`,
 `apps/README.md`, `sar-foot/README.md` (short) and `wiki/` (the sar-foot wiki, GitHub-wiki page names).
 
+[docs/MAP.md](docs/MAP.md) shows which code depends on which, what to test after a change, and the owner document of each
+topic. Read it first, and update it when a module or a dependency changes.
+
 ## Setup and tests
 
 - One venv at the root: `pip install -r requirements.txt` (editable mapengine, sarenv + `SAREnv/requirements.txt`,
@@ -24,6 +27,7 @@ Before you start a heavy run (planners, grids, video, datasets, tests in paralle
 - Estimate the peak memory of one process. Multiply it by the number of workers, and keep the total below the free memory.
 - If you do not know the peak, run one small case first and measure it (`/usr/bin/time -v`).
 - Do not start several heavy runs at the same time, and this includes runs from subagents and background tasks.
+- Run the test suites one at a time, without parallel workers.
 - Cap the memory of a risky run: `systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0 <command>`.
 - In code, do not load or copy a full dataset or raster in each worker when a window or a shared array is sufficient.
 
@@ -44,6 +48,7 @@ DEM tiles, the SAREnv and walking overlays, `/cache/usage` and the folder's stat
 
 ## Rules
 
+- Paper summaries go in `sar-foot/docs/README.md`: a row in the table and one numbered section for each document.
 - Fonts and icons are always local files. Do not load them from Google Fonts, a CDN or any other web service at runtime.
   Download the `.woff2` files into the repo (the engine: `engine/css/fonts/`; an app: its own `fonts/` folder) and declare them with `@font-face`.
 - The engine's icons are Material Symbols Outlined (`engine/css/fonts/`); spotlines also has Material Symbols Rounded (`apps/spotlines/frontend/fonts/`).
