@@ -747,6 +747,28 @@ def test_report_and_plots(tmp_path=None):
     assert (out / "poa.pdf").read_bytes()[:4] == b"%PDF"
 
 
+def test_wiki_charts(tmp_path=None):
+    """scripts/wiki_charts.py: the charts that need no dataset and no run of final.py draw, and keep the caller's style."""
+    import sys
+    import tempfile
+    from pathlib import Path
+
+    import matplotlib.pyplot as plt
+
+    scripts = str(Path(__file__).resolve().parents[1] / "scripts")
+    sys.path.insert(0, scripts)
+    try:
+        with plt.rc_context():  # the scripts set their own style at import
+            import wiki_charts
+    finally:
+        sys.path.remove(scripts)
+    out, style = Path(tmp_path or tempfile.mkdtemp()), dict(plt.rcParams)
+    for name in ("who-where", "speed", "sight", "case-time", "case-clues"):
+        wiki_charts.draw(name, out / f"{name}.png")
+        assert (out / f"{name}.png").read_bytes()[:4] == b"\x89PNG", name
+    assert dict(plt.rcParams) == style
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):

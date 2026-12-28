@@ -42,6 +42,8 @@ if __name__ == "__main__":
     a = ap.parse_args()
     if bad := set(a.charts) - set(CHARTS):
         ap.error(f"no chart {', '.join(sorted(bad))}")
+    if {"areas", "progress", "off-trails"} & set(a.charts or CHARTS) and not (ROOT / "out/final/runs.csv").exists():
+        ap.error("the charts areas, progress and off-trails need out/final: run scripts/final.py first, or name the other charts")
     out = Path(a.out)
     IMG.mkdir(exist_ok=True)
     for name in a.charts or CHARTS:

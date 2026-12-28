@@ -16,7 +16,7 @@ from matplotlib.colors import (
     ListedColormap,
     LogNorm,
 )
-from matplotlib.patches import Rectangle
+from matplotlib.patches import Circle, Rectangle
 from matplotlib.patheffects import withStroke
 from report_data import AREAS, at_most, load
 
@@ -35,6 +35,7 @@ STYLE = {"font.family": ["Open Sans", "DejaVu Sans"], "font.size": 10, "text.col
          "axes.titlelocation": "left", "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True, "axes.axisbelow": True, "grid.color": GRID, "grid.linewidth": .8,
          "xtick.major.size": 0, "ytick.major.size": 0, "lines.solid_capstyle": "round", "mathtext.fontset": "dejavusans"}
 HEATMAP = LinearSegmentedColormap.from_list("heat", HEAT)
+TEAMS = plt.colormaps["tab10"].colors[:4]  # one colour per team
 HALO = [withStroke(linewidth=2.5, foreground="white")]
 
 
@@ -86,13 +87,13 @@ def who_where():
 
 
 @cache
-def garden(f=2):
+def gardena(f=2):
     return from_sarenv(DEFAULT, "medium", victim="hiker", f=f)
 
 
-def frame(ax, t, title, half=None):
-    """A map around the IPP: the circle, or half km to each side."""
-    (r, c), q = t.start, (half or t.koester["radius_km"] * 1.01) * 1000 / t.cell
+def frame(ax, t, title):
+    """A map of the search circle, with the IPP."""
+    (r, c), q = t.start, t.koester["radius_km"] * 1010 / t.cell
     ax.set(xlim=(c - q, c + q), ylim=(r - q, r + q))
     ax.set_title(title)
     ax.axis("off")
@@ -108,7 +109,7 @@ def scale_bar(ax, t, km=1):
 
 def prior_steps():
     """The distance alone, the ground alone, and the prior: each over its mean in the circle, one colour scale."""
-    t = garden(1)  # the 10 m grid of the model
+    t = gardena(1)  # the 10 m grid of the model
     p, parts = prior.model(t, "hiker")
     n, inside = p.size, t.distance_km() <= t.koester["radius_km"]
     maps = [("1  How far: Koester's distances", parts["radial"]), ("2  Near what: trails, streams, low ground", parts["factor"]), ("3  Together: the prior", p)]
@@ -139,6 +140,10 @@ def speed():
     wood = walk.TABLES["cover"]["wood"]
     for f, c, ls in ((1, BLUE, "-"), (HASTY, ORANGE, "-"), (wood, BLUE, (0, (4, 2))), (SEARCH, ORANGE, (0, (4, 2)))):
         ax.plot(deg, f * v, color=c, ls=ls, lw=2)
+    top = np.degrees(np.arctan(-walk.TOBLER["offset"]))  # Tobler's fastest slope: a small descent
+    ax.axvline(top, color=SOFT, lw=1.2, ls=(0, (4, 3)), zorder=1)
+    ax.plot(top, walk.TOBLER["kmh"], "o", ms=8, color=BLUE, mec="white", mew=1.5, zorder=5)
+    ax.annotate(f"fastest at −{abs(top):.0f}°: a small descent", (top, walk.TOBLER["kmh"]), xytext=(10, 2), textcoords="offset points", va="center", fontsize=9.5, path_effects=HALO)
     ax.legend([plt.Line2D([], [], color=c, lw=2, ls=ls) for c, ls in ((BLUE, "-"), (BLUE, (0, (4, 2))), (ORANGE, "-"), (ORANGE, (0, (4, 2))))],
               ["person, easy trail", "person, wood", "team, easy trail", "team, wood"], frameon=False, fontsize=9, loc="upper left", handlelength=2.2, borderaxespad=0)
     ax.set(xlim=(-40, 40), ylim=(0, 6.4), ylabel="km/h", xlabel="downhill      ←      slope along the step      →      uphill")
@@ -177,7 +182,7 @@ def sight():
         ax.add_patch(Rectangle((0, y - R), length, 2 * R, fc=c, ec="none"))
         at = np.column_stack([rng.uniform(8, length - 8, 400), rng.uniform(y - R + 5, y + R - 5, 400)])
         keep = []
-        for q in at:  # 10 persons, apart from each other and from the walk
+        for q in at:  # 20 persons, apart from each other and from the walk
             if abs(q[1] - y) > 9 and all(np.hypot(*(q - o)) > 20 for o in keep) and len(keep) < 20:
                 keep.append(q)
         seen = np.arange(20) < round(20 * pod)
@@ -201,11 +206,11 @@ def sight():
 
 def shifts():
     """The probability before the search and after each of two CC shifts, with the finds outside the circle (Problem.searched)."""
-    t, maps, routes = garden(), [], None
+    t, maps, routes = gardena(), [], None
     for n in range(3):
         maps.append((t, routes))
         if n < 2:
-            p = Problem(t, 4, 4.0)
+            p = Problem(t, len(TEAMS), 4.0)
             routes = p.expand(ALGOS["cc"](p, np.random.default_rng(0), evals=3000))
             t = p.searched(routes)
             routes = [np.column_stack(np.divmod(c, p.shape[1]))[:, ::-1] for c, _ in p.ground(routes)]
@@ -217,12 +222,13 @@ def shifts():
     for k, ((t, way), title) in enumerate(zip(maps, ("Before the search", "After shift 1", "After shift 2"))):
         ax = fig.add_subplot(grid[0, k])
         axs.append(ax)
-        im = ax.imshow(100 * (1 - t.row) * t.prob / (t.cell / 100) ** 2, origin="lower", cmap=cmap, norm=norm, interpolation="nearest")
-        ax.imshow(np.dstack([np.zeros((*t.prob.shape, 3)), np.clip(1 - hillshade(t, 2), 0, 1) * .25]), origin="lower")
+        im = ax.imshow(np.where(t.distance_km() <= t.koester["radius_km"], 100 * (1 - t.row) * t.prob / (t.cell / 100) ** 2, np.nan), origin="lower", cmap=cmap, norm=norm, interpolation="nearest")
+        ax.imshow(np.dstack([np.zeros((*t.prob.shape, 3)), np.clip(1 - hillshade(t, 2), 0, 1) * .25 * (t.distance_km() <= t.koester["radius_km"])]), origin="lower")
+        ax.add_patch(Circle(t.start[::-1], t.koester["radius_km"] * 1000 / t.cell, fill=False, ec=INK, lw=1.2, ls=(0, (5, 3)), zorder=5))
         if way:
-            ax.add_collection(LineCollection(way, colors="white", linewidths=2, zorder=3))
-            ax.add_collection(LineCollection(way, colors=BLUE, linewidths=1.1, zorder=4))
-        frame(ax, t, title, 1.9)
+            ax.add_collection(LineCollection(way, colors="white", linewidths=2.8, zorder=3))
+            ax.add_collection(LineCollection(way, colors=TEAMS, linewidths=1.5, zorder=4))
+        frame(ax, t, title)
         bar, inside = fig.add_subplot(grid[1, k]), 100 * (1 - t.row)
         bar.barh(0, inside - .4, color=ORANGE, height=1)
         bar.barh(0, 100 - inside, left=inside, color="#d9d9d9", height=1)
@@ -232,6 +238,7 @@ def shifts():
         bar.axis("off")
         print(f"{title}: ROW {t.row:.3f}")
     scale_bar(axs[0], t)
+    fig.legend([plt.Line2D([], [], color=c, lw=2.5) for c in TEAMS], [f"team {k + 1}" for k in range(len(TEAMS))], loc="outside lower center", ncol=len(TEAMS), frameon=False, fontsize=9.5)
     c = fig.colorbar(im, ax=axs, orientation="vertical", shrink=.75, aspect=28, spacing="uniform", ticks=edges[1:-1], format=lambda v, _: f"{v:g}", pad=.01)
     c.set_label("chance that the person is there,\n% per hectare")
     c.outline.set_visible(False)
@@ -257,16 +264,19 @@ def areas():
         for a, c in (("greedy", GREY), ("climb fill", BLUE), ("cc", GREEN)):
             ax.plot(m[a][k], y, "o", ms=9, color=c, mec="white", mew=1.5, zorder=3)
     rows(ax, [AREAS[k] for k in ks])
-    ax.set(xlim=(25, 70), xlabel="find, % of the upper bound (mean of 10 seeds; the axis starts at 25 %)")
+    v = [q for by_area in m.values() for q in by_area.values()]
+    lo, hi = 5 * int(min(v) // 5), 5 * int(max(v) // 5 + 2)
+    ax.set(xlim=(lo, hi), xlabel=f"find, % of the upper bound (mean of {len(x['pos', ks[0], 'cc']['value'])} seeds; the axis starts at {lo} %)")
     ax.legend([plt.Line2D([], [], ls="", marker="o", ms=9, color=c) for c in (GREY, BLUE, GREEN)], ["greedy", "hill climbing + fill", "CC"], ncol=3, frameon=False, fontsize=9.5,
               loc="lower left", bbox_to_anchor=(-.01, 1), handletextpad=.2, columnspacing=1.4)
     return fig
 
 
 def progress():
-    _, curves, _, ks = final()
+    x, curves, _, ks = final()
+    evals = int(x["pos", ks[0], "cc"]["evals"][0])
     fig, ax = plt.subplots(figsize=(8.6, 4), layout="constrained")
-    t = np.linspace(100, 5000, 50)
+    t = np.linspace(evals / 50, evals, 50)
     ends = []
     for a, name, c, ls in (("cc", "CC", GREEN, "-"), ("ga", "GA", ORANGE, "-"), ("aco", "ACO", "#6a4ce2", "-"), ("climb fill", "hill climbing + fill", BLUE, "-"), ("climb", "hill climbing", BLUE, (0, (4, 2)))):
         y = 100 * np.mean([np.mean(curves["pos", k, a], 0) for k in ks], 0)
@@ -276,10 +286,10 @@ def progress():
     for a, b in pairwise(ends):
         b[1] = max(b[1], a[1] + .45)
     for y, at, name, c in ends:
-        ax.plot(5000, y, "o", ms=8, color=c, mec="white", mew=1.5, zorder=5, clip_on=False)
-        ax.annotate(name, (5000, y), (5130, at), va="center", fontsize=9.5, annotation_clip=False)
-    ax.set(xlim=(0, 5000), xlabel="plans tested (fitness evaluations)", ylabel="find, % of the upper bound")
-    ax.set_xticks(range(0, 5001, 1000), [f"{v:,}" for v in range(0, 5001, 1000)])
+        ax.plot(evals, y, "o", ms=8, color=c, mec="white", mew=1.5, zorder=5, clip_on=False)
+        ax.annotate(name, (evals, y), (1.026 * evals, at), va="center", fontsize=9.5, annotation_clip=False)
+    ax.set(xlim=(0, evals), xlabel="plans tested (fitness evaluations)", ylabel="find, % of the upper bound")
+    ax.set_xticks(ticks := range(0, evals + 1, evals // 5), [f"{v:,}" for v in ticks])
     return fig
 
 
@@ -291,7 +301,8 @@ def off_trails():
     hours, near = ({k: np.mean(x[part, k, "cc"]["off_h"]) for k in ks} for part in ("pos", "trails"))
     ks = sorted(ks, key=lambda k: -trail[k] / cc[k])
     fig, axs = plt.subplots(3, 6, figsize=(12, 6), sharex=True, sharey=True, layout="constrained")
-    h = np.linspace(0, 14, 561)
+    end = max(hours.values()) + .5
+    h = np.linspace(0, end, 561)
     for ax, k in zip(axs.flat, ks):
         q = h[h <= hours[k]]
         y = 100 * np.mean([[at_most(f["front"], v) for v in q] for f in j["fronts"] if (f["area"], f["algo"]) == (k, "nsga2")], 0) / value[k]
@@ -302,7 +313,7 @@ def off_trails():
         ax.plot(hours[k], 100, "s", ms=7.5, color=GREEN, mec="white", mew=1.2, clip_on=False, zorder=6)
         ax.set_title(AREAS[k], fontsize=9.5, pad=9)
         ax.set_title(f"{share:.0f} %", fontsize=9.5, pad=9, loc="right", color=SOFT)
-    axs[0, 0].set(xlim=(-.7, 14), ylim=(0, 105), xticks=(0, 5, 10), yticks=(0, 50, 100))
+    axs[0, 0].set(xlim=(-.05 * end, end), ylim=(0, 105), xticks=(0, 5, 10), yticks=(0, 50, 100))
     last = axs[2, 5]
     last.axis("off")
     axs[1, 5].tick_params(labelbottom=True)
@@ -366,7 +377,8 @@ CHARTS = {"who-where": who_where, "prior-steps": prior_steps, "speed": speed, "s
 
 
 def draw(name, path):
-    with plt.rc_context({**plt.rcParamsDefault, "backend": "agg", **STYLE}):
+    default = {k: v for k, v in plt.rcParamsDefault.items() if k != "backend"}  # rc_context does not put the backend back
+    with plt.rc_context(default | STYLE):
         fig = CHARTS[name]()
         fig.savefig(path, dpi=160, facecolor="white", bbox_inches="tight", pad_inches=.12)
         plt.close(fig)
