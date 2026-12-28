@@ -24,6 +24,30 @@
 | `docs/` | The papers and our notes; [docs/README.md](../sar-foot/docs/README.md) summarises each one |
 | `out/` | Outputs. Git ignores new files there. |
 
+## `Problem` arguments
+
+```python
+Problem(terrain, teams=4, hours=4.0, hubs=300, starts=None, base=None, profile="hiker",
+        sight=None, plan=True, nodes="tasks", late=1.0)
+```
+
+- `starts`: one (row, col) per team. Default: the trail or road cell (of a grade that the profile can walk) with the least walk from the IPP, for all (a team comes by road or trail). If a team cannot walk
+  from any to the IPP and back in the shift, the IPP.
+- `late`: the worth of a find at the end of the budget, relative to a find now. Default: 1 (refer to [Metrics](Search-problem.md#metrics)).
+- `base`: one (row, col) per team, where the team must be at the end of the budget. Default: its start. At a shift
+  change, `starts` are the teams' positions and `base` is the base.
+- `profile`: the rescuers' walk profile.
+- `sight`: rows that replace rows of `SIGHT`, for example `{"wood": (30, 0.55)}` for a low-visibility subject. `"way"` is the POD floor on the trails.
+- `plan=False`: stop before the hub trees (GBs on a 10 m grid). The maps, the hubs and `bound()` stay.
+- `nodes="tasks"` (default): plan over search tasks (next section). `nodes="hubs"`: plan over hubs, the benchmark. `hubs` caps their number, by value. Every
+  point task in the reach stays, on top of this number.
+
+## Memory of the hub trees
+
+The hub trees use hubs × nodes in the reach × 8 bytes. A task counts twice, once per direction. On a large grid, 4 processes
+make them, in shared memory (`scipy`'s Dijkstra holds the GIL, so threads do not help). Chegul ("medium" at 10 m, 300
+tasks): 1.2 GB, 13 s.
+
 ## Tests
 
 ```bash

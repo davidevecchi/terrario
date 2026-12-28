@@ -16,6 +16,7 @@ Our lab diary: every experiment before the [final ones](Results.md), oldest code
 | [Plans against an uncertain prior?](#competitive-coevolution-prototype) | More robust, but expensive if the prior is right |
 | [An evolving population of lost persons?](#a-population-of-lost-persons-prototype) | Closer to Koester's tables, not proved on real cases |
 | [Clues: evolve or reweight?](#clues-reweighting-against-evolution) | Reweight |
+| [Why not other rules in the prior?](#dropped-choices-in-the-prior) | No source, or a worse fit to Koester |
 
 ## Search tasks (the default)
 
@@ -306,6 +307,82 @@ The last column is the geometric mean over the cases, ± 1 standard error.
 - **The dark costs much more than the limit to the trails.** The ground must be searched again by day.
 - **NSGA-II is weak at zero exposure.** The walks between its tasks are the fastest ones, and they often leave the trails. A next step: let the plan choose between the fastest walk and the walk on the trails.
 - The model does not know which trails are marked, and the teams walk as fast as by day.
+
+## Dropped choices in the prior
+
+These notes are about the present code, not old experiments. The rules: [Lost-person prior](Lost-person-prior.md).
+
+**The ring mass.**
+
+- SAREnv puts the log-normal f(d) on each cell. A ring at d holds about 2πd cells, so its mass follows d·f(d):
+  a hole at the IPP, and the mass too far out. At Chegul (medium) SAREnv's median find distance is 2.0 km.
+  Koester's in the circle is 1.1 km.
+- Three ways to make his rings flatter were tried and dropped. A blend with an even spread has no source, and the
+  `--eps` share (step 6) already spreads mass evenly. A mix with SAREnv's placement makes a dip at the IPP (SAREnv's
+  part is 0 there). His density to a power γ < 1 has no source and no plain meaning. Hashimoto et al. (2022) fit an agent
+  model to 65 ISRID hikers and leave out the finds within 1 km of the IPP; they give no reason.
+
+  | Hiker, medium circle | median | within 1.1 km | per km²: IPP / 0.6 km / 3 km |
+  |---|---|---|---|
+  | **Koester** | 1.10 km | 50 % | 0.23 / 0.17 / 0.011 |
+  | SAREnv (log-normal f(d) on each cell) | 1.93 km | 18 % | 0 / 0.052 / 0.023 |
+
+  Chegul (`python -m sarfoot.poa`): the prior's equal-area median is 1.19 km. Against SAREnv's heatmap the total variation is 0.458.
+
+**The category factor.**
+
+- Before, the factor was Koester's share over this map's area share to the power 0.5. That power had no source,
+  and drainage got 1.8× a trail.
+
+**The relief rank.**
+
+- The DEM is read 2 km past the grid (step 1), so a cell near the edge ranks against its whole circle. Before,
+  it ranked against the part inside the grid: at Chegul 5.4 % of the circle had another class, and the low
+  points were 6.2 % of the circle instead of 2.8 %.
+
+### Povo: shares per category
+
+- Povo (`python -m sarfoot.poa --point 11.150,46.065`, then with `--no-relief`), share of the prior per
+  category. The old factor (step 3) gave linear 39.9 % and structure 20.0 %:
+
+  | category | Koester | default | `--no-relief` | area |
+  |---|---|---|---|---|
+  | linear | 24.8 % | 52.3 % | 52.1 % | 26.9 % |
+  | field | 13.9 % | 2.6 % | 2.7 % | 9.4 % |
+  | structure | 12.9 % | 19.8 % | 19.8 % | 17.0 % |
+  | road | 12.9 % | 18.8 % | 18.9 % | 16.6 % |
+  | drainage | 11.9 % | 2.7 % | 2.7 % | 3.6 % |
+  | water | 7.9 % | 0.3 % | 0.3 % | 1.0 % |
+  | brush | 5.0 % | 0.0 % | 0.0 % | 0.2 % |
+  | woodland | 6.9 % | 3.4 % | 3.5 % | 25.2 % |
+  | rock | 4.0 % | 0.0 % | 0.0 % | 0.1 % |
+
+### CNSAS radii
+
+The CNSAS 2010 guidelines (Annex B) print find radii too. Medians in km, beside Koester's (temperate mountains):
+
+| CNSAS category | CNSAS | Koester 2008 |
+|---|---|---|
+| Children 1–6 | 0.95 | 0.3 (`child1-3`), 0.8 (`child4-6`) |
+| Children 7–12 | 2.10 | 1.6 (`child7-9`, `child10-12`) |
+| Adolescents 13–15 | 1.80 | 2.1 (`youth`) |
+| Hikers | 2.33 | 3.1 |
+| Hunters | 2.40 | 2.1 |
+| Depressed persons | 1.03 | 1.1 (`despondent`) |
+| Alzheimer | 0.80 | 0.8 (`dementia`) |
+
+CNSAS takes them from Hill (1997) and, for Alzheimer, Koester (2000). So they are **not** Italian data, and they do not
+validate the prior for the Alps. The code does not use them.
+
+## The 30 m rule and plain buildings
+
+Tests of two rules in [Search problem](Search-problem.md#the-problem).
+
+**30 m rule for checks.** It lowers the find by 4–9 % (`cc`, 4 teams, 4 h, one seed, 100–150 evaluations, SAREnv's heatmap as the prior):
+4.9 → 4.6 % on Povo (`small`) and 4.9 → 4.7 % on dataset 21 (`medium`), free teams, for 11–16 checks. To repeat it: set `sarfoot.problem.PASS_M = 0` for the run without the rule.
+
+**Plain buildings.** Val Gardena has 668 of them, and most are houses in a village. A check of the isolated ones (no building within 100 m: 156 more points) did not raise the find: 0.399, against 0.403 without them (`climb` with the fill, 600 evaluations, two seeds; before the present walk model). The CNSAS guidelines name only "malga, casera, ricovero, etc.", not all
+buildings.
 
 ## Findings
 

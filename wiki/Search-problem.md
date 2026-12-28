@@ -52,26 +52,11 @@ Coverage patterns (spiral, lawnmower) do not apply, because they spend the time 
    person inside a hut, shelter, well or cave is found only by a check: a team that walks past finds nobody on that cell. At a lookout the sight model counts too. The 5 minutes (`CHECK_S`) are our assumption: we found no source. `bound()` uses POD 1 on these cells too.
    **A team checks every place that is less than 30 m from its track** (`PASS_M`), at any point of its route, also in a sweep or on the way home. It leaves the track, checks
    and comes back, and the budget includes this time. Each place is checked once, by the first team in the plan that passes. A team that must stay on the trails
-   leaves them only for this. The rule is our decision. It lowers the find by 4–9 % (`cc`, 4 teams, 4 h, one seed, 100–150 evaluations, SAREnv's heatmap as the prior):
-   4.9 → 4.6 % on Povo (`small`) and 4.9 → 4.7 % on dataset 21 (`medium`), free teams, for 11–16 checks. To repeat it: set `sarfoot.problem.PASS_M = 0` for the run without the rule.
+   leaves them only for this. The rule is our decision. It lowers the find by 4–9 % ([test](Results-archive.md#the-30-m-rule-and-plain-buildings)).
    Each route counts the first sighting of a cell once. Sightings by other teams multiply the misses: the gain of a
    sighting is p · POD · Π(1 − POD of the earlier sightings of the cell) (Bayesian search, Stone 1975).
 
-```python
-Problem(terrain, teams=4, hours=4.0, hubs=300, starts=None, base=None, profile="hiker",
-        sight=None, plan=True, nodes="tasks", late=1.0)
-```
-
-- `starts`: one (row, col) per team. Default: the trail or road cell (of a grade that the profile can walk) with the least walk from the IPP, for all (a team comes by road or trail). If a team cannot walk
-  from any to the IPP and back in the shift, the IPP.
-- `late`: the worth of a find at the end of the budget, relative to a find now. Default: 1 (refer to [Metrics](#metrics)).
-- `base`: one (row, col) per team, where the team must be at the end of the budget. Default: its start. At a shift
-  change, `starts` are the teams' positions and `base` is the base.
-- `profile`: the rescuers' walk profile.
-- `sight`: rows that replace rows of `SIGHT`, for example `{"wood": (30, 0.55)}` for a low-visibility subject. `"way"` is the POD floor on the trails.
-- `plan=False`: stop before the hub trees (GBs on a 10 m grid). The maps, the hubs and `bound()` stay.
-- `nodes="tasks"` (default): plan over search tasks (next section). `nodes="hubs"`: plan over hubs, the benchmark. `hubs` caps their number, by value. Every
-  point task in the reach stays, on top of this number.
+The arguments of `Problem`: [Development](Development.md#problem-arguments).
 
 ## The speed of a team
 
@@ -158,8 +143,9 @@ The `tourism`, `amenity`, `place`, `historic`, `military` and `leisure` keys com
 one fails, the plan has no points from its keys and a warning is logged. Dataset 21 (Val Gardena) has 142 point tasks, beside its best 300 zones and
 walks (80 zones, 220 trails, streams and power lines; 20 m cells).
 
-**Not in the list**: a plain `building=yes`. Val Gardena has 668 of them, and most are houses in a village. A check of the isolated ones (no building within 100 m: 156 more points) did not raise the find: 0.399, against 0.403 without them (`climb` with the fill, 600 evaluations, two seeds; before the present walk model). The CNSAS guidelines name only "malga, casera, ricovero, etc.", not all
-buildings. 
+**Not in the list**: a plain `building=yes`. Most are houses in a village, a check of the isolated ones did not raise the
+find ([test](Results-archive.md#the-30-m-rule-and-plain-buildings)), and CNSAS names only "malga, casera, ricovero, etc.".
+
 **Two directions**: a task with a service walk (Z, L) is two nodes, one per end (`Problem.task`,
 `Problem.twin`). The planner picks the end where the team starts.
 
@@ -245,11 +231,5 @@ covers a team can see a wider disk at once (out of a wood into a meadow). The bo
 `Problem.posterior(routes)`: each cell keeps p · Π(1 − p of each sighting). `Problem.searched(routes)` gives the terrain
 for the next shift: the posterior with sum 1, and the higher ROW (`Terrain.row`). Use it to plan the next shift (refer to
 [Field operations](Field-operations.md)).
-
-## Memory
-
-The hub trees use hubs × nodes in the reach × 8 bytes. A task counts twice, once per direction. On a large grid, 4 processes
-make them, in shared memory (`scipy`'s Dijkstra holds the GIL, so threads do not help). Chegul ("medium" at 10 m, 300
-tasks): 1.2 GB, 13 s.
 
 Next: [Planners](Planners.md).

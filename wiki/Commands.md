@@ -105,9 +105,32 @@ On 30 m cells it took 23 minutes with `--jobs 20`, and less than 11 GB. On the 2
 | `--rescuer`, `--teams`, `--hours`, `--evals`, `--seed` | as `sarfoot.run` | The search rows of `poa.pdf`, with the CC plan on the search tasks. The plan needs the task trees: a run on Chegul at 10 m takes about 35 s and 3.2 GB |
 | `--out` | `sar-foot/out` | Output folder |
 
-It writes `poa.pdf`, and prints the mass per category, the ROW (the finds outside the circle), the
-distance quantiles and the elevation change (Koester, baseline, model). The panels of `poa.pdf` are described in
-[Lost-person prior](Lost-person-prior.md#outputs-of-sarfootpoa).
+- `--point 11.150,46.065` needs no SAREnv dataset (`from_point`, about 20 s). The baseline is the same
+  prior on the straight distance.
+- `--dataset ...` uses a SAREnv dataset: its heatmap is the baseline.
+- It writes `poa.pdf`:
+  - row 1: the category, the elevation and the slope;
+  - row 2, with `--dataset` only: SAREnv's own feature map, its log-normal and its heatmap. Light grey: no data, and
+    in the feature map also within 100 m of the IPP, where the log-normal goes to 0. These cells are left out of the
+    sum.
+  - row 3 (row 2 without `--dataset`): the category factor (`prior.pden`, before the raking: no distance or time), Koester's ring mass and the
+    prior;
+  - the last two rows (the model only, none for SAREnv): the search steps on the model's prior (`Problem`).
+    First row: the sight range R and the POD per pass from the cover, and the fastest step into each cell (0.68 × Tobler on the
+    trails, 0.40 × off them). Second row: the detectable prior (prior × POD) with the search tasks (zones
+    outlined, trail stretches as black lines, streams and power lines as blue lines, points as triangles; the title gives
+    their numbers and, in brackets, the number of tasks before the cap) and the CC plan (one colour per team, `--teams`, `--evals`;
+    a zone that a team sweeps has its colour), the walk out to each cell and back (the budget as a line), and
+    the upper bound's effort (passes per cell).
+    Refer to [Search problem](Search-problem.md).
+  - The colour bars of rows 2 and 3 give "times more likely than average": the density over its mean in the circle (1 = average).
+  - Each panel has a log scale from its 1st to its 99th percentile, with 1 in the middle of the colours. Ticks: 1 and
+    3 a side, evenly in the log, the last on the end, 2 significant digits. Arrows: values beyond the scale.
+  - The distance panel (the model's row, middle) has the walking-time isochrones (5 min thin, 15 min wider, 30 min wider again)
+    and, in grey, the cells that a searcher cannot walk. Every panel is clipped to the circle and has Koester's distances
+    as dashed rings; the first column labels them in km.
+- It prints the mass per category, the ROW, the distance quantiles (straight and
+  equal-area) and the elevation change (Koester, baseline, model).
 
 ## `sarfoot.video`: the planners side by side
 

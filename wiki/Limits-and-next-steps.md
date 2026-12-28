@@ -36,7 +36,7 @@
   (refer to [Search problem](Search-problem.md#search-tasks-nodestasks)).
 - **Steep ground.** Off the trails, no team goes on ground steeper than 40° (no study gives one value for this limit). With this rule the find of `climb` changed by −0.7 (21), +1.2 (20),
   −1.3 (Chegul) and −0.3 points (Povo; one run each), and 1–7 % of the prior dropped out of reach: search that ground with climbers or a drone. A 20 m cell can hide a short steep part.
-- **Memory.** The hub trees need more than 1 GB on a 10 m grid (refer to [Search problem](Search-problem.md#memory)).
+- **Memory.** The hub trees need more than 1 GB on a 10 m grid (refer to [Development](Development.md#memory-of-the-hub-trees)).
 - **Wetlands** are passable (factor 0.3), and their category is Koester's "water".
 - **Not calibrated.** The walk factors are start values from the literature.
 - **Free parameters of the prior.** `EPS` (`prior.py`) has no source. How much a plan loses when `EPS` and the find model are wrong: refer to

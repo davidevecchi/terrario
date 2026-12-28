@@ -64,22 +64,8 @@ the book splits them. `--victim` selects the category:
   ROW goes up: row / (row + (1 − row) × the share kept) (`prior.rest_of_world`, p. 313): `Problem.searched`
   does this. The real chance to find the person is POS × (1 − ROW); `sarfoot.run` and `sarfoot.poa` print the ROW.
 
-### The CNSAS radii
-
-The CNSAS 2010 guidelines (Annex B) print find radii too. Medians in km, beside Koester's (temperate mountains):
-
-| CNSAS category | CNSAS | Koester 2008 |
-|---|---|---|
-| Children 1–6 | 0.95 | 0.3 (`child1-3`), 0.8 (`child4-6`) |
-| Children 7–12 | 2.10 | 1.6 (`child7-9`, `child10-12`) |
-| Adolescents 13–15 | 1.80 | 2.1 (`youth`) |
-| Hikers | 2.33 | 3.1 |
-| Hunters | 2.40 | 2.1 |
-| Depressed persons | 1.03 | 1.1 (`despondent`) |
-| Alzheimer | 0.80 | 0.8 (`dementia`) |
-
-CNSAS takes them from Hill (1997) and, for Alzheimer, Koester (2000). So they are **not** Italian data, and they do not
-validate the prior for the Alps. The code does not use them.
+The CNSAS 2010 guidelines print find radii too. CNSAS takes them from Hill (1997) and Koester (2000), so they are not Italian data. They do not validate the prior for
+the Alps, and the code does not use them ([table](Results-archive.md#cnsas-radii)).
 
 ### Marginals, not a map
 
@@ -141,20 +127,8 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
      share, has no step at a quartile, and never rises outward, on every table (`test_density`). In one table (youth, mountains,
      dry) his own shares rise per km²: there the 25 % point is left out. A straight cdf from (0, 0) to his 25 % distance would give 1/d per km², a spike
      that puts 23 % of the circle within 0.5 km; this curve puts 16 % there (hiker).
-   - SAREnv puts the log-normal f(d) on each cell. A ring at d holds about 2πd cells, so its mass follows d·f(d):
-     a hole at the IPP, and the mass too far out. At Chegul (medium) SAREnv's median find distance is 2.0 km.
-     Koester's in the circle is 1.1 km.
-   - Three ways to make his rings flatter were tried and dropped. A blend with an even spread has no source, and the
-     `--eps` share (step 6) already spreads mass evenly. A mix with SAREnv's placement makes a dip at the IPP (SAREnv's
-     part is 0 there). His density to a power γ < 1 has no source and no plain meaning. Hashimoto et al. (2022) fit an agent
-     model to 65 ISRID hikers and leave out the finds within 1 km of the IPP; they give no reason.
-
-     | Hiker, medium circle | median | within 1.1 km | per km²: IPP / 0.6 km / 3 km |
-     |---|---|---|---|
-     | **Koester** | 1.10 km | 50 % | 0.23 / 0.17 / 0.011 |
-     | SAREnv (log-normal f(d) on each cell) | 1.93 km | 18 % | 0 / 0.052 / 0.023 |
-
-     Chegul (`python -m sarfoot.poa`): the prior's equal-area median is 1.19 km. Against SAREnv's heatmap the total variation is 0.458.
+   - SAREnv puts the log-normal f(d) on each cell, which leaves a hole at the IPP and too much mass far out
+     ([comparison and dropped choices](Results-archive.md#dropped-choices-in-the-prior)).
    - A cell with no edge for a walker (steep ground, cliffs, water) takes the walking time of its nearest reachable
      cell: a searcher cannot go there, but a subject falls or drowns there. The category is the soft factor.
 3. **Category factor** (`prior.pden`). Koester's shares are shares of finds. They depend on how much of each
@@ -202,8 +176,6 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
    - So the factors give back Koester's shares on his terrain, and no free power is needed.
    - Result: a trail gets 14× woodland. Chegul (hiker): linear 69.2 % of the prior on 23.3 % of the area, drainage
      4.9 % on 4.7 %. Dementia (`--victim dementia`): linear 50.4 %, woodland 35.9 %.
-   - Before, the factor was Koester's share over this map's area share to the power 0.5. That power had no source,
-     and drainage got 1.8× a trail.
    - **Relief factor** (`prior.relief`, `--relief`, on by default; `--no-relief` removes it). Jacobs (2015)
      compared 622 ISRID finds (hikers, hunters, gatherers, runners) with random points in a 2 km circle around each find. Off the tracks, the
      elevation rank had the strongest effect. Convergence is the drainage category (steps 1 and 3). Divergence
@@ -218,9 +190,6 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
        or stream. So a decay with the track offset has no support.
      - The rank (`mapengine.sar.rank`, shared with the drainages) is the share of sample points in the 2 km circle that are lower (ties count half, flat ground 0.5).
        The samples are on a grid of radius / 16 steps (about 800). Bridges and tunnels get ×1.
-     - The DEM is read 2 km past the grid (step 1), so a cell near the edge ranks against its whole circle. Before,
-       it ranked against the part inside the grid: at Chegul 5.4 % of the circle had another class, and the low
-       points were 6.2 % of the circle instead of 2.8 %.
 4. **Raking** (`prior.rake`, `prior.distance_bins`). The factors move mass inside a ring. So each distance bin is
    scaled back to Koester's share: 8 bins on r between two of his quantiles, their shares from the same cdf (no step
    at a quartile). His rings stay exact after the factors.
@@ -230,21 +199,7 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
      With them, from the Chegul peak the road share piled up on the few roads at middle height.
    - Not the track offset: Jacobs found no decay past about 100 m (see 3). Koester's US offsets (median 100 m for the
      hiker) do not fit the Alps, where most cells are within 50 m of a trail, road or stream.
-   - Povo (`python -m sarfoot.poa --point 11.150,46.065`, then with `--no-relief`), share of the prior per
-     category. The old factor (step 3) gave linear 39.9 % and structure 20.0 %:
-
-     | category | Koester | default | `--no-relief` | area |
-     |---|---|---|---|---|
-     | linear | 24.8 % | 52.3 % | 52.1 % | 26.9 % |
-     | field | 13.9 % | 2.6 % | 2.7 % | 9.4 % |
-     | structure | 12.9 % | 19.8 % | 19.8 % | 17.0 % |
-     | road | 12.9 % | 18.8 % | 18.9 % | 16.6 % |
-     | drainage | 11.9 % | 2.7 % | 2.7 % | 3.6 % |
-     | water | 7.9 % | 0.3 % | 0.3 % | 1.0 % |
-     | brush | 5.0 % | 0.0 % | 0.0 % | 0.2 % |
-     | woodland | 6.9 % | 3.4 % | 3.5 % | 25.2 % |
-     | rock | 4.0 % | 0.0 % | 0.0 % | 0.1 % |
-
+   - The share per category on Povo, with and without the relief factor: [table](Results-archive.md#povo-shares-per-category).
 5. **No search before the plan.** The planners do the hasty search themselves, along the trails from the IPP.
      If a team already searched the hub, use `Problem.searched` for the next plan.
 6. **Mixture.** A share `--eps` (0.05) is spread evenly over the reachable cells. So no reachable cell is ever 0.
@@ -262,31 +217,6 @@ most people are found early (p. 80).
 
 ## Outputs of `sarfoot.poa`
 
-- `--point 11.150,46.065` needs no SAREnv dataset (`from_point`, about 20 s). The baseline is the same
-  prior on the straight distance.
-- `--dataset ...` uses a SAREnv dataset: its heatmap is the baseline.
-- It writes `poa.pdf`:
-  - row 1: the category, the elevation and the slope;
-  - row 2, with `--dataset` only: SAREnv's own feature map, its log-normal and its heatmap. Light grey: no data, and
-    in the feature map also within 100 m of the IPP, where the log-normal goes to 0. These cells are left out of the
-    sum.
-  - row 3 (row 2 without `--dataset`): the category factor (`prior.pden`, before the raking: no distance or time), Koester's ring mass and the
-    prior;
-  - the last two rows (the model only, none for SAREnv): the search steps on the model's prior (`Problem`).
-    First row: the sight range R and the POD per pass from the cover, and the fastest step into each cell (0.68 × Tobler on the
-    trails, 0.40 × off them). Second row: the detectable prior (prior × POD) with the search tasks (zones
-    outlined, trail stretches as black lines, streams and power lines as blue lines, points as triangles; the title gives
-    their numbers and, in brackets, the number of tasks before the cap) and the CC plan (one colour per team, `--teams`, `--evals`;
-    a zone that a team sweeps has its colour), the walk out to each cell and back (the budget as a line), and
-    the upper bound's effort (passes per cell).
-    Refer to [Search problem](Search-problem.md).
-  - The colour bars of rows 2 and 3 give "times more likely than average": the density over its mean in the circle (1 = average).
-  - Each panel has a log scale from its 1st to its 99th percentile, with 1 in the middle of the colours. Ticks: 1 and
-    3 a side, evenly in the log, the last on the end, 2 significant digits. Arrows: values beyond the scale.
-  - The distance panel (the model's row, middle) has the walking-time isochrones (5 min thin, 15 min wider, 30 min wider again)
-    and, in grey, the cells that a searcher cannot walk. Every panel is clipped to the circle and has Koester's distances
-    as dashed rings; the first column labels them in km.
-- It prints the mass per category, the ROW, the distance quantiles (straight and
-  equal-area) and the elevation change (Koester, baseline, model).
+`python -m sarfoot.poa` draws the prior in `poa.pdf`: [Commands](Commands.md#sarfootpoa-the-lost-person-prior).
 
 Next: [Search problem and metrics](Search-problem.md).
