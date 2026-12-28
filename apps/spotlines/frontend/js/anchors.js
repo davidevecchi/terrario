@@ -10,8 +10,10 @@ import { searchState, drawLineState, selectionState } from './state.js';
 import { isTerrainActive } from '../engine/js/map.js';
 import { pickPair3d } from './lines-3d.js';
 import { map, mapLayersReady, setData, showTip, hideTip } from './map.js';
-import { setStatus, setStep, currentStep, searchProgress } from './status.js';
-import { bboxOf, areaSize } from './draw.js';
+import { setStatus, setHint, setStep, currentStep, searchProgress, jobProgress } from './status.js';
+import { bboxOf, areaSize, startArea } from './draw.js';
+import { downloads } from './downloads.js';
+import { formatBytes, formatEta } from '../engine/js/downloads.js';
 import { runCustomPairAnalysis } from './draw-line.js';
 import { lengthRange } from './length.js';
 import { cmapColor, _interp, WISTIA } from './colormaps.js';
@@ -241,7 +243,8 @@ const active = () => area != null && document.getElementById('panel-filters').da
 export function searchAnchors(a) {
     area = a;
     searching = 'start';
-    searchProgress(0, 'Starting…');
+    shown = 0;
+    jobProgress(0, 'Starting…');
     const on = document.getElementById('anchorsOn');
     on.dispatchEvent(new Event('change'));
     rulesChanged();  // new heat URL, the view again: the ready tiles show at once
@@ -337,7 +340,7 @@ async function viewStep() {
     viewCtl = null;
     if (!active()) {
         keep(null);
-        if (document.getElementById('panel-filters').dataset.tab === 'high') setStatus('Anchors: select an area, then Search');
+        if (document.getElementById('panel-filters').dataset.tab === 'high') setStatus(null);
         return;
     }
     const qs = areaParams();  // with the fall rules (ruleParams)
@@ -371,9 +374,12 @@ async function viewStep() {
             loadView();
         }, DSM_POLL_MS);
         const m = kept.lines.size, n = kept.points.size;
-        setStatus(`${n} anchor${n !== 1 ? 's' : ''}, ${m} line${m !== 1 ? 's' : ''} found.`
+        const none = !m && !pending && !outside && !running();  // final: say what to change
+        setStatus((none ? n ? `${n} anchor${n !== 1 ? 's' : ''}, but no line fits the length and tilt.` : 'No anchors in this area.'
+            : `${n} anchor${n !== 1 ? 's' : ''}, ${m} line${m !== 1 ? 's' : ''} found${running() ? ' so far' : ''}.`)
             + (pending ? ` DTM on ${pending} tile${pending !== 1 ? 's' : ''} until the DSM is downloaded.` : '')
-            + (outside ? ' Outside the searched areas: only cached anchors show (Search to prepare this area).' : ''));
+            + (outside ? ' Outside the searched areas: only cached anchors show (Search to prepare this area).' : ''),
+            none && currentStep() !== 'rules' ? {label: 'Edit rules', run: () => setStep('rules')} : null);
     } catch (err) {
         if (err.name !== 'AbortError') setStatus('Error: ' + err.message);
     } finally {
@@ -430,13 +436,13 @@ document.getElementById('anchorsOn').addEventListener('change', () => {
 // / data on the server / to fetch / coarse DEM) show only with the switch in #whereMore. A Highline Search shows the
 // ready tiles at once; the job (/anchors/prefetch) then fetches and prepares the
 // rest, nearest the centre first, and the map follows as tiles get ready. During
-// the job the Search button is its progress bar and the logo's walker walks the line.
+// the job has its card (progress, Stop, downloads) and the logo's walker walks the line.
 const $ = (id) => document.getElementById(id);
 const tab = () => $('panel-filters').dataset.tab;
 const TITLE = document.title;
 const JOB_POLL_MS = 3000, REFRESH_MS = 10000;  // poll the job; redraw heat/view/coverage at most this often
 let est = null, estKey = '', estSeq = 0, covVersion = 0, covUrl = '';
-let searching = false, notifyAtEnd = false, jobShown = false;  // the Search progress (settle)
+let searching = false, notifyAtEnd = false, jobShown = false, lining = false;  // the Search progress (settle)
 let job = null, jobTimer = null, jobWasRunning = false, lastDone = -1, lastRefresh = 0;
 
 const covParams = () => {
@@ -522,11 +528,16 @@ function renderWhere() {
         || (t ? (tab() === 'high' ? `${fmtMin(total)} · ${tiles}` : total ? `${fmtMin(total)} to fetch the LiDAR` : 'LiDAR on the server')
         : box ? 'Asking the server…' : '');
     $('whereSet').classList.toggle('warn', !!est?.error);
-    // Search: its time, off for a too-large area; Stop instead while the job runs
-    if (box) $('searchBtn').disabled = !!est?.error || running();
-    $('searchTime').hidden = !(t && total > 0) || running();
+    // Search: its time, off for a too-large area. The job card: its title and Stop
+    if (box) $('searchBtn').disabled = !!est?.error;
+    $('searchTime').hidden = !(t && total > 0);
+    if (running()) $('jobTitle').textContent = `Highline search · ${job.km2} km²`;
     $('searchTime').textContent = t ? fmtMin(total) : '';
     $('adStop').hidden = !running();
+    if (!running()) stopping = false;
+    $('adStop').disabled = stopping;
+    $('adStop').title = stopping ? 'Stopping…' : 'Stop search';
+    areaHint(t, total);
     // The breakdown
     $('adFetch').style.width = t && total ? `${100 * t.fetch / total}%` : '0';
     $('adPrep').style.width = t && total ? `${100 * t.prep / total}%` : '0';
@@ -545,22 +556,73 @@ function renderWhere() {
     settle();
 }
 
-// A Highline Search's progress on the Search button (status.js searchProgress): the
-// server's job first (fetch and prepare the tiles: TILE_SHARE of the bar), then the
-// view's anchors and lines (the line step), then done. searching: 'start' until the job
-// is asked for, 'on' after; false outside a search (a job resumed after a reload shows too).
-const TILE_SHARE = 0.85;
+// The status line's hint: what to do next, from the area and what the server has for it.
+function areaHint(t, total) {
+    const useView = {label: 'Use the map view', run: () => startArea('view')};
+    if (!searchState.currentBbox) {
+        if (running()) setHint('A search still runs on the server.');
+        else setHint('Where? Draw an area, or', 'idle', useView);
+    } else if (est?.error) setHint(est.error, 'error');
+    else if (!t) setHint('Checking what the server has…', 'loading');
+    else if (total <= 0) setHint('All data is ready: Search is fast here.', 'ready');
+    else {
+        const high = tab() === 'high', sheets = est.dtm[0] + (high ? est.dsm[0] : 0);
+        const fetch = [high && est.osm_missing.length && 'the OSM map', sheets && `${sheets} LiDAR sheet${sheets !== 1 ? 's' : ''}`].filter(Boolean).join(' and ');
+        const prep = `${est.tiles[0]} tile${est.tiles[0] !== 1 ? 's' : ''} to prepare`;
+        setHint(fetch ? `Search first downloads ${fetch}.` : `Data is here, ${prep}.`, 'ready');
+    }
+}
+
+// The job's time left [minutes] and what it does now: [left, what]. The server's estimate of
+// the job at its start (job.parts), with the measured speed where there is one. The OSM region
+// first, if it is missing (its download, then the osmium filter), then the tiles.
+const FILTER_SHARE = 0.1;  // of a region's time: the osmium filter after its download
+const LINES_MIN = 0.1;  // the view's anchors and lines, after the job
+let osmFetched = -1, tiles0 = null, stopping = false, shown = 0;  // osmFetched: the region (job.done) whose download was seen
+function jobLeft() {
+    const p = job.parts, tiles = p.dtm + p.dsm + p.tiles;
+    if (job.stage === 'tiles') {
+        const {done, total} = job, now = Date.now();
+        if (tiles0?.total !== total || done < tiles0.done) tiles0 = {done, total, at: now};
+        const n = done - tiles0.done;  // since the page saw this stage: its speed gives the time left
+        const left = n >= 3 ? (total - done) * (now - tiles0.at) / 60000 / n : total ? tiles * (1 - done / total) : tiles;
+        return [left, `${done} of ${total} tiles`];
+    }
+    if (!job.total) return [p.osm + tiles, 'Starting…'];
+    const d = downloads().find(k => k.id === 'osm/geofabrik');
+    if (d) osmFetched = job.done;
+    const region = p.osm / job.total, later = region * (job.total - job.done - 1) + tiles;
+    const now = d?.eta != null ? d.eta / 60 + region * FILTER_SHARE : osmFetched === job.done && !d ? region * FILTER_SHARE : region;
+    return [now + later, d ? d.idle ? `Map data · no data for ${formatEta(d.idle / 1000)}` : 'Map data'
+        : osmFetched === job.done ? 'Preparing the map data' : 'Getting map data'];
+}
+// The bar: the elapsed part of the whole time (elapsed + left). It never goes back.
+function barAt(left) {
+    const elapsed = (job?.elapsed_s ?? 0) / 60;
+    return shown = Math.max(shown, elapsed / (elapsed + left + LINES_MIN || 1));
+}
+document.addEventListener('downloads', () => { if (running()) settle(); });
+
+// A Highline Search's progress: the server's job first (fetch and prepare the data) on the job
+// card, then the view's anchors and lines (the line step) on the Search button, then done.
+// searching: 'start' until the job is asked for, 'on' after; false outside a search (a job
+// resumed after a reload shows too).
 function settle() {
+    const lines = !running() && searching === 'on' && !!(viewQueued || viewCtl);
     if (running()) {
-        searchProgress(TILE_SHARE * (job.total ? job.done / job.total : 0),
-            job.stage === 'tiles' ? `${job.done} of ${job.total} tiles` : `${job.stage}…`);
+        const [left, what] = jobLeft();
+        jobProgress(barAt(left), stopping ? 'Stopping after the current files…' : `${what} · ${formatEta(left * 60)} left`);
     } else if (searching === 'start') {
-        searchProgress(0, 'Starting…');
-    } else if (searching && (viewQueued || viewCtl)) {
-        searchProgress(TILE_SHARE, 'Computing lines…');
+        jobProgress(0, 'Starting…');
     } else if (searching || jobShown) {
-        searching = jobShown = false;
-        searchProgress(null);
+        jobProgress(null);
+    }
+    if (lines) searchProgress(barAt(0), 'Computing lines…');
+    else if (lining) searchProgress(null);
+    lining = lines;
+    if (!running() && !lines && searching !== 'start' && (searching || jobShown)) {
+        searching = false;
+        shown = 0;
         if (notifyAtEnd) notifyDone();
         notifyAtEnd = false;
     }
@@ -579,7 +641,10 @@ async function startJob(a) {
     } finally {
         if (searching === 'start') searching = 'on';
     }
-    lastDone = -1;
+    lastDone = osmFetched = -1;
+    stopping = false;
+    shown = 0;
+    tiles0 = null;
     setStep(est && !est.error && parts(est).fetch + parts(est).prep > 0 ? 'run' : 'results');
     pollJob();
 }
@@ -594,6 +659,7 @@ async function pollJob() {
         redraw();
     }
     if (running()) {
+        clearTimeout(jobTimer);  // a new search polls while a poll is in flight: one chain only
         jobTimer = setTimeout(pollJob, JOB_POLL_MS);
     } else if (jobWasRunning) finished();
     jobWasRunning = running();
@@ -629,6 +695,8 @@ function notifyDone() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = TITLE; });
 
 $('adStop').addEventListener('click', async () => {
+    stopping = true;  // the server ends the files in progress first
+    renderWhere();
     await fetch('/anchors/prefetch', {method: 'DELETE'}).catch(() => {});
     pollJob();
 });

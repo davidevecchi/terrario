@@ -96,26 +96,6 @@ export function setCustomDemSources(list) {
 // Smoothed heights for slope and shadows: see smoothHeights.
 const smoothCache = new Map();
 
-// A custom link is either an XYZ template ({z}/{x}/{y}) or a TileJSON URL
-// (which also brings bounds/zooms/encoding). Templates are assumed global.
-export async function resolveDemLink(url, encoding) {
-    url = url.trim();
-    if (!/^https?:\/\//.test(url)) throw new Error(t("needHttpUrl"));
-    let def = {tiles: url, minzoom: 0, maxzoom: 14, bounds: null};
-    if (!url.includes("{z}")) {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`TileJSON: HTTP ${res.status}`);
-        const tj = await res.json();
-        if (!tj.tiles?.[0]) throw new Error(t("tileJsonNoTiles"));
-        def = {tiles: new URL(tj.tiles[0], url).href.replace(/%7B/g, "{").replace(/%7D/g, "}"),
-               minzoom: tj.minzoom ?? 0, maxzoom: tj.maxzoom ?? 14, bounds: tj.bounds || null,
-               tileSize: tj.tileSize ?? 256, attribution: tj.attribution};
-        encoding = tj.encoding || encoding;
-        if (tj.name) def.name = tj.name;
-    }
-    return {name: def.name || new URL(url).hostname, encoding, ...def};
-}
-
 // Everything the layer menu lists, best first; `global` ones have no outline.
 export function demSourceList() {
     return [
@@ -125,18 +105,6 @@ export function demSourceList() {
     ];
 }
 const CUSTOM_DEM_COLORS = ["#e040fb", "#00bcd4", "#ff9800", "#8bc34a"];
-
-// Outlines for the "show coverage" toggles, one feature per source name.
-export function demCoverage() {
-    const features = [...(LOCAL_DEM?.coverage.features || [])];
-    for (const s of demSourceList()) {
-        if ((s.kind !== "custom" && s.kind !== "server") || !s.bounds) continue;
-        const [w, s_, e, n] = s.bounds;
-        features.push({type: "Feature", properties: {name: s.name, color: s.color},
-            geometry: {type: "Polygon", coordinates: [[[w, s_], [e, s_], [e, n], [w, n], [w, s_]]]}});
-    }
-    return {type: "FeatureCollection", features};
-}
 
 export const tileLon = (x, z) => x / 2 ** z * 360 - 180;
 export const tileLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;

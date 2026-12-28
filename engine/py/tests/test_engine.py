@@ -349,15 +349,20 @@ def test_walk_slope_direction_and_limits():
     T = walk.graph(_layers(3, 20, elev), 10.0)
     up, down = T[1 * 20 + 5, 1 * 20 + 6], T[1 * 20 + 6, 1 * 20 + 5]
     assert np.isclose(up, 10 / walk.tobler(0.1), rtol=1e-4) and down < up
-    # a 55 degree rock face: the climber crosses it, the hiker does not
-    rock = walk.COVER.index("rock")
+    # an 80 degree slope, on any cover: the climber crosses it, the hiker does not; the same for a flat cliff cell
     elev = np.zeros((3, 20), np.float32)
-    elev[:] = np.arange(20) * 14.0  # slope 1.4
-    lay = _layers(3, 20, elev, cover=np.full((3, 20), rock, np.uint8), trail=np.zeros((3, 20), np.uint8))
+    elev[:] = np.arange(20) * 56.0  # slope 5.6
+    lay = _layers(3, 20, elev, trail=np.zeros((3, 20), np.uint8))
     assert walk.graph(lay, 10.0, "hiker")[20 + 5, 20 + 6] == 0
     assert walk.graph(lay, 10.0, "climber")[20 + 5, 20 + 6] > 0
+    cliff = np.zeros((3, 20), bool)
+    cliff[:, 6] = True
+    flat = _layers(3, 20, trail=np.zeros((3, 20), np.uint8), passable=~cliff, cliff=cliff)
+    for who, crosses in (("hiker", False), ("climber", True)):
+        assert (walk.graph(flat, 10.0, who)[20 + 5, 20 + 6] > 0) == crosses
+        assert walk.impassable(flat, 10.0, who)[1, 6] != crosses
     lay["trail"][1] = 2  # a trail has no slope limit (a switchback on a coarse DEM), only Tobler's slow speed
-    v = max(walk.tobler(1.4) * 0.85, walk.Profile.get("hiker").v_min)
+    v = max(walk.tobler(5.6) * 0.85, walk.Profile.get("hiker").v_min)
     assert np.isclose(walk.graph(lay, 10.0, "hiker")[20 + 5, 20 + 6], 10 / v, rtol=1e-4)
 
 
@@ -516,15 +521,12 @@ def test_easiest_has_no_seams():
 
 
 def test_victims_table():
-    """One victims table (walk_tables.json): each names a walk profile that exists; the agents' parameters are
-    complete where present; the overlay takes any of them."""
+    """One victims table (walk_tables.json): each names a walk profile that exists;
+    the overlay takes any of them."""
     from mapengine import walk
     assert {"hiker", "dementia", "climber"} <= walk.VICTIMS.keys()
     for v in walk.VICTIMS.values():
         assert v["profile"] in walk.TABLES["profiles"]
-        if "agents" in v:
-            assert v["agents"].keys() == {"mix", "persist", "focus", "uphill", "min_h", "pace"}
-            assert abs(sum(v["agents"]["mix"]) - 1) < 1e-6
 
 
 def test_category_buffers():

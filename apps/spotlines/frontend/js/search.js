@@ -30,7 +30,7 @@ export function renderResults(geojson) {
 
 export async function doSearch() {
     if (!searchState.currentBbox) {
-        setStatus('Draw an area first');
+        setStatus(null);
         return;
     }
     // Highline: the anchor finder (heatmap, anchors, lines) inside the area

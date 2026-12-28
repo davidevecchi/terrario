@@ -470,7 +470,7 @@ const EASIEST_SHOW = 15;  // a fan is 16 px at z14: too small to read
 const EASIEST_MAX_TILES = 16;
 
 // km/h -> colour of the walk overlays: mapengine/sar.py SPEED_STOPS (a test checks it).
-const SPEED_LEGEND = {unit: " km/h", stops: [[0, "#440154"], [1.5, "#3e4989"], [3, "#1f9e89"], [4.5, "#6ece58"], [6, "#fde725"]]};
+const SPEED_LEGEND = {unit: " km/h", stops: [[0, "#081d58"], [1.5, "#225ea8"], [3, "#41b6c4"], [4.5, "#c7e9b4"], [6, "#ffffd9"]]};
 
 // The walking overlays: the engine server runs the walk model (mapengine/walk.py: slope, cover, trails, bridges,
 // cliffs, water; /walkspeed, /impassable, /walktime), walk.js holds the settings and draws the time bands.

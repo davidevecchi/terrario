@@ -1,10 +1,18 @@
 # terrario
 
 terrario is a monorepo for outdoor maps. It holds a shared map engine, two web apps that use it, and the
-search-and-rescue (SAR) research of the **resq** project.
+search-and-rescue (SAR) research.
 
-The main contribution of resq is **sar-foot**: route planners for foot search teams in mountain terrain. The
-[wiki](wiki/Home.md) tells how it works.
+The main part of the research is **sar-foot**: it plans the routes of foot teams that search for a lost person in the mountains.
+
+![The search tasks, and two plans for four teams, in Val Gardena](wiki/img/plan.png)
+
+| You are here for… | Go to |
+|---|---|
+| the search-and-rescue project | the [wiki](wiki/Home.md), then [Getting started](wiki/Getting-started.md) |
+| the map engine | [Run the terrario engine](#run-the-terrario-engine), [engine/README.md](engine/README.md) |
+| the web apps | [apps/README.md](apps/README.md) |
+| the code: what depends on what | [docs/MAP.md](docs/MAP.md) |
 
 ## Repository structure
 
@@ -22,7 +30,7 @@ terrario/
 ├── sar-foot/          planners for foot search teams (Python package sarfoot)
 ├── SAREnv/            submodule: our fork of SAREnv (branch terrario), datasets and Koester's tables
 ├── wiki/              the sar-foot wiki
-├── requirements.txt   the Python stack of resq in one install
+├── requirements.txt   the Python stack in one install
 └── CLAUDE.md          notes for Claude Code (and for people)
 ```
 
@@ -47,28 +55,32 @@ Each app has a symlink `engine -> ../../engine`. Thus an app loads the engine's 
 
 | Tool | Version | For |
 |---|---|---|
-| Python | 3.11 or later (we use 3.14) | the engine server, mapengine, sarenv, sarfoot |
+| Python | 3.11 to 3.14 (we use 3.14). Not 3.15 yet: scikit-image (for sarenv) has no wheel for it, and pip then needs a C++ compiler. | the engine server, mapengine, sarenv, sarfoot |
 | A modern browser | WebGL2 | the apps (MapLibre, sun shadows) |
 | `osmium-tool` | 1.15 or later | local Geofabrik extracts (mapengine, SAREnv). Without it, the code uses Overpass. |
-| `git-lfs` | any | the SAREnv datasets (`SAREnv/sarenv_dataset/*/features.geojson`) |
+| `git-lfs` | any | the SAREnv datasets (`SAREnv/sarenv_dataset/*/features.geojson`); install it before the clone |
 | `ffmpeg` | any | `python -m sarfoot.video` only |
 | Node.js | 20 or later | the engine JS tests only |
+| `tectonic` or `latexmk` | any | the PDF of the course report only (or use Overleaf) |
 
 On Fedora: `sudo dnf install osmium-tool git-lfs ffmpeg nodejs`. On Debian/Ubuntu: `sudo apt install osmium-tool
 git-lfs ffmpeg nodejs`.
 
-Disk: the SAREnv datasets use about 2 GB. The shared cache (`~/.cache/mapengine`) keeps at most 8 GB.
+Disk: the SAREnv datasets that sar-foot uses take about 550 MB (all 60: 2.7 GB). The shared cache (`~/.cache/mapengine`) keeps at most 8 GB.
 
 ## Setup
 
 ```bash
-git lfs install                          # once: the SAREnv datasets are LFS files
-git clone --recurse-submodules https://github.com/davidevecchi/terrario.git
+git lfs install                          # once, before the clone: the SAREnv datasets are LFS files (~550 MB)
+git clone -b bio-ai --recurse-submodules https://github.com/davidevecchi/terrario.git
 cd terrario
-python -m venv venv
+python3.14 -m venv venv                  # any Python 3.11–3.14; check with: python3 --version
 source venv/bin/activate
 pip install -r requirements.txt          # mapengine, sarenv, sarfoot, pytest (all editable)
 ```
+
+The clone gets only the SAREnv datasets that sar-foot uses. For another dataset, a clone made before git-lfs was
+installed, or an empty `SAREnv/`, refer to [SAREnv/README.md](SAREnv/README.md#download-and-install).
 
 The apps need only `mapengine` (`pip install -e engine/py`). Spotlines has its own requirements: refer to
 [apps/spotlines/README.md](apps/spotlines/README.md).
@@ -115,7 +127,7 @@ All apps need the engine server.
 cd sar-foot
 python -m sarfoot.run                                            # synthetic scenario, no data needed
 python -m sarfoot.run --dataset ../SAREnv/sarenv_dataset/21      # Val Gardena (Alto Adige)
-python -m sarfoot.poa --point 11.150,46.065 --cell 10            # Koester prior around Povo, no dataset
+python -m sarfoot.poa --point 11.150,46.065                      # Koester prior around Povo, no dataset
 ```
 
 Refer to [sar-foot/README.md](sar-foot/README.md) and the [wiki](wiki/Home.md).

@@ -1,12 +1,10 @@
 [project]
 name = "sarfoot"
 version = "0.1.0"
-description = "Bio-inspired planners (ACO, PSO, GWO, GA, Levy foraging) for foot search teams, on SAREnv's lost-person prior"
+description = "Planners (hill climbing, GA, cooperative coevolution, ACO) for foot search teams, on SAREnv's lost-person prior"
 requires-python = ">=3.11"  # mapengine needs 3.11
-dependencies = ["numpy", "scipy", "matplotlib", "pyproj", "rasterio", "geopandas", "mapengine"]  # pip install -e ../engine/py
-
-[project.optional-dependencies]
-sarenv = ["sarenv"]  # pip install -e ../SAREnv: needed for --dataset
+dependencies = ["numpy", "scipy", "matplotlib", "pyproj", "rasterio", "geopandas", "scikit-image",
+                "mapengine", "sarenv"]  # the last two: pip install -e ../engine/py -e ../SAREnv
 
 [tool.setuptools]
 packages = ["sarfoot", "sarfoot.algos"]

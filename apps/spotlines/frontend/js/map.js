@@ -178,11 +178,6 @@ export function setData(sourceId, features) {
     map.fire('spotlines.setdata', {sourceId});
 }
 
-export function bboxPolygon({south, west, north, east}) {
-    return {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [[
-        [west, south], [east, south], [east, north], [west, north], [west, south]]]}};
-}
-
 export function ringPolygon(ring) {
     return {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [ring]}};
 }

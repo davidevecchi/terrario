@@ -325,7 +325,7 @@ In genere avviene solo in caso di ritrovamento. Viene ordinato il rientro ordina
 
 **Allegato C (pagina 35):** contiene i criteri di delimitazione delle zone di ricerca (in genere elementi naturali/del paesaggio facilmente individuabili)
 
-[Procedura Operativa per il personale TAS \- VVF Trentino (2021)][tas-vvf-2021]   
+[Procedura Operativa per il personale TAS \- VVF, nazionale (2021)][tas-vvf-2021]   
 Non è segnalato alcun algoritmo per quanto riguarda la definizione delle zone a maggiore probabilità di ritrovamento del disperso, si tratta di supposizione educate basate su buon senso, esperienze precedenti e l'opinione di psicologi/esperti del campo.
 
 INFO BY AI

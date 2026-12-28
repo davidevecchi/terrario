@@ -1,7 +1,7 @@
 # Reference documents: summary
 
 This file summarizes the documents in this folder. Each entry says what the document holds in detail and what sar-foot can use.
-The PDF files are the sources. `papers.md` holds the personal reading notes. `papers.pdf` is an export of `papers.md`.
+The PDF files are the sources. `papers.md` holds the personal reading notes.
 The Koester book has its own report: `koester-lost-person-behavior-report.md`.
 
 | File | Type | Pages | Detail in |
@@ -9,9 +9,11 @@ The Koester book has its own report: `koester-lost-person-behavior-report.md`.
 | `2008-Koester_Lost-Person-Behavior.pdf` | Book | 420 | `koester-lost-person-behavior-report.md` |
 | `2023-Koester_LPB-slides.pdf` | Slides | 33 | section 2 |
 | `TerrainProbabilityModelsReport.pdf` | Report (Jacobs, 2015) | 31 | section 3 |
-| `s41598-022-09502-4.pdf` | Paper (Hashimoto et al., 2022) | 12 | section 4 |
+| `2022-Hashimoto_agent‑based-LPB.pdf` | Paper (Hashimoto et al., 2022) | 12 | section 4 |
 | `2025-Grontved_SAREnv.pdf` | Paper (Grøntved et al., 2025) | 18 | section 5 |
-| `papers.md`, `papers.pdf` | Reading notes | 22 (PDF) | section 6 |
+| `papers.md` | Reading notes | - | section 6 |
+| `2026-Hashimoto_searcher-speed.pdf` | Paper (Hashimoto et al., 2026) | 20 | section 8 |
+| `../out/report.pdf` (generated) | Our course report (Dec 25, 2026) | 4 | section 7 |
 
 All sources were read in full, except book pages 371–400 (index and end notes).
 Values marked `?` are doubtful (OCR or an unreadable chart).
@@ -277,7 +279,7 @@ The links are reference links, defined at the end of the file. The four figures 
 - **Phase 6:** closure and data for statistics.
 - **Annex B (pp. 29–34):** typical behavior by age and attitude, to estimate the maximum zone radius. **Annex C (p. 35):** zone limits, usually natural features that are easy to see.
 
-### 6.6 TAS procedure of the Vigili del Fuoco Trentino (2021)
+### 6.6 TAS procedure of the Vigili del Fuoco (national, 2021)
 
 The procedure gives no algorithm for zones of higher probability. They come from common sense, experience and the opinion of psychologists and field experts.
 This is the gap that the sar-foot priors fill.
@@ -317,3 +319,79 @@ so the command post adds drones. The drones see a thermal trace at 07:00 and the
 
 Baselines (lawnmower, spiral, greedy); the heuristic η; synthetic or mined data; WiSARD and the thermal datasets; `inspyred`; the unclear MILP formulation of OSPV;
 two empty headings ("Pheromone updates with restarts", the "marine / drones" list).
+
+## 7. Our course report: *Evolving the Routes of Foot Teams that Search for a Lost Hiker* (2026)
+
+The text is `report/report.tex` (IEEE class). `scripts/final.py` makes the data and `scripts/report.py` the numbers, the figures and the PDF ([how](../../wiki/Commands.md#scriptsfinalpy-and-scriptsreportpy-the-course-report)).
+The result tables are in the wiki: [Final experiments](../../wiki/Results.md#final-experiments). This section has only the argument and the main numbers.
+
+**The numbers are older than the code** (Dec 25: 30 m cells). The PDF says "Draft" in its title until `final.py` runs again. Do not cite a number before that.
+
+**Problem.** A team orienteering problem: 4 teams, 4 hours, 300 tasks per area (zones Z, lines L, points P), and each team comes back to its base. Two questions: do population methods beat a greedy planner and
+a hill climber with the same evaluations, and does NSGA-II give a useful choice between the find and the exposure of the rescuers?
+
+**Method**
+
+- Find (maximize): F(S) = Σ_c p_c · [1 − (1 − d_c)^(m_c)]. p_c: the prior in cell c; d_c: the POD, 0.55–0.83, and 1 at a checked point; m_c: the number of teams that see c. F is a share of Stone's upper bound, which ignores the walks.
+- Exposure (minimize): E(S) = the team-hours off the trails.
+- All methods have the same tasks, simulator, greedy start and four moves (drop, insert, replace, reverse). 5000 evaluations, 10 seeds, 10 areas (4 for tuning, 6 unseen).
+- Tests: Mann–Whitney for one area, Wilcoxon over the areas, Holm's correction, limit 0.05.
+
+```text
+CC:  context = greedy plan;  X[k] = 10 routes of team k
+     repeat: for each team k:
+                 9 times: route = crossover(two tournament winners of X[k])
+                          plan  = fill(move(context with route for k));  fitness(route) = F(plan)
+                 context = best plan so far;  X[k] = context's route + the 9 new routes
+             context = 10 climbing steps from context
+```
+
+**Key numbers**
+
+| Result | Value | Page |
+|---|---|---|
+| Mean F: greedy, climb, climb + fill, GA, CC, ACO (% of the bound) | 50.4, 55.0, 56.5, 56.4, 56.9, 55.6 | 2 |
+| CC against climb + fill | +0.4 points, p = 0.059: not significant | 3 |
+| The greedy fill alone, against the plain climb | +1.5 points, p = 0.008 | 3 |
+| Hypervolume: NSGA-II, weighted climb | 0.526, 0.515 (better on 9 of 10 areas, p = 0.004) | 3 |
+| NSGA-II with a quarter of the exposure of CC | 93 % of the find of CC | 3 |
+| CC only on the trails | 89 % of the find of CC | 3 |
+| The chance to find the person in one shift (CC) | 9–21 % | 4 |
+
+**Lessons** (p. 4): a fair baseline needs the same operators, not only the same evaluations. The fitness can hide or show the value of a method: with SAREnv's discount, CC has no gain. An operator that helps one objective can block
+the other one: the fill adds zones off the trails to the plans of NSGA-II. Unseen areas do not show a weak baseline.
+
+**Limits** (p. 4): the person does not move, the map holds half of the cases, no approach walk, no time for the check of a hut, no turns in a sweep, no containment, dogs or clues, and no data of real searches.
+The exposure is not a full risk model. The six unseen areas are not a clean test for NSGA-II (p. 2). The full list: [Limits and next steps](../../wiki/Limits-and-next-steps.md).
+
+**Use for us**
+
+- By day: the plan only on the trails is a good first choice. `cc`, or `climb` with `fill=1`, is better if the ground off the trails is safe.
+- Code: `sarfoot/algos/` (`cc`, `climb`, `ga`, `aco`; `nsga2.py` with `careful_plans`), `sarfoot/problem.py` (the simulator and the bound), `TRAILS` in `scripts/final.py`.
+- Next steps in the report: a choice between the fastest walk and the trail walk inside NSGA-II (with no exposure it has only 62 % of the find of CC), containment, clues, and a second shift.
+- Open in the report: the names of the authors, the related work and the contributions are still red notes.
+
+## 8. Hashimoto, Aung, Koester, Abaid: speed of search teams (2026)
+
+*Speed, slope, and synchrony: Empirical insights into SAR searcher behavior*, PLOS ONE 21(6), e0339541, [doi:10.1371/journal.pone.0339541](https://doi.org/10.1371/journal.pone.0339541) (CC BY).
+
+**Data** (pp. 3–4): GPS tracks of 13 SAR incidents in Virginia, 2020–2023: 61 tracks (20 hasty, 23 sweep, 18 of 6 sweep teams). Hasty: along a road or trail. Sweep: back and forth in an area.
+Tracks of vehicles are out.
+
+**Method** (p. 5): the fit v = a · e^(b·x), x the slope of a track segment, for uphill and downhill apart, with a bootstrap over tracks and segments.
+
+| | Uphill a (m/s) | Uphill b | Downhill a (m/s) | Downhill b | Median speed (m/s) |
+|---|---|---|---|---|---|
+| Hasty | 1.11 [0.92, 1.27] | −3.21 [−4.49, −1.93] | 1.17 [0.93, 1.39] | 2.94 [1.73, 4.16] | 0.53 |
+| Sweep | 0.93 [0.80, 1.14] | −3.57 [−5.61, −1.98] | 0.97 [0.84, 1.16] | 3.48 [2.12, 5.28] | 0.39 |
+
+(Table 1, bootstrap means and 95 % intervals, p. 9; the medians, p. 8.)
+
+- The slope has the same effect uphill and downhill, and for both tactics (pp. 8–11). R² is only 0.29–0.35.
+- The fit leaves out the segments with zero slope: they are slow, probably pauses (p. 15). The medians include them, and also the slopes.
+- Teammates walk 17 m apart (median), and they react to each other in 2 s (p. 12).
+
+**Limits** (p. 16): only Virginia: mixed forest, moderate relief, many trails. The authors warn against a use in high mountains without a new fit.
+
+**Use for us**: Tobler's formula has the same form (6 km/h, 3.5). So a hasty team is 0.68 × Tobler: (1.11 + 1.17) / 2 = 1.14 m/s = 4.1 km/h. This is `HASTY` in `sarfoot/problem.py`
+([The speed of a team](../../wiki/Search-problem.md#the-speed-of-a-team)). The sweep is 0.57 × Tobler. We do not use it: off the trails a team has 0.40 × Tobler (`SEARCH`), Koester's 2 km/h on flat ground, with the same slope term.

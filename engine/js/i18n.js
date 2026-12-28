@@ -47,7 +47,6 @@ const STRINGS = {
         en: (status) => `Access denied (${status})`,
     },
     loadFailed: {it: "Caricamento non riuscito", en: "Loading failed"},
-    needHttpUrl: {it: "Serve un URL http(s)", en: "An http(s) URL is required"},
     now: {it: "Adesso", en: "Now"},
     walkUp: {it: "In salita", en: "Uphill"},
     walkDown: {it: "In discesa", en: "Downhill"},
@@ -57,11 +56,12 @@ const STRINGS = {
     walkTo: {it: "Verso il pin", en: "To the pin"},
     clear: {it: "Azzera", en: "Clear"},
     clearOverlays: {it: "Ripristina i livelli predefiniti", en: "Restore the default overlays"},
-    tileJsonNoTiles: {it: "TileJSON senza 'tiles'", en: "TileJSON has no 'tiles'"},
     cacheUsage: {it: "Dati in cache sul server", en: "Cached data on the server"},
     total: {it: "Totale", en: "Total"},
     ofBudget: {it: (used, budget) => `${used} di ${budget}`, en: (used, budget) => `${used} of ${budget}`},
     downloading: {it: "Download in corso", en: "Downloading"},
+    dlLeft: {it: (time) => `ancora ${time}`, en: (time) => `${time} left`},
+    dlStalled: {it: (time) => `nessun dato da ${time}`, en: (time) => `no data for ${time}`},
     files: {it: (n) => `${n.toLocaleString("it")} file`, en: (n) => `${n.toLocaleString("en")} file${n === 1 ? "" : "s"}`},
 };
 

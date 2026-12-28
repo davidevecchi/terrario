@@ -1,0 +1,1 @@
+- Ask the CNSAS how long the check of a hut takes (now: 5 min, our assumption)

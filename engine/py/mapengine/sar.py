@@ -132,6 +132,24 @@ def terrain_ranks(bounds, crs, shape, cell, lidar=False):
     return tuple(rank(a, c)[np.ix_(rows, cols)] for a in (z, convergence(z, c)))
 
 
+_tunnel = lambda t: t.get("tunnel") in ("yes", "culvert")
+# (category, test). One buffer for every feature (BUFFER); a cell near several takes the nearest one (its own
+# cells: distance 0), a tie the earlier one in this list: a trail that crosses a stream stays a trail.
+OVERLAYS = [
+    # Koester: trails, power lines, railroads, pipeline rights of way "and other similar linear features". Not
+    # fences or walls: our choice (SAREnv counts them), as a person does not walk along them.
+    ("linear", lambda t: (t.get("highway") in TRAIL
+                          or (t.get("railway") and t["railway"] not in ways.NOT_BUILT | {"platform", "abandoned"})
+                          or t.get("man_made") == "pipeline" or t.get("power") == "line") and not _tunnel(t)),
+    # Koester: small and intermittent streams are "drainage"; canals and irrigation ditches are "water"
+    ("drainage", lambda t: t.get("waterway") == "stream" and not _tunnel(t)),
+    ("water", lambda t: t.get("waterway") in ("canal", "ditch", "drain") and not _tunnel(t)),
+    ("road", lambda t: t.get("highway") in ways.HIGHWAY.keys() - TRAIL and not _tunnel(t)),
+    ("structure", lambda t: ("building" in t or (t.get("man_made") not in (None, "pipeline", "adit", "mineshaft")))
+     and not _tunnel(t)),
+]
+
+
 def categories(cover, elements, bounds, crs, shape, cell, exclude=(), conv_rank=None):
     """uint8 raster (row 0 north) of category indices. cover: engine cover classes (row 0 north). cell: the cell
     size in ground metres (for the buffers). elements: OSM elements (mapengine.ways.fetch), or None: the cover only.
@@ -148,24 +166,8 @@ def categories(cover, elements, bounds, crs, shape, cell, exclude=(), conv_rank=
     out[near(water, max(BUFFER, cell)) & ~water] = CATEGORIES.index("water")  # at least one cell of shore
     if elements is None:
         return out
-    tunnel = lambda t: t.get("tunnel") in ("yes", "culvert")
-    # (category, test). One buffer for every feature (BUFFER); a cell near several takes the nearest one (its own
-    # cells: distance 0), a tie the earlier one in this list: a trail that crosses a stream stays a trail.
-    overlays = [
-        # Koester: trails, power lines, railroads, pipeline rights of way "and other similar linear features". Not
-        # fences or walls: our choice (SAREnv counts them), as a person does not walk along them.
-        ("linear", lambda t: (t.get("highway") in TRAIL
-                              or (t.get("railway") and t["railway"] not in ways.NOT_BUILT | {"platform", "abandoned"})
-                              or t.get("man_made") == "pipeline" or t.get("power") == "line") and not tunnel(t)),
-        # Koester: small and intermittent streams are "drainage"; canals and irrigation ditches are "water"
-        ("drainage", lambda t: t.get("waterway") == "stream" and not tunnel(t)),
-        ("water", lambda t: t.get("waterway") in ("canal", "ditch", "drain") and not tunnel(t)),
-        ("road", lambda t: t.get("highway") in ways.HIGHWAY.keys() - TRAIL and not tunnel(t)),
-        ("structure", lambda t: ("building" in t or (t.get("man_made") not in (None, "pipeline", "adit", "mineshaft")))
-         and not tunnel(t)),
-    ]
     best = np.full(out.shape, np.inf)  # the distance (m) to the nearest feature so far
-    for name, test in overlays:
+    for name, test in OVERLAYS:
         m = ways.mask(elements, bounds, crs, shape, test, exclude)
         if m.any():
             d = ndimage.distance_transform_edt(~m) * cell
@@ -204,7 +206,7 @@ def _osm(bounds, shape, crs="EPSG:3857", first=None):
 def ground(bounds, crs, shape, cell, first=None, lidar=False):
     """The walk layers (walk.graph's) on a grid of `shape` over `bounds` in `crs` (row 0 north; cell: ground metres):
     elev (the engine's DEM: z14 for cells of 15 m or less, else z13; 0 where none), passable (a DEM, no cliff but on
-    a trail), cover (first: e.g. sar-foot's SAREnv areas, then OSM, then WorldCover), trail (grades) and levels
+    a trail), cliff (the cliff cells, open to a climber), cover (first: e.g. sar-foot's SAREnv areas, then OSM, then WorldCover), trail (grades) and levels
     (bridges and tunnels). lidar: the Trentino LiDAR DTM where its sheets are cached (dem.DTM), the DEM in the gaps.
     The one place that makes them: the engine's tiles and routes and sar-foot's terrain.
     Returns (layers, OSM elements, ids of the ways on levels)."""
@@ -212,8 +214,9 @@ def ground(bounds, crs, shape, cell, first=None, lidar=False):
     els, cover = _osm(bounds, shape, crs, first)
     levels, ids = ways.levels(els, bounds, crs, shape)
     trail = ways.trail_grade(els, bounds, crs, shape, ids)
-    passable = ~np.isnan(elev) & ~ways.cliffs(els, bounds, crs, shape, trail)
-    return ({"elev": np.nan_to_num(elev), "passable": passable, "cover": cover, "trail": trail, "levels": levels},
+    seen = ~np.isnan(elev)
+    cliff = ways.cliffs(els, bounds, crs, shape, trail) & seen
+    return ({"elev": np.nan_to_num(elev), "passable": seen & ~cliff, "cliff": cliff, "cover": cover, "trail": trail, "levels": levels},
             els, ids)
 
 
@@ -228,9 +231,9 @@ BLOCK = 4  # walk cells a block (walk.step_speeds)
 MARGIN = 1  # blocks around the tile: the graph's knight moves reach 2 cells, so a block's steps see past the edge
 FAN = 0.45  # a fan's full radius, in blocks
 P_FULL = 3.0  # p (walk.step_fans) of a full-length fan: 3 x as likely as average
-# km/h -> viridis, up to Tobler's top speed (6 km/h at -5 %): a good trail or road, or an easy downhill, is the top
+# km/h -> YlGnBu (reversed), up to Tobler's top speed (6 km/h at -5 %): a good trail or road, or an easy downhill, is the top
 # (engine/js/catalog.js easiestOverlay: the same legend, a test checks it; sar-foot's plot uses it too)
-SPEED_STOPS = [(0, "#440154"), (1.5, "#3e4989"), (3, "#1f9e89"), (4.5, "#6ece58"), (6, "#fde725")]
+SPEED_STOPS = [(0, "#081d58"), (1.5, "#225ea8"), (3, "#41b6c4"), (4.5, "#c7e9b4"), (6, "#ffffd9")]  # YlGnBu reversed: slow dark
 
 
 def easiest_field(layers, cell, victim="hiker", k=BLOCK):
@@ -243,14 +246,14 @@ def easiest_field(layers, cell, victim="hiker", k=BLOCK):
 
 
 def profile(victim="hiker", limit_deg=None):
-    """The victim's walk profile (walk.VICTIMS), its slope limits set to limit_deg if given (the page's setting): the
-    limit off the rock, and on rock too unless the profile climbs steeper there (the climber)."""
+    """The victim's walk profile (walk.VICTIMS), its slope limit set to limit_deg if given (the page's setting); a
+    climber keeps none."""
     from dataclasses import replace
     p = walk.Profile.get(walk.VICTIMS[victim]["profile"])
-    if limit_deg is None:
+    if limit_deg is None or p.max_slope == np.inf:
         return p
     lim = np.tan(np.radians(limit_deg))
-    return replace(p, max_slope=lim, rock_slope=max(p.rock_slope, lim) if p.rock_slope > p.max_slope else lim)
+    return replace(p, max_slope=lim)
 
 
 def _speeds(layers, cell, profile, k):

@@ -7,6 +7,7 @@
 // It fires "basemapchange" once a newly picked basemap's layers are on the map.
 
 import {icoHtml} from "./icons.js";
+import {downloadList, formatBytes} from "./downloads.js";
 import {cacheLabel, setLang, t, tr} from "./i18n.js";
 import {registerWalkProtocols} from "./walk.js";
 import {ACTIVE_BASEMAPS, ACTIVE_OVERLAYS, TILES_CATEGORIES, registerOverlay, sarenvOverlay, easiestOverlay, walkEntries} from "./catalog.js";
@@ -674,7 +675,6 @@ async function renderThumb(desc, center) {
 // sources). Built as a plain DOM node appended to the map container's
 // parent rather than a MapLibre control, so it can be positioned freely by
 // the app's CSS (.layer-switcher).
-const formatBytes = (b) => b < 1e6 ? `${Math.round(b / 1e3)} kB` : b < 1e9 ? `${Math.round(b / 1e6)} MB` : `${(b / 1e9).toFixed(1)} GB`;
 
 function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, defaultOverlays, toggles) {
     const root = document.createElement("div");
@@ -939,10 +939,11 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
         cacheRow.className = "ls-settings-row";
         cacheRow.innerHTML = `<div class="ls-settings-label">${t("cacheUsage")}</div>
             <div class="ls-cache-bar" role="img"></div>
-            <div class="ls-dem-list ls-cache-downloads"></div>
+            <div class="ls-cache-downloads"></div>
             <div class="ls-dem-list"></div>`;
         settings.appendChild(cacheRow);
-        const [bar, downloadList, list] = cacheRow.querySelectorAll(".ls-cache-bar, .ls-dem-list");
+        const [bar, downloadsEl, list] = cacheRow.querySelectorAll(".ls-cache-bar, .ls-cache-downloads, .ls-dem-list");
+        const dlList = downloadList(downloadsEl);
         const line = (name, value, {cls = "", color = null, title = name} = {}) => {
             const row = document.createElement("div");
             row.className = `ls-dem-row ${cls}`;
@@ -965,20 +966,7 @@ function buildLayerSwitcher(map, basemapCatalog, overlayCatalog, defaultBase, de
                 return seg;
             }), Object.assign(document.createElement("span"), {className: "ls-cache-free"}));
             bar.ariaLabel = named.map(([, , label]) => label).join(", ");
-            const speed = downloads.reduce((sum, d) => sum + d.speed, 0);
-            // One row per kind of data: its files together, as one progress bar.
-            const byKind = Map.groupBy(downloads, d => d.id);
-            downloadList.replaceChildren(...(downloads.length ? [line(t("downloading"), `${formatBytes(speed)}/s`, {cls: "ls-cache-total"})] : []),
-                ...[...byKind].map(([id, ds]) => {
-                    const sum = (key) => ds.reduce((acc, d) => acc + (d[key] ?? 0), 0);
-                    const total = ds.every(d => d.total) ? sum("total") : 0;  // 0: some sizes unknown
-                    const row = line(cacheLabel(id), `${t("files", ds.length)} · ${formatBytes(sum("done"))}${total ? ` / ${formatBytes(total)}` : ""} · ${formatBytes(sum("speed"))}/s`,
-                        {title: ds.map(d => d.file).join("\n")});
-                    const progress = document.createElement("progress");
-                    if (total) Object.assign(progress, {max: total, value: sum("done")});  // else indeterminate
-                    row.lastChild.before(progress);
-                    return row;
-                }));
+            dlList.render(downloads);
             // By tile type, in the bar's order: the type, then its kinds when it has more than one.
             const sizeOf = (bytes, files) => `${t("files", files)} · ${formatBytes(bytes)}`;
             const files = items.reduce((sum, i) => sum + i.files, 0);
