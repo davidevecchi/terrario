@@ -1,9 +1,9 @@
 # Planners
 
-![The tasks, the plan of greedy and the plan of CC for four teams, with a time line for each team](img/planners.png)
+![Four plans for the same four teams, from only on the trails to 3.1 hours off them, with the find of each plan](img/planners.png)
 
-*What does a planner add? The same four teams and four hours in Val Gardena. Greedy finds the person with a chance of 34 %, CC with 39 % (3000 evaluations, one seed).
-Blue: on a trail. Orange: off the trails. Green: a zone.*
+*What do the planners give to the coordinator? A choice: more find, or less time off the trails. Val Gardena, four teams, four hours, sheet 7 of the
+[map book](Commands.md#scriptsmapspy-the-map-book). Plan 1 is CC, only on the trails: it finds the person with a chance of 35 %. Plans 2 to 4 are NSGA-II: up to 38 %, with 3 team-hours off the trails.*
 
 Code: `sarfoot/algos/`. Every planner is a function `f(problem, rng, evals, **params) -> hub sequences` (one per
 team). `ALGOS` in `sarfoot/algos/__init__.py` lists them.
