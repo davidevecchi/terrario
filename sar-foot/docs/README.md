@@ -1,7 +1,7 @@
 # Reference documents: summary
 
 This file summarizes the documents in this folder. Each entry says what the document holds in detail and what sar-foot can use.
-The PDF files are the sources. `papers.md` holds the personal reading notes. `papers.pdf` is an export of `papers.md`.
+The PDF files are the sources. `papers.md` holds the personal reading notes.
 The Koester book has its own report: `koester-lost-person-behavior-report.md`.
 
 | File | Type | Pages | Detail in |
@@ -11,7 +11,7 @@ The Koester book has its own report: `koester-lost-person-behavior-report.md`.
 | `TerrainProbabilityModelsReport.pdf` | Report (Jacobs, 2015) | 31 | section 3 |
 | `2022-Hashimoto_agent‑based-LPB.pdf` | Paper (Hashimoto et al., 2022) | 12 | section 4 |
 | `2025-Grontved_SAREnv.pdf` | Paper (Grøntved et al., 2025) | 18 | section 5 |
-| `papers.md`, `papers.pdf` | Reading notes | 22 (PDF) | section 6 |
+| `papers.md` | Reading notes | - | section 6 |
 | `2026-Hashimoto_searcher-speed.pdf` | Paper (Hashimoto et al., 2026) | 20 | section 8 |
 | `../out/report.pdf` (generated) | Our course report (Dec 25, 2026) | 4 | section 7 |
 
