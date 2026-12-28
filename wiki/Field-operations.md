@@ -46,6 +46,11 @@ shift or day (Z1, Z2, P3, L4). After a negative search by a helicopter, a drone 
 stays **to search** for the ground teams. `Problem.searched` lowers the probability there, but it does not hold a status:
 keep the status by hand.
 
+![Three maps: the probability before the search, after the first shift and after the second. The dark trails near the start become pale, and the share outside the circle grows](img/shifts.png)
+
+*Two shifts of four teams in Val Gardena, and nobody is found. Blue: the routes of the last shift (CC). The first shift clears the trails near the start, and the second goes farther out.
+The bars are for the full circle; the maps show its middle. After each shift, the person is more probably **outside** the circle: 50 %, then 62 %, then 68 %. In this example all the teams start again from the base.*
+
 ## 4. Clues
 
 The code has no clue model. By hand: multiply the prior near the clue and normalise it again. The new map does not know the searches that

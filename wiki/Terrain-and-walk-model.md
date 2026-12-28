@@ -61,6 +61,11 @@ OSM comes from a local Geofabrik extract if the region is downloaded, else from 
   edges), and Tobler already makes it slow.
 - The factors are start values from the literature, not calibrated: `engine/py/mapengine/data/walk_tables.json`.
 
+![Left: the walking speed against the slope, the highest on a small descent. Right: the speed on flat ground, from an easy trail to scrub, for a person and for a search team](img/speed.png)
+
+*A slope of 20° costs more than half of the speed. A team is slower than the lost person where the walk is easy, because it looks around
+([the speed of a team](Search-problem.md#the-speed-of-a-team)). On hard ground the two are the same: there, the ground is the limit.*
+
 ## Profiles
 
 | Profile | Trail grades | Steep ground |

@@ -101,7 +101,9 @@ All areas in one run need more memory: we did not measure it.
 
 ## `scripts/wiki_images.py`: the images of this wiki
 
-`python scripts/maps.py && python scripts/wiki_images.py` writes `wiki/img/`. It needs `pdftoppm` (poppler).
+`python scripts/maps.py && python scripts/wiki_images.py` writes all of `wiki/img/`. It needs `pdftoppm` (poppler), and the files of `scripts/final.py` in `out/final/` for the charts of [Results](Results.md).
+
+`python scripts/wiki_images.py speed sight` draws only these charts, without `maps.py`. The names are in `CHARTS` (`scripts/wiki_charts.py`). All the charts take about one minute and 2.2 GB.
 
 ## `sarfoot.poa`: the lost-person prior
 

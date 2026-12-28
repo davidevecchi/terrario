@@ -47,10 +47,19 @@ R1–R4 (the first four random points in Trentino-Alto Adige with a trail within
 | mean rank | – | 4.9 | 3.2 | 2.2 | 1.3 | 3.4 |
 | p | – | < 0.001 | – | 0.004 | < 0.001 | 0.644 |
 
+![The find of greedy, hill climbing with the fill, and CC on the 17 areas. CC is the farthest to the right on each area](img/areas.png)
+
+*The same numbers for three planners. The area changes the score more than the planner does. The lead of CC is small on many areas, and large in Scotland and Aspromonte.*
+
 - **CC is 1.9 points better than `climb` with the fill** (p < 0.001). It has the higher mean on every area, but on a single area the lead is significant only on 3 of 17. The lead is not smaller on the areas that were not used for the choice (2.1 points, against 1.2).
 - **The fill is worth 1.4 points** (p < 0.001). Against the plain `climb`, CC is significantly better on 15 of 17 areas.
 - The GA is also better than `climb` with the fill (+1.3 points, p = 0.004). ACO is better on 4 areas, but not over all of them (p = 0.644), and it is the slowest: 11 s for each run, CC 7 s.
 - CC leads from the start of the run: by 1.1 points after 1000 evaluations, by 1.9 after 5000.
+
+  ![The find against the number of tested plans, for five planners. CC is on top from the start; ACO starts low and passes hill climbing with the fill after about 3000](img/progress.png)
+
+  *The mean of the 17 areas. Hill climbing with the fill stops early. CC still improves a little at 5000. The axis does not start at 0.*
+
 - CC finds 10–36 % more than greedy.
 - **With SAREnv's discount** the differences are small. Against `climb` with the fill: CC +0.4 points (p = 0.060), the GA +0.3 (p = 0.132), ACO −0.6 (p = 0.128). Only the plain `climb` is
   significantly worse (−0.4, p = 0.015). After four hours a find is worth 5 % there. So mostly the first tasks count, and greedy already chooses them well (a probable reason, not tested).
@@ -82,6 +91,10 @@ evaluations in total. Right: CC with all teams on the trails (`p.at_level(1)`). 
 | R3 | 0.383 | 0.440 | 0.443 | **0.451** | 4.4 h | 0.0 h | 89 % | 88 % |
 | R4 | 0.444 | 0.542 | 0.498 | **0.555** | 2.2 h | 0.0 h | 94 % | 92 % |
 | mean | 0.375 | 0.460 | 0.433 | 0.476 | 4.4 h | 0.1 h | 77 % | 75 % |
+
+![One small chart per area: the find against the hours off the trails. On most areas the curve is flat near 100 %, in the Carpathians and in Scotland it rises slowly](img/off-trails.png)
+
+*Is it worth it to leave the trails? In the first two rows, almost nothing or little. In Cazorla and R1, one or two hours are sufficient for most of the find. In the Carpathians and in Scotland, each hour off the trails counts.*
 
 - **NSGA-II is better than the weighted climb on 17 of 17 areas**, and significantly on 17 (over the areas p < 0.001). The difference is small: 0.015 on average.
 - With a quarter of the hours off the trails of the CC plans, it keeps 88 % of their find (37–99 %); with half of them, 94 %. Its best find is 3 % below CC's.

@@ -19,6 +19,7 @@
 | `report/report.tex` | The text of the 4-page course report (IEEE class) |
 | `scripts/report.py` | Its numbers, tables and figures from the files of `final.py`, and the PDF; `report_data.py`: statistics and figures |
 | `scripts/wiki_images.py` | The images of this wiki (`wiki/img/`) |
+| `scripts/wiki_charts.py` | The charts among them: one function per figure |
 | `scripts/maps.py` | The map book: seven A3 sheets |
 | `tests/test_sarfoot.py` | The self-check |
 | `papers/` | The papers and our notes; [papers/README.md](../sar-foot/papers/README.md) summarises each one |

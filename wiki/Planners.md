@@ -35,6 +35,22 @@ python -m sarfoot.run --point 11.150,46.065 --victim hiker --algos cc --evals 50
 The tasks do not depend on the planner: their borders and numbers stay the same for the coordinator. The planner decides who does each task, in which order, and from which end a
 team starts a sweep.
 
+## How CC works
+
+```mermaid
+flowchart LR
+    G["Greedy plan"] --> C["<b>Best plan so far</b><br/>one route per team"]
+    C --> X["<b>One team</b>, with its own<br/>population of 10 routes:<br/>cross two, change one task"]
+    X --> F["Put the new route<br/>in the best plan.<br/>Greedy fills the time left"]
+    F --> S["Score the<br/><b>whole plan</b>"]
+    S -. "better: the new best plan.<br/>Then the next team" .-> C
+    S -- "after the last team" --> H["Local search on<br/>the best plan"]
+    H -. "next round" .-> C
+```
+
+A route has no value alone. It is good only if it fits the routes of the other teams, so CC always scores it inside a full plan. If the new route takes a task of another team, that team loses it.
+The loop stops when the evaluations are used.
+
 ## The planners
 
 The mechanism decides if a method fits, not the animal or the metaphor.
