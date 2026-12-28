@@ -273,8 +273,8 @@ most people are found early (p. 80).
   - row 3 (row 2 without `--dataset`): the category factor (`prior.pden`, before the raking: no distance or time), Koester's ring mass and the
     prior;
   - the last two rows (the model only, none for SAREnv): the search steps on the model's prior (`Problem`).
-    First row: the sight range R and the POD per pass from the cover, and the fastest step into each cell (hasty on the
-    trails, at most `search_kmh` off them). Second row: the detectable prior (prior × POD) with the search tasks (zones
+    First row: the sight range R and the POD per pass from the cover, and the fastest step into each cell (0.68 × Tobler on the
+    trails, 0.40 × off them). Second row: the detectable prior (prior × POD) with the search tasks (zones
     outlined, trail stretches as black lines, streams and power lines as blue lines, points as triangles; the title gives
     their numbers and, in brackets, the number of tasks before the cap) and the CC plan (one colour per team, `--teams`, `--evals`;
     a zone that a team sweeps has its colour), the walk out to each cell and back (the budget as a line), and

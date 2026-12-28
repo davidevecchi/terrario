@@ -1,6 +1,6 @@
 """Walking model on a raster: the time to walk between neighbouring cells.
 
-Speed on an edge: v = Tobler(slope) x ground factor x profile scale (at least v_min).
+Speed on an edge: v = Tobler(slope) x min(ground factor, the profile's pace) x profile scale (at least v_min).
 - on a trail (both cells trail, grade <= the profile's max_grade): factor from the trail grade (1 easy .. 6 hard);
 - else: the harmonic mean of the two cells' cover factors (cover class -> factor; 0 = impassable, e.g. water);
 - off the trails, a slope above max_slope (a hiker: 40 degrees) and a cliff have no edge; a climber has no limit.
@@ -40,7 +40,8 @@ class Profile:
     max_grade: int = 4
     max_slope: float = 0.84  # None (inf): no limit, and the cliffs are open (a climber)
     v_min: float = 0.05
-    v_max: float = float("inf")  # m/s cap, e.g. a search team's pace
+    pace: float = 1.0  # the share of Tobler's speed that this walker takes at most: on a trail (a search team looks around)
+    pace_off: float = 1.0  # and off the trails
 
     def __post_init__(self):
         if self.max_slope is None:
@@ -61,8 +62,8 @@ def tobler(slope):
 
 
 def edge_speed(slope, factor, p):
-    """Speed (m/s) on an edge: Tobler x ground factor x profile scale, between the profile's v_min and v_max."""
-    return np.minimum(np.maximum(tobler(slope) * factor * p.scale, p.v_min), p.v_max)
+    """Speed (m/s) on an edge: Tobler x ground factor x profile scale, at least v_min."""
+    return np.maximum(tobler(slope) * factor * p.scale, p.v_min)
 
 
 def _at(a, dr, dc):
@@ -102,11 +103,11 @@ def graph(layers, cell, profile="hiker"):
         slope = (elev[b] - elev[a]) / run
         fa, fb = cf[a], cf[b]
         factor = np.where((fa > 0) & (fb > 0), 2 * fa * fb / np.maximum(fa + fb, 1e-9), 0)  # harmonic mean
-        limit = p.max_slope
+        factor, limit = np.minimum(factor, p.pace_off), p.max_slope
         if trail is not None:
             g = np.maximum(trail[a], trail[b])
             on = (trail[a] > 0) & (trail[b] > 0) & (g <= p.max_grade)
-            factor = np.where(on, GRADE_FACTOR[g], factor)
+            factor = np.where(on, np.minimum(GRADE_FACTOR[g], p.pace), factor)
             limit = np.where(on, np.inf, limit)
         ok = can[a] & can[b] & (factor > 0) & (np.abs(slope) <= limit)
         if abs(dr) + abs(dc) == 3:  # a knight move must not jump over a one-cell river: its two side cells are free
@@ -132,7 +133,7 @@ def graph(layers, cell, profile="hiker"):
         slope = np.clip(np.diff(z) / run, -p.max_slope, p.max_slope)
         for sgn, a_, b_ in ((1, ids[:-1], ids[1:]), (-1, ids[1:], ids[:-1])):
             s_ = sgn * slope
-            v = edge_speed(s_, GRADE_FACTOR[lv["grade"]], p)
+            v = edge_speed(s_, min(GRADE_FACTOR[lv["grade"]], p.pace), p)
             rows.append(a_)
             cols.append(b_)
             times.append((run / v).astype(np.float32))

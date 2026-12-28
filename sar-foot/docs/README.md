@@ -394,4 +394,4 @@ Tracks of vehicles are out.
 **Limits** (p. 16): only Virginia: mixed forest, moderate relief, many trails. The authors warn against a use in high mountains without a new fit.
 
 **Use for us**: Tobler's formula has the same form (6 km/h, 3.5). So a hasty team is 0.68 × Tobler: (1.11 + 1.17) / 2 = 1.14 m/s = 4.1 km/h. This is `HASTY` in `sarfoot/problem.py`
-([The speed of a team](../../wiki/Search-problem.md#the-speed-of-a-team)). The sweep is 0.57 × Tobler. We do not use it: the cap of 2 km/h is below it on easy ground and gives Koester's rate for a zone.
+([The speed of a team](../../wiki/Search-problem.md#the-speed-of-a-team)). The sweep is 0.57 × Tobler. We do not use it: off the trails a team has 0.40 × Tobler (`SEARCH`), Koester's 2 km/h on flat ground, with the same slope term.

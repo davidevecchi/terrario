@@ -32,8 +32,8 @@ python -m tests.test_sarfoot              # the self-check (or pytest)
 - The prior is Koester's distance rings on the **walking-time** isochrones, times Jacobs' find density per category
   and relief, per subject category (`--victim`). [Lost-person prior](../wiki/Lost-person-prior.md)
 - A team is one searcher. It sees a cell within the sight range of the cover at both ends, and finds a person there
-  with the POD of the cover (Koester's detection experiments). It searches at 2 km/h off the trails, walks at
-  0.68 × Tobler's speed on them (hasty, from GPS tracks of search teams), checks a hut in 5 minutes, and is back at its base in the budget. [Search problem](../wiki/Search-problem.md)
+  with the POD of the cover (Koester's detection experiments). It walks at 0.40 × Tobler's speed off the trails and at
+  0.68 × on them (hasty, from GPS tracks of search teams), checks each hut within 30 m of its track in 5 minutes, and is back at its base in the budget. [Search problem](../wiki/Search-problem.md)
 - **We recommend `cc`: cooperative coevolution with a greedy fill.** Plan over search tasks (zones, lines, points), and plan again at each shift.
   [Planners](../wiki/Planners.md), [Results](../wiki/Results.md)
 

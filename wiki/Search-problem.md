@@ -18,22 +18,26 @@ Code: `sarfoot/problem.py`. One simulator scores every planner. So the compariso
    and a task that another team (or the same one) already has: a task has one owner.
    Each team has a **level** (`Problem.at_level`): free, or only on the trails. A team at the second level does only trail walks and
    places on a trail, and it takes the fastest walk on the trails between them. The default is free.
-4. **Speeds**: off the trails a team searches at `search_kmh` at most (2 km/h, Koester's worked example). On a trail
-   it walks at 0.68 × Tobler's speed: a hasty search (refer to [The speed of a team](#the-speed-of-a-team)). Rough or steep ground is slower than the cap in both cases (Tobler ×
-   cover factor, refer to [Terrain and walk model](Terrain-and-walk-model.md)).
+4. **Speeds**: one walk model for the lost person, the teams and the map overlays. A team has a pace: 0.68 × Tobler's speed on a trail (a hasty
+   search) and 0.40 × off it (refer to [The speed of a team](#the-speed-of-a-team)). If the ground is slower than the pace (a hard trail, scrub), the
+   factor of the ground counts instead ([Terrain and walk model](Terrain-and-walk-model.md)).
 5. **Sightings**: a team acts as one searcher. From cell s it sees cell c when the distance is at most
    min(R_s, R_c). So the vegetation at either end blocks the view. It finds a person in c with POD_c per pass:
    the POD of c's cover, and at least 0.83 on a trail or road.
    When R < cell / 2, the POD is multiplied by 2R / cell, the share of the cell's width that the team sees.
    **Checks**: a team that does a point task stays 5 minutes on the cell of the place (a hut, a malga, a well, a cave, a lookout:
    `terrain.points`) and looks inside. This is one more sighting of that cell with POD 1 (TAS marks a checked point as searched). A
-   team that only passes there sees it with the sight model. The 5 minutes (`CHECK_S`) are our assumption: we found no source. `bound()` uses POD 1 on these cells too.
+   person inside a hut, shelter, well or cave is found only by a check: a team that walks past finds nobody on that cell. At a lookout the sight model counts too. The 5 minutes (`CHECK_S`) are our assumption: we found no source. `bound()` uses POD 1 on these cells too.
+   **A team checks every place that is less than 30 m from its track** (`PASS_M`), at any point of its route, also in a sweep or on the way home. It leaves the track, checks
+   and comes back, and the budget includes this time. Each place is checked once, by the first team in the plan that passes. A team that must stay on the trails
+   leaves them only for this. The rule is our decision. It lowers the find by 4–9 % (`cc`, 4 teams, 4 h, one seed, 100–150 evaluations, SAREnv's heatmap as the prior):
+   4.9 → 4.6 % on Povo (`small`) and 4.9 → 4.7 % on dataset 21 (`medium`), free teams, for 11–16 checks. To repeat it: set `sarfoot.problem.PASS_M = 0` for the run without the rule.
    Each route counts the first sighting of a cell once. Sightings by other teams multiply the misses: the gain of a
    sighting is p · POD · Π(1 − POD of the earlier sightings of the cell) (Bayesian search, Stone 1975).
 
 ```python
 Problem(terrain, teams=4, hours=4.0, hubs=300, starts=None, base=None, profile="hiker",
-        search_kmh=2.0, sight=None, plan=True, nodes="tasks", late=1.0)
+        sight=None, plan=True, nodes="tasks", late=1.0)
 ```
 
 - `starts`: one (row, col) per team. Default: the trail or road cell (of a grade that the profile can walk) with the least walk from the IPP, for all (a team comes by road or trail). If a team cannot walk
@@ -42,7 +46,6 @@ Problem(terrain, teams=4, hours=4.0, hubs=300, starts=None, base=None, profile="
 - `base`: one (row, col) per team, where the team must be at the end of the budget. Default: its start. At a shift
   change, `starts` are the teams' positions and `base` is the base.
 - `profile`: the rescuers' walk profile.
-- `search_kmh`: the speed cap off the trails. `None`: no cap.
 - `sight`: rows that replace rows of `SIGHT`, for example `{"wood": (30, 0.55)}` for a low-visibility subject. `"way"` is the POD floor on the trails.
 - `plan=False`: stop before the hub trees (GBs on a 10 m grid). The maps, the hubs and `bound()` stay.
 - `nodes="tasks"` (default): plan over search tasks (next section). `nodes="hubs"`: plan over hubs, the benchmark. `hubs` caps their number, by value. Every
@@ -60,9 +63,9 @@ has the same form, and nearly the same slope term. So a search team is a slower 
 | Sweep of an area | 3.4 km/h (0.93 m/s up, 0.97 m/s down) | 3.5–3.6 | 0.57 |
 
 - **On a trail** a team walks at 0.68 × Tobler (`HASTY`). On a hard trail (grade 3 and up) the ground is slower than that, and its factor counts instead.
-- **Off the trails** the cap of 2 km/h stays.
+- **Off the trails** a team searches at 0.40 × Tobler (`SEARCH`): 2 km/h on flat ground (Koester's worked example), and slower on a slope. The
+  slope term is Tobler's, because the fit gives nearly the same one for both tactics. The sweep's 0.57 is faster: we do not use it.
 - **The pauses are not in the fit.** The median speeds with the pauses and the slopes are 1.9 km/h (hasty) and 1.4 km/h (sweep). So our times are still optimistic.
-- The effect on the find is small: 0.400 before and 0.399 after on dataset 21 (`climb` with the fill, 300 evaluations, one seed).
 
 ## Search tasks (`nodes="tasks"`)
 
@@ -105,15 +108,15 @@ task to each team for each 2–5 h cycle (the national CNSAS 2010 guidelines and
    gives its longest path, and the rest of the piece (a branch, half of a loop) gives walks of its own. A
    stub that a team sees whole from the other walks (each cell within R) is no task, as for Z; its value goes to the nearest walk.
    A walk **shorter than 10 minutes** (`small_s`: our choice, no source) goes on into the next one: the straightest walk of its kind that starts at one of its ends, if
-   both together take at most 2 h. A stream can go on across a trail. A short side path in the middle of another trail has no end to join, and stays. A walk longer than 2 h
-   is cut, as a sweep. On a trail each step has the time of the walk graph, so up is slower than down. On a
-   line, it is the fastest walk into each cell.
+   both together take at most 2 h. The walks that meet at a junction share its middle cell. A walk uses only the cells of its trail or line, each next to the one before and joined by a step of the walk graph;
+   where there is no step, it is cut. A stream goes on over the trail cells of a crossing (3 at most). A short side path in the middle of another trail has no end to join, and stays. A walk longer than 2 h
+   is cut, as a sweep. Each step has the time of the walk graph, so up is slower than down.
 5. **P**: each OSM place to check (`terrain.points`, below) in the reach, moved to the nearest passable cell within
    2 cells. Places of one kind within 30 m of each other are one task: the team walks from each to the next, 5 minutes for each. CNSAS checks each one, so every point stays in the plan's candidates. The team checks
    it with POD 1 (refer to Checks above).
 6. **Value** (the prize of η): for Z, what its sweep finds inside it (prior × POD of the cells that it sees; a cell outside the zone is
    for another task); for L, the detectable prior within R of the piece; for P,
-   the detectable prior within R of the point, plus the prior on its cell.
+   what its own walk and checks find (each cell once).
 
 The OSM tags of the points (`sarfoot/terrain.py`, `POINTS`):
 

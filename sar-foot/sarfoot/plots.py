@@ -253,7 +253,7 @@ def plot(terrain, base, model, parts, path, victim="hiker", sarenv=False, relief
 def _search_rows(fig, ax, p, circle, plan=None, plan_name="GA"):
     """The search steps (sarfoot.problem) on two rows. First: the sight range R and the POD per pass (SIGHT, from the
     cover; a team sees min(R) of its cell and the target's), and the fastest step into each cell (Tobler on the trails:
-    a hasty search; at most search_kmh off them). Second: the detectable prior (prior x POD) with the hubs (circles, by
+    0.68 x Tobler; 0.40 off them). Second: the detectable prior (prior x POD) with the hubs (circles, by
     prize) or the tasks (zones outlined, trail stretches as black lines, streams and power lines as blue ones, points as
     triangles; a dot at each end of a line), and the plan's routes (one colour per team; a zone that a team sweeps in its colour), the walk out and back (the budget as a line: the reach), and the upper bound's
     effort (passes per cell)."""
@@ -272,8 +272,7 @@ def _search_rows(fig, ax, p, circle, plan=None, plan_name="GA"):
 
     show(ax[0, 0], grid(p.R), "Sight range R (m): a team sees min(R) of both ends", "m", cmap="viridis", vmin=0)
     show(ax[0, 1], grid(p.pod), "POD per pass inside R", "POD", cmap="viridis", vmin=0, vmax=1)
-    cap = f"at most {p.search_kmh:g} km/h off them" if p.search_kmh else "no cap"
-    show(ax[0, 2], grid(p.speed_in() * 3.6), f"Fastest step in (km/h): trails hasty, {cap}", "km/h", cmap="viridis")
+    show(ax[0, 2], grid(p.speed_in() * 3.6), "Fastest step in (km/h): 0.68 x Tobler on a trail, 0.40 off it", "km/h", cmap="viridis")
     det = grid(p.prob * p.pod)
     lo, hi = np.nanpercentile(det[det > 0], [1, 99.9])
     kind = np.array(p.kind)[np.unique(p.task)]  # one node per task (the other direction of a sweep: a later node)

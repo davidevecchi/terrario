@@ -19,7 +19,7 @@ time-dependent probability as future work. It does not discuss ground teams, obs
 
 | | UAV (SAREnv) | Foot team (sar-foot) |
 |---|---|---|
-| Speed | constant, ~10 m/s | Tobler's hiking function × a factor for the trail grade or the cover; off the trails capped at 2 km/h (`search_kmh`, Koester's search rate), on a trail 0.68 × Tobler (a hasty search) |
+| Speed | constant, ~10 m/s | Tobler's hiking function × a factor for the trail grade or the cover; a team takes at most 0.68 × Tobler on a trail (a hasty search) and 0.40 × off it (2 km/h on flat ground, Koester's search rate) |
 | Obstacles | none | cliffs and slopes above 40° (a climber: neither), water |
 | Time | the path length | walking time; trails are fast |
 | Seen area | a camera disk (altitude, FOV) | one searcher: a sight range of 30 m in a wood to 82 m or more in the open, POD 0.55–0.8 per pass (Koester's detection experiments) |

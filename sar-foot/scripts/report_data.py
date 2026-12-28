@@ -218,9 +218,12 @@ def fig_map(p, plans, path):
                     bbox={"boxstyle": "circle,pad=.18", "fc": INK, "ec": "white", "lw": .6})
             h = times / 3600
             bar.add_collection(LineCollection([[(u, k), (v, k)] for u, v in zip(h[:-1], h[1:])], colors=np.where(off[cells[1:]], OFF, ON), linewidths=.9, zorder=2))
-            end, at = 0.0, p.start_hub[k]
-            for i in seq:
-                end, at = end + p.legs[p.level[k]][0][at, i], i
+            for at, i, t0, checks in p.legs_of(plan)[0][k]:
+                for _, _, _, s in checks:  # on the way: before the task ends
+                    bar.plot([(t0 + s[-1] / 2) / 3600], [k], "^", ms=3, color="#ffd42a", mec=INK, mew=.4, zorder=5)
+                if i < p.n_ends:
+                    continue
+                end = t0 + p.legs[p.level[k]][0][at, i] + sum(s[-1] for *_, s in checks)
                 n = p.serv_t[i] / 3600  # the last part of the leg is the task
                 if p.kind[i].startswith("P"):
                     bar.plot([end / 3600 - n / 2], [k], "^", ms=4.2, color="#ffd42a", mec=INK, mew=.5, zorder=5)

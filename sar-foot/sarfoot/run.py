@@ -75,7 +75,6 @@ def main():
     ap = argparse.ArgumentParser(parents=[common()])  # no --dataset and no --point: synthetic
     ap.add_argument("--prior", default="koester", choices=["koester", "sarenv"], help="sarenv: the dataset's heatmap (needs --dataset)")
     ap.add_argument("--coarse", type=int, default=PLAN_F, metavar="F", help=f"cells of F x {GRID_M:g} m (default: %(default)s; 3: a fast trial)")
-    ap.add_argument("--search-kmh", type=float, default=2.0, help="search speed off the trails (on a trail: Tobler, hasty)")
     ap.add_argument("--nodes", default="tasks", choices=["tasks", "hubs"], help="plan over search tasks, or prior peaks (the benchmark)")
     ap.add_argument("--late", type=float, default=1.0, help="worth of a find at the end of the shift, of one now (SAREnv: 0.05)")
     ap.add_argument("--victims", type=int, default=500)
@@ -87,7 +86,7 @@ def main():
 
     t0 = time.time()
     terrain = load(a, a.victim if a.prior == "koester" else None, a.coarse) if a.dataset or a.point else synthetic(seed=a.seed)
-    p = Problem(terrain, a.teams, a.hours, profile=a.rescuer, search_kmh=a.search_kmh, nodes=a.nodes, late=a.late)
+    p = Problem(terrain, a.teams, a.hours, profile=a.rescuer, nodes=a.nodes, late=a.late)
     print(f"grid {terrain.prob.shape} x {terrain.cell:.0f} m, prior in grid {terrain.prob.sum():.1%}, "
           f"{len(np.unique(p.task))} {a.nodes} ({', '.join(f'{n} {k}' for k, n in sorted(Counter(x.split(':')[0] for x in np.array(p.kind)[np.unique(p.task)]).items()))}), "
           f"setup {time.time() - t0:.1f} s")

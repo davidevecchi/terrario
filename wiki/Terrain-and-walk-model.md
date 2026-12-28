@@ -41,7 +41,7 @@ OSM comes from a local Geofabrik extract if the region is downloaded, else from 
 - A knight move needs its two side cells free, so it cannot jump a river one cell wide. A diagonal needs one of
   its two side cells free, so it cannot slip between two blocked cells that touch at a corner.
 - The graph is directed: up differs from down.
-- Speed on an edge: **v = Tobler(s) × ground factor × profile scale**. Tobler: 6·e^(−3.5·|s + 0.05|) km/h.
+- Speed on an edge: **v = Tobler(s) × min(ground factor, pace) × profile scale**. Tobler: 6·e^(−3.5·|s + 0.05|) km/h.
 - On a trail (grade within the profile's limit): the factor is 1.0 … 0.2 by grade.
 - Off the trails: the cover factor (meadow 0.85 … scrub 0.3; water: no edge).
 - Off the trails, there is no edge above the slope limit (hiker 40°), and no edge on an OSM cliff. The climber
@@ -67,9 +67,8 @@ The profiles and the victim → profile table (`victims`) are in `engine/py/mape
 - The rescuers' profile: `--rescuer hiker` or `--rescuer climber`. All the teams of a run share it.
 - The lost person (`--victim`, a Koester category) walks with the profile of the category: the climber with
   `climber`, the others with `hiker`.
-- Off the trails a team searches, and its speed is capped at 2 km/h (`Problem(search_kmh=2.0)`, Koester's worked
-  example). On a trail it walks at Tobler's speed × 0.68, or × the grade factor if that is lower: a hasty search
-  ([The speed of a team](Search-problem.md#the-speed-of-a-team)). The cover factors replace
+- The pace (`Profile.pace` on a trail, `pace_off` off it) is the share of Tobler's speed that a walker takes at most. A person has 1: no limit. A
+  search team has 0.68 on a trail and 0.40 off it ([The speed of a team](Search-problem.md#the-speed-of-a-team)). The cover factors replace
   Tobler's own off-path factor (3/5): do not apply both.
 
 ## What the model ignores

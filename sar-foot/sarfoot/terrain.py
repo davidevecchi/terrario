@@ -61,6 +61,15 @@ class Terrain:
         """(ground cell, level) of the graph's extra nodes (after the H * W ground cells)."""
         return walk.level_nodes({"levels": self.levels or []})
 
+    def speed_in(self, G, keep=True):
+        """(H, W) the fastest step into each cell (m/s) on graph G, of its edges in keep (a bool each; 0: none)."""
+        H, W = self.prob.shape
+        cell = np.concatenate([np.arange(H * W), self.level_nodes()[0]])
+        G, v = G.tocoo(), np.zeros(H * W)
+        (r, c), (y, x) = np.divmod(cell[G.row], W), np.divmod(cell[G.col], W)
+        np.maximum.at(v, cell[G.col], np.hypot(r - y, c - x) * self.cell / G.data * keep)
+        return v.reshape(H, W)
+
     def distance_km(self):
         """(H, W) straight distance (km) from each cell centre to the IPP (koester["ipp_xy"], else the start cell)."""
         H, W = self.prob.shape

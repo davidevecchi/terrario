@@ -409,15 +409,12 @@ def hatch(img, where, share=.25, dark=.45):
 
 
 def fastest(base, m):
-    """The walking speed of the best step into each cell, on the full grid: the walk model without the planners' limits (search_kmh, reach)."""
+    """The walking speed of the best step into each cell, on the full grid: the walk model of a person, without a team's pace."""
     t = base.t
-    n, W = m.size, m.shape[1]
+    n = m.size
     G = t.graph().tocoo()
     ok = (G.row < n) & (G.col < n)  # the ground: no bridges and tunnels
-    i, j = G.row[ok], G.col[ok]
-    v = np.zeros(n)
-    np.maximum.at(v, j, 3.6 * t.cell * np.hypot(i // W - j // W, i % W - j % W) / G.data[ok])
-    v = v.reshape(m.shape)
+    v = 3.6 * t.speed_in(G, ok)
     blocked = walk.impassable(t.layers(), t.cell)
     lim = np.array([0, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6])
     colours = list(_speed_rgb((lim[:-1] + lim[1:]) / 2 / 3.6) / 255)  # the engine's speed colours, at the middle of each class
@@ -439,7 +436,7 @@ def fastest(base, m):
     y = table(p, y, ("fastest step", "km²", "ground", "on trails", "POA"), rows, ((6, "left"), (50, "right"), (72, "right"), (96, "right"), (118, "right")))
     off = ins & (v > 0) & (t.trail == 0)
     p.text(6, y + 2, f"Median: {np.median(v[ins & (t.trail > 0)]):.1f} km/h on the trails, {np.median(v[off]):.1f} km/h off them.", fontsize=7.8, va="top", fontweight="bold")
-    p.text(6, y - 3, "A team that searches off the trails is slower: the planners use at most 2 km/h there.\nA path or a road is one cell wide, mostly a thin pale line.", fontsize=6.8, color=GREY, va="top", linespacing=1.4)
+    p.text(6, y - 3, "A team that searches off the trails is slower: the planners use 0.40 x Tobler's speed there.\nA path or a road is one cell wide, mostly a thin pale line.", fontsize=6.8, color=GREY, va="top", linespacing=1.4)
     y = heading(p, y - 14, "Base map")
     legend(p, y, [*key("rings", "ipp"), Patch(fc=".9", ec=".2", hatch="/////", hatch_linewidth=2.2, lw=0, label="no step into it"),
                   Patch(fc=colours[5], ec="#5a6468", hatch="/////", lw=0, label="too steep to climb straight:\nthe speed along the slope")], 2)
@@ -596,7 +593,7 @@ def drawing(p, plan):
     for ids, (c, _) in zip(p.feasible(plan), p.expand(plan)):
         zones = [i for i in ids if p.kind[i] == "Z"]
         teams.append((xy(p.node_cell[c]), off[c[1:]], list(shapely.transform(zone_polygons(p, zones), m_)),
-                      [(xy(p.hubs[[i]])[0], p.kind[i][2:]) for i in ids if p.kind[i].startswith("P:")]))
+                      [(xy(np.array([g]))[0], what) for g, what in p.points if g in c[1:][c[1:] == c[:-1]]]))  # every check, also those on the way
     return teams
 
 

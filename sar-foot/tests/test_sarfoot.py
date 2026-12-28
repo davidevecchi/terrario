@@ -1,6 +1,9 @@
 """python -m tests.test_sarfoot (or pytest): the simulator's sums and every planner's routes."""
+from dataclasses import replace
+
 import numpy as np
 import pytest
+from mapengine import walk
 from scipy.sparse.csgraph import dijkstra
 
 from sarfoot import ALGOS, Problem, synthetic
@@ -14,7 +17,7 @@ def gentle(n=50):
 
 
 def test_all():
-    t = synthetic(n=50, seed=1)
+    t = gentle()
     p = Problem(t, teams=3, hours=1.5, hubs=80, nodes="hubs")
     W = t.prob.shape[1]
     ub = p.bound()
@@ -36,7 +39,6 @@ def test_all():
     assert fit["aco"] > fit["random"], fit
 
     # POD = 1 and R = cell / 2, one team: it sees its own cells only, and POS is the prior summed over them
-    from mapengine import walk
     p1 = Problem(t, teams=1, hours=1.0, hubs=40, nodes="hubs", sight={c: (15.0, 1.0) for c in walk.COVER})
     routes = p1.expand(ALGOS["greedy"](p1))
     assert np.isclose(p1.score(routes)["pos"], t.prob.ravel()[np.unique(routes[0][0])].sum())
@@ -71,7 +73,6 @@ def test_places():
 def test_sight():
     """A team sees min(R_source, R_target): 82 m across a meadow, 30 m into a wood from anywhere. The POD is the
     target's, at least SIGHT["way"] on a trail. Two sightings of one cell multiply their misses."""
-    from mapengine import walk
     t = synthetic(n=50, seed=1)  # trails: row 25 and the diagonal
     t.cover = np.full(t.prob.shape, walk.COVER.index("meadow"), np.uint8)
     t.cover[:, 30:] = walk.COVER.index("wood")
@@ -96,7 +97,6 @@ def test_sight():
 
 def test_start_and_late():
     """The teams start on the trail cell with the least walk from the IPP, not on a cut-off one. late=1: the fitness is pos; late < 1: lower, by the discount."""
-    from dataclasses import replace
     t = gentle()
     r, c = np.nonzero((t.trail > 0) & t.passable)
     ipp = 29, 36  # off the trails
@@ -131,7 +131,7 @@ def test_start_and_late():
 def test_levels():
     """A team at level 1 stays on the trails, its free colleague does not; NSGA-II mixes them, and its front reaches 0 h."""
     from sarfoot.algos.nsga2 import nsga2, off_trail, off_trail_h
-    p = Problem(synthetic(n=50, seed=1), teams=2, hours=1.5, hubs=60)
+    p = Problem(gentle(), teams=2, hours=2.5, hubs=60)
     off, q = off_trail(p), p.at_level([0, 1])
     for plan in (ALGOS["greedy"](q), ALGOS["cc"](q, np.random.default_rng(0), evals=200)):
         assert q.feasible(plan) == plan and plan[1]
@@ -197,7 +197,6 @@ def test_stretches():
         r, c = np.divmod(w, 50)
         assert t.trail.flat[w].all() and w[-1] == p.exit[i] and (np.maximum(abs(np.diff(r)), abs(np.diff(c))) == 1).all()
         assert np.isclose(np.asarray(p.G[w[:-1], w[1:]]).sum(), p.serv_t[i])
-    from dataclasses import replace
     t2 = replace(t, trail=np.zeros_like(t.trail))  # a stub of 2 cells, all within R of the trail: no task, no value lost
     t2.trail[25, 5:45] = 1
     t2.trail[26:28, 20] = 1
@@ -219,12 +218,12 @@ def test_short_walks_join():
     same cells in the tasks, the same zones."""
     t = synthetic(n=50, seed=1)
     t.trail[:] = 0
-    t.trail[25:27, 5:45] = t.trail[5:45, 24:26] = 1  # a crossing: one walk along the row, one on each side of it
+    t.trail[25:27, 5:45] = t.trail[5:45, 24:26] = 1  # a crossing: four arms, joined two and two, straight on
     p = Problem(t, teams=2, hours=4.0, hubs=500, plan=False)
     det = (p.prob * p.pod).reshape(p.shape)
     apart, joined = p._tasks(det, small_s=0, sweep_s=1e5), p._tasks(det, small_s=1e5, sweep_s=1e5)
     walks = [[(np.r_[n, c], x) for n, (c, x), k in zip(q[0], q[2], q[5]) if k == "L"] for q in (apart, joined)]
-    assert (len(walks[0]), len(walks[1])) == (3, 2) and joined[5].count("Z") == apart[5].count("Z")
+    assert (len(walks[0]), len(walks[1])) == (4, 2) and joined[5].count("Z") == apart[5].count("Z")
     for w, x in walks[1]:
         assert len(set(w)) == len(w) and t.trail.flat[w].all() and np.isclose(np.asarray(p.G[w[:-1], w[1:]]).sum(), x[-1])
         assert (np.asarray(p.G[w[:-1], w[1:]]) > 0).all()
@@ -253,7 +252,7 @@ def test_points_and_cuts():
     t.points = [(10 * W + 15, "hut")]
     t.cuts = np.zeros_like(t.passable)
     t.cuts[:, 35] = True
-    p = Problem(t, teams=2, hours=1.5, hubs=500, nodes="tasks")
+    p = Problem(t, teams=2, hours=3.0, hubs=500, nodes="tasks")
     i = p.kind.index("P:hut")
     assert p.hubs[i] == 10 * W + 15 and p.prize[i] > 0
     zones = [a for a, k in zip(p.area, p.kind) if k == "Z"]
@@ -280,6 +279,34 @@ def test_points_and_cuts():
     ids, _, pr = p.sightings([(np.array([hut + 1]), np.zeros(1))])
     assert pr[ids == hut].max() < 1
     assert p.score(p.expand([[i], []]))["pos"] <= p.bound()["pos"]
+
+
+def test_check_on_the_way():
+    """A team checks each place nearer than 30 m to its track, once, also from a trail that it may not leave; it is back in the budget.
+    Who only walks past a hut does not find the person inside; at a lookout they do. Every walk of a line or trail is made of edges."""
+    from sarfoot.problem import CHECK_S
+    t = gentle()
+    W = t.prob.shape[1]
+    t.cell, t.elev = 20.0, np.full_like(t.elev, 500)
+    t.points = [(26 * W + 35, "hut"), (24 * W + 40, "lookout"), (28 * W + 15, "hut")]  # 1 cell off the trail (row 25), 1, 3
+    p = Problem(t, teams=2, hours=3.0, hubs=500)
+    assert p.pod[26 * W + 35] == 0 < p.pod[24 * W + 40]
+    for q in (p, p.at_level(1)):
+        plan = max(([[i], [j]] for i in range(p.n_ends, len(p.hubs)) for j in range(p.n_ends, len(p.hubs))
+                    if p.kind[i] == "L" == p.kind[j] and (p.serv[i][0] % W).max() > 41), key=q.fitness)
+        routes = q.expand(plan)
+        ids, _, pr = q.sightings(routes)
+        assert set(ids[pr == 1]) == {26 * W + 35, 24 * W + 40}  # not the hut at 60 m
+        for c, s in routes:
+            step = np.asarray(p.G[c[:-1], c[1:]]).ravel()
+            assert np.allclose(np.diff(s), np.where(c[1:] == c[:-1], CHECK_S, step), rtol=1e-4) and s[-1] <= p.budget and c[0] == c[-1]
+        assert sum((np.diff(c) == 0).sum() for c, _ in routes) == 2  # one check each, not one per team or pass
+        assert q.feasible(q.feasible(plan)) == q.feasible(plan)
+    at = {p.hubs[i]: i for i in range(len(p.hubs)) if p.kind[i].startswith("P:")}
+    for i in at.values():  # the value of a place is what its own walk finds
+        w, s = np.r_[p.hubs[i], p.serv[i][0]], np.r_[0, p.serv[i][1]]
+        ids, _, pr = p.sightings([(w, s)])
+        assert np.isclose(p.prize[i], p.gain(ids, pr).sum())
 
 
 def test_free_ground_has_one_task():
@@ -345,15 +372,14 @@ def test_map_edges():
 
 
 def test_hasty():
-    """Off the trails a team searches at most at search_kmh; on an easy trail it walks at HASTY x Tobler's speed, on a hard one
-    at the speed of the ground."""
+    """A team walks at 0.40 x Tobler's speed off the trails, at HASTY x on an easy trail, on a hard one at the speed of the ground."""
     t = synthetic(n=50, seed=1)
-    p = Problem(t, teams=1, hours=1.0, hubs=20, search_kmh=2.0)
+    p = Problem(t, teams=1, hours=1.0, hubs=20)
     G = p.G.tocoo()
     kmh = p._run(G.row, G.col) / G.data * 3.6
     tr = t.trail.ravel()
     on = (tr[G.row] > 0) & (tr[G.col] > 0)
-    assert kmh[~on].max() <= 2.0 + 1e-4 and np.isclose(kmh[on].max(), 6 * .68, atol=.05)
+    assert np.isclose(kmh[~on].max(), 6 * .40, atol=.05) and np.isclose(kmh[on].max(), 6 * .68, atol=.05)
     t.trail[t.trail > 0] = 4
     hard = Problem(t, teams=1, hours=1.0, hubs=20, plan=False).G.tocoo()
     kmh = p._run(hard.row, hard.col) / hard.data * 3.6
@@ -382,9 +408,7 @@ def test_bridge_and_tunnel():
 def test_coarsen_water():
     """On the planners' coarser grid, a short bridge still crosses a river and a shore trail stays whole; off them, the water
     still stops a walker."""
-    from dataclasses import replace
 
-    from mapengine import walk
 
     from sarfoot.terrain import coarsen
     n = 40
@@ -510,8 +534,8 @@ def test_zone_walk():
     direction is the same walk with its own times. A zone is worth what its sweep finds inside it."""
     t = synthetic(n=60)
     t.trail[:] = 0
-    t.elev = 500 + 0.1 * np.mgrid[:60, :60][0].astype(np.float32) * t.cell  # 10 %, and no cap: up is slower than down
-    p = Problem(t, nodes="tasks", plan=False, search_kmh=None)
+    t.elev = 500 + 0.1 * np.mgrid[:60, :60][0].astype(np.float32) * t.cell  # 10 %: up is slower than down
+    p = Problem(t, nodes="tasks", plan=False)
     zones = [i for i, k in enumerate(p.kind) if k == "Z" and len(p.serv[i][0])]
     for i in zones:
         w = np.r_[p.hubs[i], p.serv[i][0]]
@@ -538,7 +562,7 @@ def test_lane_join():
         if around:  # past the box of the first search
             assert (w // 60).max() >= 50 and np.allclose(s[1:], np.cumsum(np.asarray(p.G[w[:-1], w[1:]]).ravel()))
         else:
-            assert np.array_equal(w, ends) and np.isclose(s[1], 2 * t.cell / (2.0 / 3.6))
+            assert np.array_equal(w, ends) and np.isclose(s[1], 2 * t.cell / (.40 * walk.tobler(0)))
     w, s = p._route(ends[:1])
     assert len(w) == 1 and s.tolist() == [0]
 
@@ -633,7 +657,6 @@ def test_mix():
 def test_rest_of_world():
     """A search that finds nobody raises the ROW (Koester p. 313) and keeps the odds: 5 % outside, half of the inside
     searched: 0.05 / (0.05 + 0.95 x 0.5)."""
-    from dataclasses import replace
 
     from sarfoot import prior
     p = Problem(replace(synthetic(n=50, seed=1), row=0.05), teams=2, hours=1.5, hubs=40)
@@ -678,7 +701,6 @@ def test_equal_area():
 
 def test_water_shore():
     """Koester's water finds are on the shore: the cells next to a lake or river, not the water."""
-    from mapengine import walk
     from mapengine.sar import categories
 
     from sarfoot import prior
@@ -717,7 +739,6 @@ def test_report_and_plots(tmp_path=None):
     assert np.isclose(prior.category_mass(t, mod).sum(), 1) and np.isclose(sum(prior.elevation_split(t, mod)), 1)
     poa.report(t, t.prob, mod, "hiker", parts)
     out = Path(tmp_path or tempfile.mkdtemp())
-    from dataclasses import replace
     sp = Problem(replace(t, prob=mod), teams=6, hours=1.0, hubs=40, nodes="tasks")
     poa.plot(t, t.prob, mod, parts, out / "poa.pdf", search=sp, plan=ALGOS["greedy"](sp), plan_name="greedy")
     assert (out / "poa.pdf").read_bytes()[:4] == b"%PDF"
