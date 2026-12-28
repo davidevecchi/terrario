@@ -1,5 +1,3 @@
-- Add buildings to the points (P), as CNSAS asks (maybe only if they are isolated?)
-- NSGA-II: each team has a level, so a solution can be a mix of tracks, from one only on path to one free to use off trail
-- Check how the POD and the field of view are used
-- Check the logic of the off-road segments (azimut, best step, zone search, ecc)
-- Check how the time for Z L P is computed during search and transfer
+
+- Lanes of a zone: they follow the contour; the best of the 4 directions finds 8 % more per hour (median)
+- Ask the CNSAS how long the check of a hut takes (now: 5 min, our assumption)

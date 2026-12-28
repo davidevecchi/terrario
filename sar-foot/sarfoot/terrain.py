@@ -5,12 +5,15 @@ Row 0 is the south edge, as in SAREnv (heatmap row i is at miny + i * cell).
 import logging
 import re
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import numpy as np
 from mapengine import walk, ways
 from scipy import ndimage, sparse
 
 log = logging.getLogger("sarfoot")
+
+DATASETS = Path(__file__).resolve().parents[2] / "SAREnv" / "sarenv_dataset"
 
 GRID_M = 10.0  # m: the one grid that every terrain is built on; coarsen() makes the coarser ones
 # The planners' grid, in cells of GRID_M: 20 m. At 30 m the sight disks (SIGHT) are wrong: 1 cell for R = 29 m, 5 for 30 m
@@ -112,8 +115,8 @@ def from_sarenv(dataset_dir, size="medium", victim=None, f=PLAN_F):
                item.environment_climate, item.features)
     from . import prior
     if victim:
-        maps, parts = prior.model(t, victim)
-        t.prob, t.row = prior.composite(maps), parts["row"]
+        t.prob, parts = prior.model(t, victim)
+        t.row = parts["row"]
     else:
         # the heatmap sums to its share of the dataset's largest circle: upstream's end at 95 %, ours at 75 % (SAREnv/README.md)
         outer = prior.cdf(mw * bw / 2000, "hiker", item.environment_type, item.environment_climate)
@@ -137,26 +140,47 @@ def from_point(lon, lat, size="medium", env="mountainous", climate="temperate", 
     n = int(np.ceil(2 * radius * 1000 / GRID_M))
     x0, y0 = x - n * GRID_M / 2, y - n * GRID_M / 2
     t = _build(np.zeros((n, n)), (x0, y0, x0 + n * GRID_M, y0 + n * GRID_M), crs, (x, y), radius, env, climate)
-    maps, parts = prior.model(t, victim)
-    t.prob, t.row = prior.composite(maps), parts["row"]  # the prior: all three levels, sum 1
+    t.prob, parts = prior.model(t, victim)
+    t.row = parts["row"]
     return coarsen(t, f)
 
 
 # Search features from OSM, as CNSAS and the TAS cell cut an area (CNSAS 2010 guidelines; VVF TAS procedure 2021).
 # P: places a team checks. CNSAS: "malga, casera, ricovero, etc." (shelter: where a person can take cover); TAS: wells; CNSAS: underground zones; Koester's hasty
-# search: attractions (viewpoints, peaks). A name counts for a hut where no other key says what the element is.
-HUT_NAME = re.compile(r"(?i)^(malga|casera|baita|bivacco|rifugio|capanna|ricovero|cason)\b|(alm|hütte)$")
-POINTS = {
-    "hut": lambda t: t.get("tourism") in ("alpine_hut", "wilderness_hut") or (t.get("amenity") == "shelter" and t.get("shelter_type") != "public_transport")
-    or t.get("building") in ("hut", "cabin") or (not t.keys() & {"highway", "waterway", "landuse", "natural", "power",
-                                                                   "railway", "boundary"} and bool(HUT_NAME.search(t.get("name", "")))),
-    "shelter": lambda t: t.get("building") in ("ruins", "barn", "shed", "stable", "farm_auxiliary", "chapel")
-    or t.get("historic") == "ruins" or ("building" in t and t.get("ruins") == "yes") or t.get("amenity") == "hunting_stand",
-    "well": lambda t: t.get("man_made") == "water_well",
-    "cave": lambda t: t.get("natural") == "cave_entrance" or t.get("man_made") in ("adit", "mineshaft"),
-    "lookout": lambda t: t.get("tourism") == "viewpoint" or t.get("natural") == "peak",
+# search: attractions (viewpoints, peaks). A plain building=yes is no point: most are houses in a village (Val Gardena: 668), and a
+# check of the isolated ones did not raise the find.
+POINTS = {  # kind: {OSM key: values}, the first kind that fits
+    "hut": {"tourism": "alpine_hut wilderness_hut chalet", "place": "farm isolated_dwelling", "amenity": "shelter",
+            "building": "hut cabin bungalow farm"},
+    "shelter": {"building": "ruins barn shed stable cowshed livestock farm_auxiliary outbuilding boathouse bunker "
+                            "chapel church",
+                "historic": "ruins castle fort church", "military": "bunker", "man_made": "watermill windmill",
+                "amenity": "place_of_worship hunting_stand", "leisure": "bird_hide"},
+    "well": {"man_made": "water_well"},
+    "cave": {"natural": "cave_entrance sinkhole", "man_made": "adit mineshaft", "historic": "mine mine_shaft mine_adit"},
+    "lookout": {"tourism": "viewpoint attraction picnic_site", "natural": "peak", "waterway": "waterfall",
+                "historic": "archaeological_site"},
 }
-POINT_KEYS = {"tourism", "amenity", "place"}  # the rest (building, man_made, natural) the walk layers fetch already
+HUT_NAME = re.compile(r"(?i)^(malga|malghe|casera|baita|bivacco|rifugio|capanna|ricovero|cason|maso|tabià|cortijo)\b|(alm|hütte|schwaige)$")
+
+
+def point_kind(t):
+    """The kind of place to check of an element with the OSM tags t, or None."""
+    if t.get("shelter_type") == "public_transport":  # a bus stop
+        return None
+    for kind, tags in POINTS.items():
+        if any(t.get(k) in v.split() for k, v in tags.items()):
+            return kind
+    if HUT_NAME.search(t.get("name", "")) and ("building" in t or "place" in t or t.get("amenity") == "restaurant"):
+        return "hut"  # not a sign, a road or a car park with the name of a malga
+    if "building" in t and any(t.get(k, "no") != "no" for k in ("ruins", "abandoned", "disused")):
+        return "shelter"
+    return "lookout" if t.get("man_made") == "tower" and t.get("tower:type") == "observation" else None
+
+
+# The keys that the walk layers do not fetch (they have building, man_made, natural and waterway). Two sets: each has its own
+# cache, so a new key does not fetch the others again
+POINT_KEYS = ({"tourism", "amenity", "place"}, {"historic", "military", "leisure"})
 # Z cut lines besides the trails and the ridges (CNSAS Annex C: "torrenti", "linee elettriche")
 CUTS = lambda t: (t.get("waterway") in ("stream", "river", "canal", "ditch", "drain") or t.get("power") == "line") \
     and t.get("tunnel") not in ("yes", "culvert")
@@ -164,7 +188,7 @@ CUTS = lambda t: (t.get("waterway") in ("stream", "river", "canal", "ditch", "dr
 
 def _features(els, bounds, crs, shape):
     """OSM points to check ([(flat cell, kind)], row 0 south) and the cut lines (bool, row 0 south) on the grid.
-    els: the walk layers' elements; the POINT_KEYS come from a second fetch (none if it fails: no P tasks)."""
+    els: the walk layers' elements; the POINT_KEYS come from their own fetches (one that fails: no points from its keys)."""
     from mapengine import osm
     from pyproj import Transformer
     from rasterio.features import rasterize
@@ -178,22 +202,23 @@ def _features(els, bounds, crs, shape):
     cuts = np.flipud(rasterize(lines, shape, transform=from_bounds(*bounds, W, H)).astype(bool)) if lines \
         else np.zeros(shape, bool)
     w, s, e, n = transform_bounds(crs, "EPSG:4326", *bounds)
-    try:
-        extra = osm.fetch_bbox(s, w, n, e, POINT_KEYS)["elements"]
-    except (OSError, RuntimeError) as err:  # Overpass can refuse: plan without the extra points
-        log.warning("OSM points (%s): %s", ", ".join(sorted(POINT_KEYS)), err)
-        extra = []
+    extra = {}  # by (type, id): an element can have keys of both sets
+    for keys in POINT_KEYS:
+        try:
+            extra |= {(x["type"], x["id"]): x for x in osm.fetch_bbox(s, w, n, e, keys)["elements"]}
+        except (OSError, RuntimeError) as err:  # Overpass can refuse: plan without these points
+            log.warning("OSM points (%s): %s", ", ".join(sorted(keys)), err)
     to = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform
     xy, kinds = [], []
-    for src in (els, extra):
+    for src in (els, list(extra.values())):
         for e_ in src:
             t = e_.get("tags") or {}
-            kind = next((k for k, f in POINTS.items() if f(t)), None)
+            kind = point_kind(t)
             if kind and e_["type"] == "node":
                 xy.append(to(e_["lon"], e_["lat"]))
                 kinds.append(kind)
         for _, t, g in ways._geoms(src, crs):  # a hut drawn as a building: its centre
-            kind = next((k for k, f in POINTS.items() if f(t)), None)
+            kind = point_kind(t)
             if kind:
                 xy.append((g.centroid.x, g.centroid.y))
                 kinds.append(kind)

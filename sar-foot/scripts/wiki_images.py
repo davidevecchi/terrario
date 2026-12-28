@@ -14,6 +14,7 @@ from report_data import fig_map
 
 from sarfoot import ALGOS, Problem, from_sarenv
 from sarfoot.algos.nsga2 import nsga2
+from sarfoot.terrain import DATASETS
 
 ROOT = Path(__file__).resolve().parents[1]
 IMG = ROOT.parent / "wiki" / "img"
@@ -33,8 +34,8 @@ if __name__ == "__main__":
     IMG.mkdir(exist_ok=True)
     for page, name in SHEETS.items():
         png(out / "maps.pdf", page, name, 1400)
-    t = from_sarenv(ROOT.parent / "SAREnv" / "sarenv_dataset" / "21", "medium", victim="hiker")
+    t = from_sarenv(DATASETS / "21", "medium", victim="hiker")
     p, rng = Problem(t, 4, 4.0), np.random.default_rng(0)
-    near = max((x for x in nsga2(p, rng, evals=3000) if x[2] <= 1), key=lambda x: x[1])[0]  # the plans of one Problem only: they are task numbers
-    fig_map(p, [("(b) A plan of CC", ALGOS["cc"](p, rng, evals=3000)), ("(c) NSGA-II: at most 1 h off the trails", near)], out / "plan.pdf")
+    near, *_, level = max((x for x in nsga2(p, rng, evals=3000) if x[2] <= 1), key=lambda x: x[1])  # the plans of one Problem only: they are task numbers
+    fig_map(p, [("(b) A plan of CC", p, ALGOS["cc"](p, rng, evals=3000)), ("(c) NSGA-II: at most 1 h off the trails", p.at_level(level), near)], out / "plan.pdf")
     png(out / "plan.pdf", 1, "plan", 1600)

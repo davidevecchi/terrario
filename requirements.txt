@@ -1,4 +1,4 @@
-# The Python stack of the resq project, from the repo root, in one virtual environment:
+# The Python stack of terrario, from the repo root, in one virtual environment:
 #   python -m venv venv && source venv/bin/activate && pip install -r requirements.txt
 # System tools (not pip): osmium-tool (local OSM extracts), ffmpeg (sarfoot.video), git-lfs (SAREnv datasets),
 # Node.js (engine JS tests). See README.md.

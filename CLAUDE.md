@@ -1,7 +1,7 @@
 # terrario
 
 Monorepo: the shared map engine (`engine/`: JS, CSS and the `mapengine` Python package) and its apps (`apps/`),
-plus the resq SAR research: `sar-foot/` (package `sarfoot`: planners for foot search teams, the main contribution)
+plus the SAR research: `sar-foot/` (package `sarfoot`: planners for foot search teams, the main contribution)
 and `SAREnv/` (git submodule: davidevecchi/SAREnv, branch `terrario`, a fork of namurproject/SAREnv: datasets and Koester's hiker tables; local changes listed at the top
 of its README). Docs: `README.md` (structure, setup, how to run the terrario engine), `engine/README.md`,
 `apps/README.md`, `sar-foot/README.md` (short) and `wiki/` (the sar-foot wiki, GitHub-wiki page names).

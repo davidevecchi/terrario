@@ -28,7 +28,7 @@ python -m tests.test_sarfoot                                                # th
 | `--coarse` | 2 | Cells of F × 10 m: 2 is 20 m, 1 is the fine grid, 3 (30 m) is a fast trial. The synthetic scenario always has 30 m |
 | `--rescuer` | `hiker` | The teams' walk profile: `hiker` or `climber` |
 | `--teams`, `--hours` | 4, 4 | Number of teams and the time budget |
-| `--search-kmh` | 2 | Search speed off the trails; on a trail a team walks at Tobler's speed (hasty). Sight range and POD: per cover, refer to [Search problem](Search-problem.md#sight-range-and-pod) |
+| `--search-kmh` | 2 | Search speed off the trails; on a trail a team walks at 0.68 × Tobler's speed (hasty). Sight range and POD: per cover, refer to [Search problem](Search-problem.md#sight-range-and-pod) |
 | `--nodes` | `tasks` | `tasks`: plan over zones, trail stretches and points (refer to [Search problem](Search-problem.md#search-tasks-nodestasks)). `hubs`: over the peaks of the prior, the benchmark |
 | `--late` | 1 | Worth of a find at the end of the shift, relative to a find now: 1, the fitness is `pos`; 0.05, SAREnv's discount |
 | `--evals` | 1500 | Fitness evaluations per metaheuristic |
@@ -62,13 +62,13 @@ washes out the ground outside the search circle. Every raster has at least 300 d
    relief is over 1800 m), the POA per class, and the OSM features and places of sheet 1.
 4. **Fastest step**: the walking speed (km/h) into each cell from its best neighbour (the walk model of a hiker: slope, cover, trails). With the
    ground and the POA per speed class. Stripes on a colour: too steep to climb straight, the speed is along the slope. The planners also limit
-   a team to `search_kmh` (2 km/h) off the trails; the sheet does not.
+   a team to `search_kmh` (2 km/h) off the trails and to 0.68 × Tobler on them; the sheet does not.
 5. **POA and walking time**: the prior that the planners use in % per hectare, with the isochrones of the fastest walk
    from the IPP, the POA per time band, and a hatch on the impassable ground.
 6. **Search partitions**: the zones, lines and points, coloured by the detectable prior per hour of search, and the first 16 tasks. A point can
    have more than one place of sheet 1 (one kind, within 30 m); a place that no team can reach and leave in time is not a task.
    Ground that only a line sees has the colour of the line. White ground without an outline has no task: no team can search it in time, or its
-   value is below the tasks that the planner keeps (`hubs`, 300).
+   value is below the zones and lines that the planner keeps (`hubs`, 300).
 
 7. **Options**: up to four plans of the same shift, from no hour off the trails to more, each with its routes and its find. Plan 1 is CC
    on the trails only, the others are NSGA-II's.
@@ -106,13 +106,13 @@ On 30 m cells it took 23 minutes with `--jobs 20`, and less than 11 GB. On the 2
 | `--rescuer`, `--teams`, `--hours`, `--evals`, `--seed` | as `sarfoot.run` | The search rows of `poa.pdf`, with the CC plan on the search tasks. The plan needs the task trees: a run on Chegul at 10 m takes about 35 s and 3.2 GB |
 | `--out` | `sar-foot/out` | Output folder |
 
-It writes `poa.pdf` and `easiest.pdf`, and prints the mass per category, the ROW (the finds outside the circle), the
+It writes `poa.pdf`, and prints the mass per category, the ROW (the finds outside the circle), the
 distance quantiles and the elevation change (Koester, baseline, model). The panels of `poa.pdf` are described in
 [Lost-person prior](Lost-person-prior.md#outputs-of-sarfootpoa).
 
 ## `sarfoot.video`: the planners side by side
 
-`sarfoot.video --dataset DIR [--algos greedy,climb,ga,cc,aco] [--teams 4] [--hours 4] [--evals 5000] [--frames 120] [--fps 12] [--width 1200] [--out out/algos.gif]`:
-a `.gif` or `.mp4`, as the name of `--out` says (it needs `ffmpeg`). The teams walk, the ground that they see lights up, and bars show the find so far.
+`sarfoot.video [--algos greedy,climb,ga,cc,aco] [--teams 4] [--hours 4] [--evals 5000] [--frames 120] [--fps 12] [--width 1200] [--out out/algos.gif]`:
+a `.gif` or `.mp4`, as the name of `--out` says (it needs `ffmpeg`). The terrain and the teams have the options of `sarfoot.run` (`--dataset` or `--point`, `--size`, `--victim`, `--rescuer`; default: Chegul). The teams walk, the ground that they see lights up, and bars show the find so far.
 
 Next: [Planners](Planners.md).

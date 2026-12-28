@@ -20,7 +20,10 @@
     search the probability on a lake or a river is too low: search it by other means.
   - Each pass is independent of the ones before. A person whom one team missed, because a gully hides them, is probably missed again. So
     after several passes the POD is too high.
-  - A hasty team on a trail walks faster with the same R and POD. No source gives a factor for the speed.
+  - A hasty team on a trail walks faster with the same R and POD. No source gives a factor of the POD for the speed.
+- **The speeds have no pauses.** They come from the GPS fit of 61 tracks in Virginia ([The speed of a team](Search-problem.md#the-speed-of-a-team)). The Alps can differ.
+- **A check takes 5 minutes** for each place, a hut or a peak. This is our assumption. Ask the CNSAS for a better value.
+- **Buildings without a type** (`building=yes`) are no points: a team sees them only when it walks past ([why](Search-problem.md#search-tasks-nodestasks)). A person inside is missed. For dementia this counts more: 20–35 % of the finds are at structures.
 - **The gap to the upper bound.** The planners reach 44–64 % of `Problem.bound()`. Neither local search nor
   prize-aware legs nor the sight-disk prize change that on dataset 21 (refer to [Results](Results.md)). So a large
   part of the gap is probably in the bound: it ignores the walk out to rich ground and back to the base. A tighter

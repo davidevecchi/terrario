@@ -3,10 +3,12 @@
 A foot search is a team orienteering problem on a walking-time graph (with late < 1: time-discounted prizes):
 - hubs: the peaks of the detectable prior (prior x POD, summed over ~150 m) that a team can reach and come back from;
 - a team walks start -> hub -> hub ... -> base on the fastest paths, and it is back at its base by the end of the budget;
-- off the trails it searches at search_kmh; on a trail it walks at Tobler's speed (a hasty search);
+- off the trails it searches at search_kmh; on a trail it walks at HASTY x Tobler's speed (a hasty search);
+- each team has a level (at_level()): free, or only on the trails (its walks and its tasks);
 - a team acts as one searcher: from cell s it sees cell c within min(R_s, R_c) (SIGHT: the vegetation at either end
   blocks the view), and it finds a person there with POD_c (the vegetation that hides the person; on a trail or road
-  at least SIGHT["way"]).
+  at least SIGHT["way"]);
+- a check of a place (terrain.points) takes CHECK_S: the team stays on its cell and looks inside, POD 1.
 
 Metrics (SAREnv, Grontved et al. 2025, Eqs. 4-8, in walking time instead of drone distance):
 - pos:  probability of success, sum over the sightings of p * POD * prod(1 - POD of the earlier sightings of the cell)
@@ -16,6 +18,8 @@ Metrics (SAREnv, Grontved et al. 2025, Eqs. 4-8, in walking time instead of dron
 - found: the expected share of sampled lost persons found, and their mean time to the first sighting.
 bound() gives the upper bound on pos and disc that no plan can beat (search theory's optimal allocation).
 """
+import copy
+import logging
 import mmap
 import multiprocessing as mp
 import os
@@ -29,6 +33,8 @@ from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.spatial import cKDTree
 
 from .prior import rest_of_world
+
+log = logging.getLogger(__name__)
 
 # Sight range R (m) and POD per pass inside R, per cover class (mapengine.walk.COVER): one searcher in daylight, a
 # lying or sitting adult in dark clothes (the medium-visibility "blue" adult manikin). R is the average maximum
@@ -49,6 +55,14 @@ SIGHT = {
     "way": 0.83,
 }
 
+# A hasty search team against Tobler's walker: GPS tracks of SAR teams (Hashimoto et al. 2026, PLOS ONE,
+# doi:10.1371/journal.pone.0339541, Table 1) fit v = a exp(-b |slope|) with b = 2.9 to 3.2 and a = 1.11 (up), 1.17 m/s
+# (down), mean 1.14 = 4.1 km/h. Tobler has the same form, b = 3.5 and 6 km/h: 4.1 / 6. On a hard trail the ground is the limit,
+# if it is slower (grade 3 and up). Their sweep teams (0.95 m/s, 0.57 x Tobler) are above search_kmh, and that cap stays: it
+# gives Koester's rate for a zone. The fit has no pauses.
+HASTY = 0.68
+CHECK_S = 300.0  # s, to check one place: our assumption, no source gives a time
+
 HUB_M = 150.0  # m: the square of a hub: its prize, and the spacing of the hubs
 
 
@@ -61,12 +75,12 @@ class Problem:
         starts are where the teams are now).
         profile: the rescuers' walk profile (mapengine.walk: "hiker" or "climber").
         search_kmh: the speed cap off the trails, where a team searches (Koester's worked example: 2 km/h). On a trail
-        the team walks at Tobler's speed (a hasty search). None: no cap.
+        the team walks at HASTY x Tobler's speed (a hasty search). None: no cap.
         sight: {cover class: (R m, POD)} to change rows of SIGHT (e.g. night: Koester 2020 gives W x 0.34), and
         "way": the POD floor on trails and roads (night: 0.43, his low-visibility clue on the trail).
         plan: False stops before the hub trees (GBs on a 10 m grid): the maps, the hubs and bound() only, for figures.
         nodes: "tasks" (zones, trail stretches and points, as CNSAS and the TAS cell cut an area: _tasks) or "hubs" (peaks
-        of the prior: the benchmark); hubs caps their number, by value (every point in the reach stays). A node has an
+        of the prior: the benchmark); hubs caps their number, by value (the points do not count: every one in the reach stays). A node has an
         entry, an exit and a service walk between them. A task with a service walk is two nodes, one per direction: task[i]
         is the task of node i, twin[i] the node of the same task in the other direction (itself: no service walk).
         late: the worth of a find at the end of the budget, of a find now. 1: the fitness is the chance to find the person
@@ -76,6 +90,7 @@ class Problem:
         self.terrain, self.teams, self.budget, self.search_kmh = terrain, teams, hours * 3600.0, search_kmh
         self.lam = late ** (1 / hours)  # per hour
         self._paths, self._seen = {}, {}
+        self.level = [0] * teams  # per team: 0 free, 1 only on the trails (at_level())
         H, W = self.shape = terrain.prob.shape
         self.prob = terrain.prob.ravel()
         self.victims = np.zeros(0, int)  # flat cell indices of sampled lost persons, for "found" (score()): set by sarfoot.run
@@ -103,15 +118,18 @@ class Problem:
         # The graph limits the slope along a step only, so a walker can cross a steep side level. A team does not
         keep = (G.col >= H * W) | (G.row >= H * W) | ~no_go.ravel()[self.node_cell[G.col]]
         G = sparse.coo_matrix((G.data[keep], (G.row[keep], G.col[keep])), shape=G.shape)
+        # the trail steps: between two trail cells, and on bridges and tunnels (their nodes have the grade of the way)
+        grade = np.r_[terrain.trail.ravel(), *(np.full(len(x["cells"]), x["grade"], np.uint8) for x in terrain.levels or [])]
+        g, level = np.maximum(grade[G.row], grade[G.col]), (G.row >= H * W) | (G.col >= H * W)
+        way = level | ((grade[G.row] > 0) & (grade[G.col] > 0) & (g <= prof.max_grade))
+        G.data[way] *= np.maximum(walk.GRADE_FACTOR[g[way]] / HASTY, 1)
         if search_kmh:  # off the trails a team searches: at most search_kmh
-            a, b, tr = self.node_cell[G.row], self.node_cell[G.col], terrain.trail.ravel()
-            trail = (tr[a] > 0) & (tr[b] > 0) & (np.maximum(tr[a], tr[b]) <= prof.max_grade)
-            off = (G.row < H * W) & (G.col < H * W) & ~trail  # bridges and tunnels are ways: no cap
-            G.data[off] = np.maximum(G.data[off], self._run(G.row, G.col)[off] / (search_kmh / 3.6))
+            G.data[~way] = np.maximum(G.data[~way], self._run(G.row, G.col)[~way] / (search_kmh / 3.6))
+        G_way = sparse.csr_matrix((G.data[way], (G.row[way], G.col[way])), shape=G.shape)
         self.G = G = G.tocsr()
 
         # The places to check (terrain.points), each moved to the nearest cell where a team can stand, within 2 cells. A team on that
-        # cell checks it (looks inside): POD 1 (TAS: a checked point is "searched"). From elsewhere: the sight model.
+        # cell for CHECK_S checks it (looks inside): POD 1 (TAS: a checked point is "searched"). Else: the sight model.
         self.points, seen = [], set()
         if terrain.points:
             gap, (ir, ic) = ndimage.distance_transform_edt(no_go, return_indices=True)
@@ -159,14 +177,21 @@ class Problem:
         # The time to do it alone, from the nearest start and back to the nearest base, in its better direction: over the
         # budget, no team can do it, and it takes no place under the cap
         v_in = self.speed_in()
-        rev = [self._walk_time(np.r_[n, c][::-1], v_in)[1:] if len(c) else t for n, (c, t) in zip(node, serv)]
-        there, back = (np.array([t[-1] if len(t) else 0.0 for t in x]) for x in ([t for _, t in serv], rev))
+        def back_walk(n, c, t, k):  # the service walk from the other end: the cells after its entry, and their times
+            if not len(c):
+                return c, t
+            walk_ = np.r_[n, c][::-1]
+            cells, ts = self._route(walk_) if k == "Z" else (walk_, self._walk_time(walk_, v_in))  # a sweep: up is not down
+            return cells[1:], ts[1:]
+
+        rev = [back_walk(n, *x, k) for n, x, k in zip(node, serv, kind)]
+        there, back = (np.array([t[-1] if len(t) else 0.0 for _, t in x]) for x in (serv, rev))
         fits = np.minimum(d_out[node] + there + d_back[exit_], d_out[exit_] + back + d_back[node]) <= self.budget
         self.n_cand = int(fits.sum())  # the tasks (hubs) before the cap
         order = np.argsort(-val, kind="stable")
         order = order[fits[order]]
         is_p &= fits
-        best = np.r_[np.flatnonzero(is_p), order[~is_p[order]][:max(0, hubs - is_p.sum())]].astype(int)
+        best = np.r_[np.flatnonzero(is_p), order[~is_p[order]][:hubs]].astype(int)
         self.hubs = np.concatenate([ends, node[best]]).astype(int)  # entries
         self.exit = np.concatenate([ends, exit_[best]]).astype(int)
         self.serv = [none] * len(ends) + [serv[i] for i in best]  # the service walk after the entry: (cells, s)
@@ -178,11 +203,11 @@ class Problem:
         if nodes == "tasks":
             self.area = [np.zeros(0, int)] * len(ends) + [area[i] for i in best]
         self.task = self.twin = np.arange(len(self.hubs))
-        two = np.array([i for i, (c, _) in enumerate(self.serv) if len(c)], int)
+        two = np.flatnonzero(self.hubs != self.exit)
         if len(two):  # the same walk from the other end: the last cell is the entry
             M0 = len(self.hubs)
             for i in two:
-                self.serv.append((np.r_[self.hubs[i], self.serv[i][0]][-2::-1], rev[best[i - len(ends)]]))
+                self.serv.append(rev[best[i - len(ends)]])
                 self.kind.append(self.kind[i])
                 self.area.append(self.area[i])
             self.task = np.r_[self.task, two]
@@ -193,24 +218,42 @@ class Problem:
         self.serv_t = np.array([t[-1] if len(t) else 0.0 for _, t in self.serv])
         if not plan:
             return
-        M = len(self.hubs)
-
-        # Each hub's tree of legs, and the walking time along it, on the reach only (ids: its nodes): a leg through any other
-        # node is over the budget. So is a leg longer than the time left when a team can first leave the hub
+        # Each hub's tree of legs, and the walking time along it, on the reach only: a leg through any other node is over the
+        # budget. So is a leg longer than the time left when a team can first leave the hub. Then the same on the trails only
         self.reach[ends] = True
-        self.ids = np.flatnonzero(self.reach)
-        self.at = np.full(G.shape[0], -1)
-        self.at[self.ids] = np.arange(len(self.ids))
-        sub, roots = G[self.ids][:, self.ids], self.at[self.exit]
         left = np.maximum(self.budget - d_out[self.hubs] - self.serv_t, 0)
+        self.legs = [self._legs(G, np.flatnonzero(self.reach), left, np.ones(len(self.hubs), bool))]
+        self.T, self.back = self.legs[0][:2]
+        on = np.zeros(G.shape[0], bool)
+        on[G_way.nonzero()[0]] = True
+        walks = [np.r_[h, c] for h, (c, _) in zip(self.hubs, self.serv)]
+        stays = [bool(on[w].all() and ((w[1:] == w[:-1]) | (np.asarray(G_way[w[:-1], w[1:]]).ravel() > 0)).all()) if len(w) > 1 else bool(on[w[0]])
+                 for w in walks]  # the tasks that a team can do on the trails
+        self.legs.append(self._legs(G_way, np.flatnonzero(self.reach & on), left, np.array(stays)))
+        team = np.arange(teams)
+        self.can_stay = self.legs[1][1][self.start_hub, team] <= self.budget  # per team: the trails lead from its start to its base
+        late = np.flatnonzero(self.back[self.start_hub, team] > self.budget)
+        if late.size:  # else its route would have no way back
+            raise ValueError(f"team {', '.join(map(str, late))} (from 0) cannot walk back to its base in {hours:g} h: a nearer base or more time")
+
+    def _legs(self, G, ids, left, can):
+        """The fastest walks between the tasks on graph G, through the nodes ids only, for the tasks in can (bool): T (the walk to
+        the entry, then the service; inf: none), back (tasks, teams: to the team's base), at (node -> place in ids), ids, and each
+        task's tree: dist and pred."""
+        M, at = len(self.hubs), np.full(G.shape[0], -1)
+        at[ids] = np.arange(len(ids))
+        sub, roots = G[ids][:, ids], at[self.exit]
         # ponytail: M x N float32 + int32 (500 nodes on a 10 m 'medium' grid: ~1.1 GB); trees on demand if it hurts
-        shape = M, len(self.ids)
-        self.dist, self.pred = (np.frombuffer(mmap.mmap(-1, 4 * M * shape[1]), t).reshape(shape)  # shared with the workers
-                                for t in (np.float32, np.int32))
+        shape = M, max(len(ids), 1)
+        dist, pred = (np.frombuffer(mmap.mmap(-1, 4 * M * shape[1]), t).reshape(shape)  # shared with the workers
+                      for t in (np.float32, np.int32))
 
         def trees(w, jobs):
             for i in range(w, M, jobs):
-                self.dist[i], self.pred[i] = dijkstra(sub, indices=roots[i], return_predecessors=True, limit=left[i])
+                if can[i]:
+                    dist[i], pred[i] = dijkstra(sub, indices=roots[i], return_predecessors=True, limit=left[i])
+                else:
+                    dist[i] = np.inf
 
         # scipy's dijkstra holds the GIL: processes, not threads. On a small grid they cost more than they save
         big = M * shape[1] > 5e7 and "fork" in mp.get_all_start_methods() and not mp.current_process().daemon
@@ -225,13 +268,21 @@ class Problem:
                 x.join()
             if any(x.exitcode for x in ps):
                 raise RuntimeError(f"a tree worker stopped (exit codes {[x.exitcode for x in ps]}): out of memory?")
-        self.T = self.dist[:, self.at[self.hubs]].astype(float) + self.serv_t  # walk to the entry, then the service
-        np.fill_diagonal(self.T, np.inf)
-        self.back = self.T[:, self.base_hub]  # (M, teams): the walk from each hub back to team k's base
-        self.back[self.base_hub, np.arange(teams)] = 0
-        late = np.flatnonzero(self.back[self.start_hub, np.arange(teams)] > self.budget)
-        if late.size:  # else its route would have no way back
-            raise ValueError(f"team {', '.join(map(str, late))} (from 0) cannot walk back to its base in {hours:g} h: a nearer base or more time")
+        T = np.where(can, dist[:, at[self.hubs]].astype(float) + self.serv_t, np.inf)
+        np.fill_diagonal(T, np.inf)
+        back = T[:, self.base_hub]
+        back[self.base_hub, np.arange(self.teams)] = 0
+        return T, back, at, ids, dist, pred
+
+    def at_level(self, level):
+        """This problem with a level per team: 0 free, 1 only on the trails (trail walks, and places on a trail; bridges and tunnels
+        are trails). The tasks and the walks are shared, thus it is cheap, and a plan is valid only with its level."""
+        level = np.broadcast_to(np.asarray(level, bool), self.teams)
+        if (level & ~self.can_stay).any():
+            raise ValueError(f"no trail from the start to the base: team {np.flatnonzero(level & ~self.can_stay).tolist()} (from 0)")
+        p = copy.copy(self)
+        p.level = level.astype(int).tolist()
+        return p
 
     def _places(self, what, places, no_go):
         """One (row, col) per team, each on the nearest cell where a team can stand (a GPS position can fall in a river)."""
@@ -245,7 +296,7 @@ class Problem:
         near = ndimage.distance_transform_edt(no_go, return_distances=False, return_indices=True)
         return [(int(near[0, r, c]), int(near[1, r, c])) for r, c in places]
 
-    def _tasks(self, det, zone_ha=32.0, sweep_s=7200.0):
+    def _tasks(self, det, zone_ha=32.0, sweep_s=7200.0, small_s=600.0):
         """Search tasks as CNSAS and the TAS cell cut an area (CNSAS 2010 guidelines; VVF TAS procedure 2021):
         - catchments of about zone_ha: Koester's searchable segment (p. 311: 32-65 ha, 2-6 h, thus 5-32 ha/h; the low
           end, so that one fits in a shift). One small team, an area search with a POD below 1: CNSAS's "ricerca veloce
@@ -255,21 +306,23 @@ class Problem:
           first of all on the edges of the land cover (by sight range, without small patches: one lane distance per zone);
         - the trails, and the streams and power lines (terrain.cuts), cut each catchment again: Z is each piece off them;
         - Z: a sweep in lanes 2R apart (R: the zone's median), along the grid direction (of 4) nearest to its mean contour,
-          at the fastest walk into each cell (speed_in). It enters at the first lane cell and leaves at the last. A zone
+          on the steps of the graph (_route: up is slower than down), with the walk from each lane to the next. It enters at the first lane cell and leaves at the last. A zone
           follows CNSAS's rules (2010, p. 17): done in one cycle (2-5 h; sweep_s: the low end), borders that a team can see,
           each point reachable from each other inside it (one connected piece). Thus a longer sweep is cut at the ridge,
           gully or slope change between its two ends, and short neighbours merge up to sweep_s, never across a walked
           line. The ground that the engine's Impassable overlay shows (walk.impassable: water, cliffs, off the trails
           steeper than the profile's limit) is in no zone. After the merges, a zone with every cell within R of a walked line is no zone: its cells go to the nearest L tasks, which see it;
         - L: a walk along a trail ("L"), or a stream or power line ("L:line"), from one junction or end to the next (a stub
-          that a team sees whole from the other walks is no task: its value goes to the nearest one). A walk
+          that a team sees whole from the other walks is no task: its value goes to the nearest one). A walk below
+          small_s (10 min: our choice, no source) goes on into the straightest walk of its kind at one of its ends. A walk
           longer than sweep_s is cut into consecutive parts. On a trail each step has its own time (Tobler: up is slower than down);
           on a line, the fastest walk into each cell;
         - P: each place to check (self.points: huts, malghe, shelters, wells, caves, lookouts) in the reach. Places of one
-          kind within 30 m of each other are one task, a walk from each to the next: the team checks them all.
-        Value: Z, its detectable prior; L, the detectable prior within R of the piece (nearest walked cell); P, the
+          kind within 30 m of each other are one task, a walk from each to the next: the team checks them all, CHECK_S each.
+        Value: Z, what its sweep finds inside it; L, the detectable prior within R of the piece (nearest walked cell); P, the
         detectable prior within R of the point, plus the prior on its cell (the check).
         Returns node (entries), exits (flat cells), serv [(cells, s)], value, the cells of each task, and its kind."""
+        from skimage.graph import route_through_array
         from skimage.measure import label
         from skimage.morphology import skeletonize
         from skimage.segmentation import find_boundaries, watershed
@@ -329,6 +382,50 @@ class Problem:
             n = max(1, int(np.ceil(t[-1] / sweep_s)))
             return np.minimum((t / max(t[-1], 1e-9) * n).astype(int), n - 1)
 
+        def link(a, b, over):  # the cells between two ends at most 3 cells apart, on the ground over; None: no way there
+            (r, c), (y, x) = np.divmod(a, W), np.divmod(b, W)
+            if max(abs(r - y), abs(c - x)) > 3:
+                return None
+            r0, c0 = max(min(r, y) - 2, 0), max(min(c, x) - 2, 0)
+            cost = np.where(over[r0:max(r, y) + 3, c0:max(c, x) + 3], 1.0, np.inf)
+            try:
+                q = route_through_array(cost, (r - r0, c - c0), (y - r0, x - c0))[0]
+            except ValueError:
+                return None
+            q = np.array([(i + r0) * W + j + c0 for i, j in q])
+            return q[1:-1] if (np.asarray(self.G[q[:-1], q[1:]]).ravel() > 0).all() else None
+
+        def join(walks, over):  # a walk below small_s goes on into the straightest walk that starts at one of its ends
+            walks = dict(enumerate(walks))
+            time = {i: self._walk_time(q, v_in)[-1] for i, q in walks.items()}
+            live = set(walks)
+            head = lambda q: np.subtract(*(np.array(np.divmod(q[k], W), float) for k in (min(4, len(q) - 1), 0)))  # its direction at the first cell
+            while live:
+                i = min(live, key=lambda i: (time[i], i))
+                live.discard(i)
+                if time[i] >= small_s:
+                    break
+                best = None
+                for j, b in walks.items():
+                    if j == i or time[i] + time[j] > sweep_s:
+                        continue
+                    for p in (walks[i], walks[i][::-1]):
+                        for q in (b, b[::-1]):  # p, then q
+                            mid = link(p[-1], q[0], over)
+                            if mid is None:
+                                continue
+                            u, v = -head(p[::-1]), head(q)
+                            turn = u @ v / max(np.hypot(*u) * np.hypot(*v), 1e-9)
+                            if best is None or turn > best[0]:
+                                best = turn, j, np.r_[p, mid, q]
+                if best:
+                    _, j, q = best
+                    del walks[i]
+                    walks[j], time[j] = q, self._walk_time(q, v_in)[-1]
+                    if time[j] < small_s:
+                        live.add(j)
+            return list(walks.values())
+
         def stretches(m):  # the walks along the centre lines of m: cut at the junctions, then the longest path of each piece
             sk = np.pad(skeletonize(m), 1)
             ring = np.array([np.roll(sk, o, (0, 1)) for o in ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))])
@@ -353,7 +450,7 @@ class Problem:
                         break
                 else:
                     own.flat[walks.pop(i)] = 0
-            return list(walks.values())
+            return join(list(walks.values()), m if m is trail else ok)
 
         node, exit_, serv, val, area, kind = [], [], [], [], [], []
         if walked.any():
@@ -382,7 +479,7 @@ class Problem:
             area = groups(lab)
         else:
             d = np.full((H, W), np.inf)
-        def sweep(g):  # the lane cells of a zone in walking order, and the time to each
+        def sweep(g):  # the walk that sweeps a zone, lane by lane, and the time to each of its nodes
             r, c = np.divmod(g, W)
             ur, uc = (u.flat[g].mean() for u in up)
             # v numbers the lanes, across the slope: rows, columns or diagonals (sqrt(2) closer), so a lane never zigzags
@@ -395,7 +492,7 @@ class Problem:
                 lane = v == np.sort(v)[len(v) // 2]
             v, x = v[lane], x[lane]
             cells = g[lane][np.lexsort((np.where((v // step) % 2, -x, x), v))]  # boustrophedon: every other lane backwards
-            return cells, self._walk_time(cells, v_in)
+            return self._route(cells)
 
         # each connected piece of a catchment off the walked lines
         todo = groups(label(np.where(ok & ~walked, region, 0), connectivity=1))
@@ -461,7 +558,8 @@ class Problem:
             exit_.append(cells[-1])
             serv.append((cells[1:], t[1:]))
             area.append(g)
-            val.append(d2[g].sum())
+            ids, _, q = self._see(cells, t)
+            val.append((self.prob[ids] * q)[np.isin(ids, g)].sum())  # outside the zone: other tasks own it
             kind.append("Z")
         for what in sorted({k for _, k in self.points}):
             pts = np.array([x for x, k in self.points if k == what and check.flat[x]], int)
@@ -481,17 +579,53 @@ class Problem:
                     disk = np.hypot(dr - r, dc - c) * a <= R[r, c]
                     seen.append(dr[disk] * W + dc[disk])
                 cells = pts[cells]
+                stay = np.repeat(cells, 2)  # each place twice: the team stays there for its check
                 node.append(cells[0])
                 exit_.append(cells[-1])
-                serv.append((cells[1:], self._walk_time(cells, v_in)[1:]))
+                serv.append((stay[1:], self._walk_time(stay, v_in)[1:]))
                 val.append(d2[np.unique(np.concatenate(seen))].sum() + self.prob[cells].sum())
                 area.append(cells)
                 kind.append("P:" + what)
         return np.array(node, int), np.array(exit_, int), serv, np.array(val, float), area, kind
 
+    def _route(self, cells):
+        """The walk through these cells in order on the graph: (nodes, s from the first). Two cells that no step joins
+        (two lanes) get the fastest walk between them: in a box around them if one there takes at most 15 min, else on the whole graph."""
+        if len(cells) < 2:
+            return cells, np.zeros(len(cells))
+        step = np.asarray(self.G[cells[:-1], cells[1:]]).ravel()  # 0: no edge
+        gap = np.flatnonzero(step == 0)
+        nodes, dts, done = [cells[:1]], [np.zeros(1)], 0
+        if gap.size:  # search the box around them first: the whole graph is slow
+            r, c = np.divmod(self.node_cell, self.shape[1])
+            rr, cc = np.divmod(self.node_cell[cells], self.shape[1])
+            ids = np.flatnonzero((r >= rr.min() - 12) & (r <= rr.max() + 12) & (c >= cc.min() - 12) & (c <= cc.max() + 12))
+            box = self.G[ids][:, ids]
+        for k in gap:
+            a, b = np.searchsorted(ids, cells[k:k + 2])
+            for G, at, i, j, limit in ((box, ids, a, b, 900), (self.G, None, cells[k], cells[k + 1], np.inf)):
+                dist, pred = dijkstra(G, indices=i, return_predecessors=True, limit=limit)
+                if np.isfinite(dist[j]):
+                    path = [j]
+                    while path[-1] != i:
+                        path.append(pred[path[-1]])
+                    path = np.array(path[::-1])
+                    via, dt = path[1:] if at is None else at[path[1:]], np.diff(dist[path])
+                    break
+            else:  # no walk at all: straight, at the search speed
+                log.warning("no walk from node %d to %d: a straight step", cells[k], cells[k + 1])
+                via = cells[k + 1:k + 2]
+                dt = self._run(cells[k:k + 1], via) / ((self.search_kmh or 2.0) / 3.6)
+            nodes += [cells[done + 1:k + 1], via]
+            dts += [step[done:k], dt]
+            done = k + 1
+        nodes.append(cells[done + 1:])
+        dts.append(step[done:])
+        return np.concatenate(nodes), np.cumsum(np.concatenate(dts))
+
     def _walk_time(self, cells, v_in):
         """The time (s) from the first cell to each cell: on a trail the graph's own steps, else the fastest walk into
-        each cell (speed_in)."""
+        each cell (speed_in). The same cell twice: a check, CHECK_S."""
         r, c = np.divmod(cells, self.shape[1])
         t = np.hypot(np.diff(r), np.diff(c)) * self.terrain.cell / np.maximum(v_in[cells[1:]], 1e-3)
         way = self.terrain.trail.flat[cells] > 0
@@ -499,6 +633,7 @@ class Problem:
         if len(on):
             step = np.asarray(self.G[cells[on], cells[on + 1]]).ravel()
             t[on] = np.where(step > 0, step, t[on])  # 0: no edge
+        t[cells[1:] == cells[:-1]] = CHECK_S
         return np.cumsum(np.r_[0, t])
 
     def _disk(self, R):
@@ -524,19 +659,20 @@ class Problem:
 
     # ---- routes ----
 
-    def path(self, i, j):
+    def path(self, i, j, level=0):
         """Cells after the exit of node i up to the entry of node j, then j's service walk, and their times from the
-        exit of i (cached)."""
-        if (i, j) not in self._paths:
-            cells, c, p, stop = [], self.at[self.hubs[j]], self.pred[i], self.at[self.exit[i]]
+        exit of i (cached). level: of the team (at_level())."""
+        if (i, j, level) not in self._paths:
+            *_, at, ids, dist, pred = self.legs[level]
+            cells, c, p, stop = [], at[self.hubs[j]], pred[i], at[self.exit[i]]
             while c != stop:
                 cells.append(c)
                 c = p[c]
             cells = np.array(cells[::-1], int)
             sc, st = self.serv[j]
-            self._paths[i, j] = (np.concatenate([self.ids[cells], sc]),
-                                 np.concatenate([self.dist[i, cells], self.dist[i, self.at[self.hubs[j]]] + st]).astype(float))
-        return self._paths[i, j]
+            self._paths[i, j, level] = (np.concatenate([ids[cells], sc]),
+                                        np.concatenate([dist[i, cells], dist[i, at[self.hubs[j]]] + st]).astype(float))
+        return self._paths[i, j, level]
 
     def feasible(self, seqs):
         """The nodes that each team really does: one that is unreachable, too far to come back from in the budget, or
@@ -545,12 +681,13 @@ class Problem:
         out, taken = [], set(range(self.n_ends))
         for k, seq in enumerate(seqs):
             h, t, keep = self.start_hub[k], 0.0, []
+            T, back = self.legs[self.level[k]][:2]
             for j in seq:
-                if self.task[j] in taken or t + self.T[h, j] + self.back[j, k] > self.budget:
+                if self.task[j] in taken or t + T[h, j] + back[j, k] > self.budget:
                     continue
                 keep.append(int(j))
                 taken.add(self.task[j])
-                t += self.T[h, j]
+                t += T[h, j]
                 h = j
             out.append(keep)
         return out
@@ -565,10 +702,10 @@ class Problem:
             for j in seq + [self.base_hub[k]]:
                 if j == h:
                     continue
-                c, dt = self.path(h, j)
+                c, dt = self.path(h, j, self.level[k])
                 cells.append(c)
                 times.append(t + dt)
-                t += self.T[h, j]
+                t += self.legs[self.level[k]][0][h, j]
                 h = j
             routes.append((np.concatenate(cells), np.concatenate(times)))
         return routes
@@ -584,36 +721,37 @@ class Problem:
         seqs, active = self.feasible(seqs or [[]] * self.teams), [True] * self.teams
         for k, seq in enumerate(seqs):
             for j in seq:
-                t[k] += self.T[cur[k], j]
+                t[k] += self.legs[self.level[k]][0][cur[k], j]
                 cur[k] = j
             taken[self.task[seq]] = True
         while any(active):
             for k in range(self.teams):
                 if not active[k]:
                     continue
-                cand = np.flatnonzero(~taken[self.task] & (t[k] + self.T[cur[k]] + self.back[:, k] <= self.budget))
+                T, back = self.legs[self.level[k]][:2]
+                cand = np.flatnonzero(~taken[self.task] & (t[k] + T[cur[k]] + back[:, k] <= self.budget))
                 j = choose(k, cur[k], cand, t[k]) if cand.size else None
                 if j is None:
                     active[k] = False
                     continue
                 seqs[k].append(int(j))
                 taken[self.task[j]] = True
-                t[k] += self.T[cur[k], j]
+                t[k] += T[cur[k], j]
                 cur[k] = j
         return seqs
 
-    def eta(self, cur, cand, t):
-        """The constructive heuristic: the hub's prize, discounted at arrival, per hour walked."""
-        arrive = t + self.T[cur, cand]
-        return self.prize[cand] * self.lam ** (arrive / 3600) / (np.maximum(self.T[cur, cand], 1.0) / 3600)  # 0 s: a task on the spot
+    def eta(self, k, cur, cand, t):
+        """The constructive heuristic for team k: the hub's prize, discounted at arrival, per hour walked."""
+        walk_ = self.legs[self.level[k]][0][cur, cand]
+        return self.prize[cand] * self.lam ** ((t + walk_) / 3600) / (np.maximum(walk_, 1.0) / 3600)  # 0 s: a task on the spot
 
     # ---- scoring ----
 
     def sightings(self, routes):
         """Every first sighting of a cell by a route: (cell, time s, p), sorted by cell then time. A team on cell s sees
         cell c within min(R_s, R_c) and finds a person there with p = POD_c x min(1, 2 R / cell): when R < cell / 2,
-        it sees only that share of the cell's width. A team on the cell of a place to check (self.points) also checks
-        it: a second sighting of that cell with p = 1."""
+        it sees only that share of the cell's width. A team that stays on the cell of a place to check (self.points: the same
+        cell twice in the route) checks it: a second sighting of that cell with p = 1, at the end of the check."""
         out = []
         for cells, times in routes:  # a planner's move changes one or two routes: the others come from the cache
             key = cells.tobytes(), times.tobytes()
@@ -629,6 +767,9 @@ class Problem:
     def _see(self, cells, times):
         """The first sightings of one route (sightings()), then its checks: (cell, time s, p)."""
         H, W = self.shape
+        stay = np.r_[False, cells[1:] == cells[:-1]] & (cells < H * W) & self.inspect[self.node_cell[cells]]
+        v, first = np.unique(cells[stay], return_index=True)
+        checked = times[stay][first]
         see = self.node_level[cells] >= 0  # nobody sees the ground from a tunnel
         src, times = self.node_cell[cells][see], times[see]
         r, c = np.divmod(src, W)
@@ -640,9 +781,7 @@ class Problem:
         u, first = np.unique(tgt[ok], return_index=True)  # row-major: in walking order, thus the first sighting
         ts = np.broadcast_to(times[:, None], ok.shape)[ok][first]
         ps = (self.pod[tgt] * np.minimum(1, 2 * reach / self.terrain.cell))[ok][first]
-        on = self.inspect[src]  # a check of a place the team stands on: one more sighting, POD 1
-        v, first = np.unique(src[on], return_index=True)
-        return np.r_[u, v], np.r_[ts, times[on][first]], np.r_[ps, np.ones(len(v))]
+        return np.r_[u, v], np.r_[ts, checked], np.r_[ps, np.ones(len(v))]
 
     def gain(self, ids, p):
         """The expected find of each sighting (sorted as sightings() gives them): p, times the chance that the earlier

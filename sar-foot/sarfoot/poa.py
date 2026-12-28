@@ -12,11 +12,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import ALGOS, Problem, from_point, from_sarenv, prior
-from .plots import plot, plot_easiest
-from .terrain import SIZES
-
-DEFAULT_DATASET = Path(__file__).resolve().parents[2] / "SAREnv" / "sarenv_dataset" / "chegul"  # Chegul peak, 11.1861 46.0501
+from . import ALGOS, Problem, prior
+from .cli import common, load
+from .plots import plot
 
 
 def wquantile(x, w, qs):
@@ -55,49 +53,28 @@ def report(terrain, base, mod, victim="hiker", parts=None):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    where = ap.add_mutually_exclusive_group()  # neither: the Chegul dataset
-    where.add_argument("--dataset", help=f"a SAREnv dataset: its heatmap is the baseline (default: {DEFAULT_DATASET})")
-    where.add_argument("--point", help="lon,lat of the IPP: no dataset; the baseline is the model without the walk")
-    ap.add_argument("--size", default="medium", choices=SIZES)
-    ap.add_argument("--env", default="mountainous", choices=["mountainous", "flat"], help="with --point")
-    ap.add_argument("--climate", default="temperate", choices=["temperate", "dry"], help="with --point")
-    ap.add_argument("--victim", default="hiker", type=prior.victim_arg, help="Koester's category, or a blend: hunter:0.5,despondent:0.5")
+    ap = argparse.ArgumentParser(parents=[common()])
     ap.add_argument("--elapsed", type=float, metavar="H", help="hours since the person was last seen: draws how far a walker can be (for the containment, p. 78)")
     ap.add_argument("--relief", action=argparse.BooleanOptionalAction, default=True,
                     help="times Jacobs' relief factor: low and high points (elevation rank in 2 km), mixed by the status (hiker x2.25, x1.71; default on)")
     ap.add_argument("--eps", type=float, default=prior.EPS, help="share spread evenly over the reachable cells")
-    ap.add_argument("--rescuer", default="hiker", choices=["hiker", "climber"])
-    ap.add_argument("--teams", type=int, default=4)
-    ap.add_argument("--hours", type=float, default=4.0)
-    ap.add_argument("--evals", type=int, default=1500)
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "out"), help="output folder (default: sar-foot/out)")
     a = ap.parse_args()
-    if not (a.dataset or a.point):
-        a.dataset = str(DEFAULT_DATASET)
-    if a.dataset:
-        terrain = from_sarenv(a.dataset, a.size, f=1)
-        base = terrain.prob  # SAREnv's heatmap
-    else:
-        lon, lat = map(float, a.point.split(","))
-        terrain = from_point(lon, lat, a.size, a.env, a.climate, a.victim, f=1)
-        base = prior.composite(prior.model(terrain, a.victim, False, a.eps, a.relief)[0])  # the straight distance
-    maps, parts = prior.model(terrain, a.victim, True, a.eps, a.relief)  # its parts: the factor panels in both modes
-    report(terrain, base, prior.composite(maps), a.victim, parts)
+    terrain = load(a, None, 1)
+    # the baseline: SAREnv's heatmap, or the same prior on the straight distance
+    base = prior.model(terrain, a.victim, False, a.eps, a.relief)[0] if a.point else terrain.prob
+    model, parts = prior.model(terrain, a.victim, True, a.eps, a.relief)  # its parts: the factor panels in both modes
+    report(terrain, base, model, a.victim, parts)
     if a.elapsed:
         far = parts["t"] > a.elapsed * 3600
         print(f"a walker can be at most at the {a.elapsed:g} h isochrone; {parts['p'][far].sum():.0%} of the prior is past it"
               " (not removed: for the containment, p. 78)")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    model = prior.composite(maps)
-    search = Problem(replace(terrain, prob=model / model.sum()), a.teams, a.hours, profile=a.rescuer)
+    search = Problem(replace(terrain, prob=model), a.teams, a.hours, profile=a.rescuer)
     plan = ALGOS["cc"](search, np.random.default_rng(a.seed), evals=a.evals)  # the default planner (wiki Planners)
-    plot(terrain, base, maps, parts, out / "poa.pdf", a.victim, sarenv=bool(a.dataset), relief=a.relief,
+    plot(terrain, base, model, parts, out / "poa.pdf", a.victim, sarenv=not a.point, relief=a.relief,
          elapsed=a.elapsed, search=search, plan=plan, plan_name="CC")
-    plot_easiest(terrain, out / "easiest.pdf", a.victim)
-    print(f"wrote {out}/poa.pdf, easiest.pdf")
+    print(f"wrote {out}/poa.pdf")
 
 
 if __name__ == "__main__":

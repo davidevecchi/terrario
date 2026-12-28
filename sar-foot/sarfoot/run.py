@@ -19,10 +19,10 @@ from pathlib import Path
 
 import numpy as np
 
-from . import ALGOS, Problem, from_point, from_sarenv, synthetic
-from . import prior as koester
-from .plots import SUNSET, save
-from .terrain import GRID_M, PLAN_F, SIZES
+from . import ALGOS, Problem, synthetic
+from .cli import common, load
+from .plots import SUNSET, hillshade, save
+from .terrain import GRID_M, PLAN_F
 
 
 def victims_from_prior(terrain, n, rng, uniform=0.1):
@@ -37,12 +37,11 @@ def plot(terrain, results, path):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.colors import LightSource
 
     n = len(results)
     cols = min(n, 4)
     fig, axs = plt.subplots((n + cols - 1) // cols, cols, figsize=(4 * cols, 4 * ((n + cols - 1) // cols)), squeeze=False)
-    shade = LightSource(315, 45).hillshade(terrain.elev, dx=terrain.cell, dy=-terrain.cell)
+    shade = hillshade(terrain)
     W = terrain.prob.shape[1]
     for ax, (name, (routes, m)) in zip(axs.flat, results.items()):
         ax.imshow(shade, cmap="gray", origin="lower", alpha=0.6)
@@ -73,39 +72,21 @@ def geojson(terrain, results):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    where = ap.add_mutually_exclusive_group()  # neither: synthetic
-    where.add_argument("--dataset", help="a SAREnv dataset folder (features.geojson + heatmap.npy)")
-    where.add_argument("--point", help="lon,lat of the IPP, without a dataset")
+    ap = argparse.ArgumentParser(parents=[common()])  # no --dataset and no --point: synthetic
     ap.add_argument("--prior", default="koester", choices=["koester", "sarenv"], help="sarenv: the dataset's heatmap (needs --dataset)")
-    ap.add_argument("--victim", default="hiker", type=koester.victim_arg, help="Koester's category, or a blend: hunter:0.5,despondent:0.5")
-    ap.add_argument("--env", default="mountainous", choices=["mountainous", "flat"], help="with --point")
-    ap.add_argument("--climate", default="temperate", choices=["temperate", "dry"], help="with --point")
-    ap.add_argument("--size", default="medium", choices=SIZES)
     ap.add_argument("--coarse", type=int, default=PLAN_F, metavar="F", help=f"cells of F x {GRID_M:g} m (default: %(default)s; 3: a fast trial)")
-    ap.add_argument("--rescuer", default="hiker", choices=["hiker", "climber"], help="the teams' walk profile")
-    ap.add_argument("--teams", type=int, default=4)
-    ap.add_argument("--hours", type=float, default=4.0)
     ap.add_argument("--search-kmh", type=float, default=2.0, help="search speed off the trails (on a trail: Tobler, hasty)")
     ap.add_argument("--nodes", default="tasks", choices=["tasks", "hubs"], help="plan over search tasks, or prior peaks (the benchmark)")
     ap.add_argument("--late", type=float, default=1.0, help="worth of a find at the end of the shift, of one now (SAREnv: 0.05)")
-    ap.add_argument("--evals", type=int, default=1500, help="fitness evaluations per metaheuristic")
     ap.add_argument("--victims", type=int, default=500)
     ap.add_argument("--algos", default=",".join(ALGOS))
-    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--seeds", type=int, default=1, help="runs to average (plots and GeoJSON: the first)")
-    ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "out"), help="output folder (default: sar-foot/out)")
     a = ap.parse_args()
     if a.prior == "sarenv" and not a.dataset:
         ap.error("--prior sarenv needs --dataset")
 
     t0 = time.time()
-    if a.dataset:
-        terrain = from_sarenv(a.dataset, a.size, a.victim if a.prior == "koester" else None, a.coarse)
-    elif a.point:
-        terrain = from_point(*map(float, a.point.split(",")), a.size, a.env, a.climate, a.victim, a.coarse)
-    else:
-        terrain = synthetic(seed=a.seed)
+    terrain = load(a, a.victim if a.prior == "koester" else None, a.coarse) if a.dataset or a.point else synthetic(seed=a.seed)
     p = Problem(terrain, a.teams, a.hours, profile=a.rescuer, search_kmh=a.search_kmh, nodes=a.nodes, late=a.late)
     print(f"grid {terrain.prob.shape} x {terrain.cell:.0f} m, prior in grid {terrain.prob.sum():.1%}, "
           f"{len(np.unique(p.task))} {a.nodes} ({', '.join(f'{n} {k}' for k, n in sorted(Counter(x.split(':')[0] for x in np.array(p.kind)[np.unique(p.task)]).items()))}), "

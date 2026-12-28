@@ -1,12 +1,15 @@
-"""The figures of sarfoot.poa: poa.pdf (the prior and its parts) and easiest.pdf (the easy directions). save(): every PDF."""
+"""The figures of sarfoot.poa: poa.pdf (the prior and its parts), and the shared drawing tools. save(): every PDF."""
 import os
 import shutil
 import subprocess
 import tempfile
 
 import numpy as np
+import shapely
 from mapengine import walk
-from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.colors import LightSource, LinearSegmentedColormap
+from matplotlib.patches import PathPatch
+from matplotlib.path import Path as Outline
 from scipy import ndimage
 
 from . import prior
@@ -36,40 +39,56 @@ def save(figs, path, dpi=200, **kw):
         shutil.copyfile(raw, path)
 
 
-def zone_shapes(p, zones, up=5):
-    """The zones of a Problem (task ids, the first is number 1) for a map: (fine: the zone number, 0: none,
-    with up x up pixels per cell and smooth borders; rings: the outlines, (x, y) in cells)."""
-    from skimage.measure import find_contours
-    H, W = p.shape
-    lab = np.zeros(H * W, int)
+def hillshade(t, exag=1):
+    """The relief of a Terrain, light from the north-west. Row 0 is the south: matplotlib wants dy below 0 for it."""
+    return LightSource(315, 45).hillshade(t.elev, vert_exag=exag, dx=t.cell, dy=-t.cell)
+
+
+def outlines(lab):
+    """The boundaries between the classes of lab as segments (n, 2, xy) in cells, from the corner of the first cell: marching squares, so a staircase is a diagonal."""
+    q = np.pad(lab, 1)
+    a, b, c, d = q[:-1, :-1], q[:-1, 1:], q[1:, :-1], q[1:, 1:]  # each block of 2 x 2 cells
+    differ = np.stack([a != b, b != d, c != d, a != c])  # its sides: south, east, north, west
+    n = differ.sum(0)
+    mid = np.array([(.5, 0), (1, .5), (.5, 1), (0, .5)])
+    out = []
+    for i in range(4):  # two sides: join them
+        for j in range(i + 1, 4):
+            r, k = np.nonzero((n == 2) & differ[i] & differ[j])
+            out.append(np.column_stack([k, r])[:, None] - .5 + mid[[i, j]])
+        r, k = np.nonzero((n > 2) & differ[i])  # a junction: to the middle
+        out.append(np.column_stack([k, r])[:, None] - .5 + np.array([mid[i], (.5, .5)]))
+    return np.concatenate(out)
+
+
+def zone_labels(p, zones):
+    """(H, W): the number of the zone (task ids of the Problem p, the first is 1) on each cell, 0: none."""
+    lab = np.zeros(p.shape, int)
     for n, i in enumerate(zones, 1):
-        lab[p.area[i]] = n
-    lab = lab.reshape(H, W)
-    one = np.ones((up, up))
-    best, fine = np.zeros((H * up, W * up)), np.zeros((H * up, W * up), int)
-    for n, sl in enumerate(ndimage.find_objects(lab), 1):  # each pixel goes to the zone with the largest blurred mask: neighbours share one border
-        w = tuple(slice(max(q.start - 5, 0), q.stop + 5) for q in sl)
-        m = ndimage.gaussian_filter(np.kron(lab[w] == n, one), 1.1 * up)
-        w = tuple(slice(q.start * up, q.start * up + k) for q, k in zip(w, m.shape))
-        win = m > best[w]
-        best[w][win], fine[w][win] = m[win], n
-    fine[ndimage.gaussian_filter(np.kron(lab > 0, one), 1.1 * up) < .5] = 0
-    holes, _ = ndimage.label(fine == 0)  # a small cliff or a trail stub inside one zone (below 0.5 ha): no outline
-    for n, sl in enumerate(ndimage.find_objects(holes), 1):
-        w = tuple(slice(max(q.start - 1, 0), q.stop + 1) for q in sl)
-        hole = holes[w] == n
-        around = np.unique(fine[w][ndimage.binary_dilation(hole) & ~hole])
-        if hole.sum() * (p.terrain.cell / up) ** 2 < 5000 and len(around) == 1:
-            fine[w][hole] = around[0]
-    rings = [(q[:, ::-1] - 1 + .5) / up - .5 for n in range(1, len(zones) + 1) for q in find_contours(np.pad(fine == n, 1).astype(float), .5)]
-    return fine, [q for q in rings if len(q) > 6 * up]
+        lab.flat[p.area[i]] = n
+    return lab
 
 
-def _outline(ax, maps):
+def zone_polygons(p, zones):
+    """A shapely polygon per zone, (x, y) in cells, a cell centre on whole numbers (outlines(): on halves), with the outlines() as its edges."""
+    lab = zone_labels(p, zones)
+    faces = shapely.get_parts(shapely.polygonize(shapely.linestrings(outlines(lab) - .5)))
+    return [faces[shapely.contains_xy(faces, *np.argwhere(lab == n)[0][::-1])][0] for n in range(1, len(zones) + 1)]  # a zone is one piece
+
+
+def patch(polygons, **kw):
+    """Shapely polygons, with their holes, as one matplotlib patch."""
+    rings = [r.coords for q in shapely.orient_polygons(polygons) for r in (q.exterior, *q.interiors)]  # a hole turns the other way
+    return PathPatch(Outline.make_compound_path(*(Outline(r, closed=True) for r in rings)), **kw)
+
+
+def _outline(ax, terrain):
+    cells, level = terrain.level_nodes()
     for lev, col in ((1, "white"), (-1, "black")):  # a one-cell way is invisible: outline its dilated cells
-        m = ndimage.binary_dilation(~np.isnan(maps[lev]), iterations=2)
+        m = np.zeros(terrain.prob.shape, bool)
+        m.flat[cells[level == lev]] = True
         if m.any():
-            ax.contour(m, levels=[0.5], colors=col, linewidths=0.9, origin="lower")
+            ax.contour(ndimage.binary_dilation(m, iterations=2), levels=[0.5], colors=col, linewidths=0.9, origin="lower")
 
 
 def _ipp(ax, start):
@@ -99,7 +118,7 @@ def sarenv_parts(terrain, mpb=30.0):
     return np.divide(heat, dist, out=np.zeros_like(dist), where=(dist > 0) & (d > 0.1)), dist, heat
 
 
-def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=True, elapsed=None, search=None,
+def plot(terrain, base, model, parts, path, victim="hiker", sarenv=False, relief=True, elapsed=None, search=None,
          plan=None, plan_name="GA"):
     """2 x 3. Top: Koester's category of each cell (mapengine.sar.COLORS), the elevation (10 m contours) and the slope
     (the victim's slope limit as a line). Bottom, from model()'s parts: the category factor per cell (prior.pden: Jacobs'
@@ -115,13 +134,11 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     from matplotlib.cm import ScalarMappable
     from matplotlib.colors import (
         FuncNorm,
-        LightSource,
         ListedColormap,
         Normalize,
     )
     from matplotlib.patches import Circle, Patch
     from matplotlib.patheffects import withStroke
-    cb = prior.composite(mod)
     category, start = terrain.category, terrain.start
     rows = 2 + sarenv + 2 * (search is not None)
     fig, ax = plt.subplots(rows, 3, figsize=(16, 5 * rows), layout="compressed")
@@ -130,7 +147,7 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     ax[0, 0].imshow(np.ma.masked_where(~circle, category), origin="lower", interpolation="nearest",
                     cmap=ListedColormap(colors), vmin=-0.5, vmax=len(colors) - 0.5)
     ax[0, 0].set_title("Land cover: Koester category", fontsize=9)
-    area = np.bincount(category[(cb > 0) | (base > 0)], minlength=len(colors))
+    area = np.bincount(category[(model > 0) | (base > 0)], minlength=len(colors))
     ax[0, 0].legend(handles=[Patch(color=c, label=n) for c, n, k in zip(colors, prior.CATEGORIES, area) if k],
                     loc="center left", bbox_to_anchor=(-0.25, 0.5), fontsize=8, frameon=False)
     z = terrain.elev
@@ -138,7 +155,7 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     ls = LightSource(azdeg=315, altdeg=45)  # hillshade under the gist_earth map
     earth = ListedColormap(plt.get_cmap("gist_earth")(np.linspace(0.15, 1, 256)))  # from its steel blue, without the black and navy start
     im = ax[0, 1].imshow(ls.shade(z, earth, blend_mode="soft", vert_exag=2, dx=terrain.cell,
-                                  dy=terrain.cell, vmin=zlo, vmax=zhi), origin="lower")
+                                  dy=-terrain.cell, vmin=zlo, vmax=zhi), origin="lower")
     def contours(a, color):  # minor lines every 10 m, major every 100 m
         for step, lw in ((10, 0.15), (100, 0.4)):
             a.contour(z, levels=np.arange(np.floor(z.min() / step) * step, z.max() + step, step), colors=color,
@@ -167,7 +184,7 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     # (row, col, map, title): every map in times more likely than average
     panels = [(1 + sarenv, 0, dens(pf), "Features: category factor" + (" x relief" * relief)),
               (1 + sarenv, 1, dens(radial), "Distance: walking rings"),
-              (1 + sarenv, 2, dens(cb), "Product: prior")]
+              (1 + sarenv, 2, dens(model), "Product: prior")]
     if sarenv:  # SAREnv's own maps (sarenv_parts), times one constant each
         feat, dist, heat = sarenv_parts(terrain)
         panels += [(1, 0, dens(feat, True), "SAREnv features"),
@@ -188,10 +205,10 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
         bar = fig.colorbar(im, ax=ax[r, c], shrink=0.7, ticks=ticks, format=lambda v, _: f"{v:#.2g}".rstrip("."),  # 2 significant digits, also 1.0 and 0.50
                            label="times more likely than avg", extend="both")
         bar.minorticks_off()
-    _outline(own[2], mod)
+    _outline(own[2], terrain)
     if search is not None:
         _search_rows(fig, ax[2 + sarenv:], search, circle, plan, plan_name)
-    hs = LightSource(315, 45).hillshade(z, vert_exag=2, dx=terrain.cell, dy=terrain.cell)  # the relief, instead of contour lines
+    hs = hillshade(terrain, 2)  # the relief, instead of contour lines
     shade = np.zeros(z.shape + (4,))
     shade[..., 3] = np.clip((1 - hs) * 0.35, 0, 1)  # black, darker on the slopes away from the light
     for x in (ax[0, 0], *ax[1:].flat):
@@ -200,59 +217,14 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     r = terrain.koester["radius_km"] * 1000 / terrain.cell
     own[1].contour(tm, levels=[m for m in range(5, 121, 5) if m % 15], colors="k", linewidths=0.15, origin="lower")  # the walking-time isochrones: 5 min thin,
     top = int(np.nanmax(np.where(circle, tm, np.nan)) // 15 * 15)  # the last full 15 min inside the circle
-    cs = own[1].contour(tm, levels=range(15, top + 1, 15), colors="k", origin="lower",  # 15 min wider, 30 min 1 px wider again (at 250 dpi)
+    cs = own[1].contour(np.where(circle, tm, np.nan), levels=range(15, top + 1, 15), colors="k", origin="lower",  # 15 min wider, 30 min 1 px wider again (at 250 dpi)
                           linewidths=[0.4 + 72 / 250 * (m % 30 == 0) for m in range(15, top + 1, 15)])
     if elapsed:  # the farthest a walker can be (Koester p. 78: the theoretical zone, for the containment)
         for x in own[1:3]:
             x.contour(tm, levels=[elapsed * 60], colors="red", linewidths=1.2, origin="lower", zorder=4)
     rings = [q for q in prior.quantiles(victim, terrain.koester["env"], terrain.koester["climate"])[:3] if q * 1000 / terrain.cell < r]
-    # a label on every 15 min line in the circle, at least GAP pt apart (their boxes, ~12 x 7 pt) and from the star, the rings, the edge and the grey ground. First the ray from the
-    # IPP whose crossings sit furthest apart: where it first reaches each level; a label that would touch one already
-    # placed moves along its own line, to the nearest point that clears them all (else the clearest one)
-    per = 2.04 * r / 270  # cells per point: the panel is ~270 pt wide at 16 in (ponytail: fixed; read the axes' size if the layout changes)
-    GAP = 4
-    bw, bh = (12 + GAP) * per, (7 + GAP) * per
-
-    def clear(p, q):  # >= 1: the two boxes are GAP apart
-        return max(abs(p[0] - q[0]) / bw, abs(p[1] - q[1]) / bh)
-
-    walked = parts["walked"]  # (H, W): False on the grey ground
-
-    def free(c):  # >= 1: the box clears the star (~14 pt), the dashed rings, the circle's edge and the grey ground by GAP
-        dx, dy = c[0] - start[1], c[1] - start[0]
-        rho = np.hypot(dx, dy) + 1e-9
-        ext = (abs(dx) * bw + abs(dy) * bh) / 2 / rho  # the box's half extent along the radius
-        star = max(abs(dx) / ((6 + 7 + GAP) * per), abs(dy) / ((3.5 + 7 + GAP) * per))
-        circles = min(abs(rho - R) / ext for R in [q * 1000 / terrain.cell for q in rings] + [r])
-        grey = all(walked[int(np.clip(round(c[1] + v), 0, H - 1)), int(np.clip(round(c[0] + u), 0, W - 1))]
-                   for u in (-bw / 2, 0, bw / 2) for v in (-bh / 2, 0, bh / 2))
-        return min(star, circles) if grey else 0.0
-
-    pts = {m: np.array([v for sg in segs for v in sg[::3] if np.hypot(v[0] - start[1], v[1] - start[0]) < r * 0.95])
-           for m, segs in zip(cs.levels, cs.allsegs)}
-    pts = {int(m): v for m, v in pts.items() if len(v)}  # the lines shown in the circle
-    s = np.arange(0, r * 0.95, 0.5)  # along a ray, in cells
-    ray = None  # (score, {level: point})
-    for a in np.radians(np.arange(0, 360, 5)):  # from the north, clockwise
-        xs, ys = start[1] + s * np.sin(a), start[0] + s * np.cos(a)
-        tr = tm[np.clip(ys.round().astype(int), 0, H - 1), np.clip(xs.round().astype(int), 0, W - 1)]
-        at = {m: (xs[np.argmax(tr >= m)], ys[np.argmax(tr >= m)]) for m in pts if (tr >= m).any()}
-        p = list(at.values())
-        score = (len(at), min([clear(u, v) for u in p for v in p if u is not v] + [free(u) for u in p], default=0))
-        ray = max(ray, (score, at), key=lambda b: b[0]) if ray else (score, at)
-    placed = []
-    for m, cand in pts.items():
-        want = np.array(ray[1].get(m, cand[np.argmax(cand[:, 1])]))  # its ray crossing, else its northernmost point
-        ok = np.array([min([free(c)] + [clear(c, q) for q in placed]) for c in cand])
-        if not (ok >= 1).any():  # no spot: try every point of the line, else the clearest one; a label that would still touch another is left out
-            cand = np.array([v for sg in cs.allsegs[list(cs.levels).index(m)] for v in sg if np.hypot(v[0] - start[1], v[1] - start[0]) < r * 0.95])
-            ok = np.array([min([free(c)] + [clear(c, q) for q in placed]) for c in cand])
-            if ok.max() < 0.75:  # 0.75 = the boxes themselves (no GAP) touch
-                continue
-        c = cand[np.argmin(np.hypot(*(cand - want).T) + 1e9 * (ok < 1))] if (ok >= 1).any() else cand[np.argmax(ok)]
-        placed.append(tuple(c))  # centred on the line, upright (top to the north), a thin halo instead of a gap in the line
-        own[1].text(*c, f"{m}'", fontsize=6, ha="center", va="center_baseline", zorder=5,
-                      path_effects=[withStroke(linewidth=1.5, foreground=(1, 1, 1, 0.7))])
+    for q in own[1].clabel(cs, fontsize=6, fmt=lambda m: f"{m:.0f}'", inline_spacing=2):
+        q.set(path_effects=[withStroke(linewidth=1.5, foreground=(1, 1, 1, 0.7))], zorder=5)
     # grey: where a searcher cannot walk (water, cliffs, steep ground); the walking-distance panel only, it keeps the borrowed time's probability
     own[1].imshow(np.ma.masked_where(parts["walked"], np.ones(category.shape)), origin="lower", cmap="Greys", vmin=0, vmax=2, zorder=1)
     for x in ax.flat:  # every panel on the circle, Koester's ROI
@@ -355,31 +327,3 @@ def _search_rows(fig, ax, p, circle, plan=None, plan_name="GA"):
          f"Upper bound's effort (passes per cell): POS {ub['pos'] / p.prob.sum():.0%}, disc {ub['disc'] / p.prob.sum():.1%}",
          "passes", ticks=range(1, p.teams + 1), cmap=ListedColormap(SUNSET(np.linspace(0.2, 0.9, p.teams))),
          norm=BoundaryNorm(np.arange(0.5, p.teams + 1), p.teams))
-
-
-def plot_easiest(terrain, path, victim="hiker", blocks=100):
-    """The easy directions over the hillshade, as the engine's "Easiest step" overlay (mapengine.sar.easiest_field:
-    per k x k cells, about `blocks` a side, the fans of the directions likelier than average (walk.step_fans' p), longer
-    where p is higher, from the slope, the cover and the trails; none on impassable ground or where every direction is
-    alike), coloured by the speed
-    (mapengine.sar.SPEED_STOPS). Drawn in grid units (row 0 at the bottom: SAREnv's south), so no flip is needed."""
-    import matplotlib.pyplot as plt
-    from mapengine.sar import SPEED_STOPS, easiest_field, fan_polygons
-    from matplotlib.collections import PolyCollection
-    from matplotlib.colors import LightSource, LinearSegmentedColormap, Normalize
-    H, W = terrain.elev.shape
-    k = max(1, max(H, W) // blocks)
-    polys = fan_polygons(easiest_field(terrain.layers(), terrain.cell, prior.main_category(victim), k), k)  # cell units
-    top = SPEED_STOPS[-1][0]
-    cmap = LinearSegmentedColormap.from_list("speed", [(s / top, c) for s, c in SPEED_STOPS])
-    fig, ax = plt.subplots(figsize=(10, 10), layout="compressed")
-    ax.imshow(LightSource(315, 45).hillshade(terrain.elev, vert_exag=2, dx=terrain.cell, dy=terrain.cell),
-              cmap="gray", origin="lower", alpha=0.5)
-    pc = PolyCollection([q for _, q, _ in polys], array=np.array([v for _, _, v in polys]), cmap=cmap,
-                        norm=Normalize(0, top), edgecolors="k", linewidths=0.2)
-    ax.add_collection(pc)
-    _ipp(ax, terrain.start)
-    fig.colorbar(pc, ax=ax, shrink=0.7, label="speed in the easy directions (km/h)")
-    ax.set_title(f"Likely directions ({victim}), per {k} x {k} cells", fontsize=9)
-    ax.set_axis_off()
-    save(fig, path, 150)

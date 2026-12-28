@@ -33,7 +33,7 @@ python -m tests.test_sarfoot              # the self-check (or pytest)
   and relief, per subject category (`--victim`). [Lost-person prior](../wiki/Lost-person-prior.md)
 - A team is one searcher. It sees a cell within the sight range of the cover at both ends, and finds a person there
   with the POD of the cover (Koester's detection experiments). It searches at 2 km/h off the trails, walks at
-  Tobler's speed on them (hasty), and is back at its base in the budget. [Search problem](../wiki/Search-problem.md)
+  0.68 × Tobler's speed on them (hasty, from GPS tracks of search teams), checks a hut in 5 minutes, and is back at its base in the budget. [Search problem](../wiki/Search-problem.md)
 - **We recommend `cc`: cooperative coevolution with a greedy fill.** Plan over search tasks (zones, lines, points), and plan again at each shift.
   [Planners](../wiki/Planners.md), [Results](../wiki/Results.md)
 

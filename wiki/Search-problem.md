@@ -10,22 +10,24 @@ Code: `sarfoot/problem.py`. One simulator scores every planner. So the compariso
 
 1. **Nodes**: the search tasks by default (refer to [Search tasks](#search-tasks-nodestasks)). With `nodes="hubs"` (the
    benchmark), the **hubs**: the local maxima of the detectable prior (prior × POD) summed over 150 m. A team must be able to walk to
-   a hub and back to its base in the budget. The best 300 hubs are kept. They are the "segments" of a SAR plan.
+   a hub and back to its base in the budget. The best 300 are kept (the points come on top). They are the "segments" of a SAR plan.
 2. **Fastest paths**: Dijkstra from every hub on the walking-time graph (`scipy.sparse.csgraph`), only through the
    nodes in the reach, and only as far as the time left when a team can first leave the hub. A longer leg is over the budget.
 3. **A plan**: one hub sequence per team. `expand()` walks the feasible hubs on the fastest paths, then walks back to
    the base. `feasible()` drops a node that the team cannot reach, or cannot come back from, in the budget,
    and a task that another team (or the same one) already has: a task has one owner.
+   Each team has a **level** (`Problem.at_level`): free, or only on the trails. A team at the second level does only trail walks and
+   places on a trail, and it takes the fastest walk on the trails between them. The default is free.
 4. **Speeds**: off the trails a team searches at `search_kmh` at most (2 km/h, Koester's worked example). On a trail
-   it walks at Tobler's speed: a hasty search. Rough or steep ground is slower than the cap in both cases (Tobler ×
+   it walks at 0.68 × Tobler's speed: a hasty search (refer to [The speed of a team](#the-speed-of-a-team)). Rough or steep ground is slower than the cap in both cases (Tobler ×
    cover factor, refer to [Terrain and walk model](Terrain-and-walk-model.md)).
 5. **Sightings**: a team acts as one searcher. From cell s it sees cell c when the distance is at most
    min(R_s, R_c). So the vegetation at either end blocks the view. It finds a person in c with POD_c per pass:
    the POD of c's cover, and at least 0.83 on a trail or road.
    When R < cell / 2, the POD is multiplied by 2R / cell, the share of the cell's width that the team sees.
-   **Checks**: a team on the cell of a place to check (a hut, a malga, a well, a cave, a lookout: `terrain.points`)
-   also looks inside. This is one more sighting of that cell with POD 1 (TAS marks a checked point as searched). A
-   team that only passes near it sees it with the sight model. `bound()` uses POD 1 on these cells too.
+   **Checks**: a team that does a point task stays 5 minutes on the cell of the place (a hut, a malga, a well, a cave, a lookout:
+   `terrain.points`) and looks inside. This is one more sighting of that cell with POD 1 (TAS marks a checked point as searched). A
+   team that only passes there sees it with the sight model. The 5 minutes (`CHECK_S`) are our assumption: we found no source. `bound()` uses POD 1 on these cells too.
    Each route counts the first sighting of a cell once. Sightings by other teams multiply the misses: the gain of a
    sighting is p · POD · Π(1 − POD of the earlier sightings of the cell) (Bayesian search, Stone 1975).
 
@@ -44,7 +46,23 @@ Problem(terrain, teams=4, hours=4.0, hubs=300, starts=None, base=None, profile="
 - `sight`: rows that replace rows of `SIGHT`, for example `{"wood": (30, 0.55)}` for a low-visibility subject. `"way"` is the POD floor on the trails.
 - `plan=False`: stop before the hub trees (GBs on a 10 m grid). The maps, the hubs and `bound()` stay.
 - `nodes="tasks"` (default): plan over search tasks (next section). `nodes="hubs"`: plan over hubs, the benchmark. `hubs` caps their number, by value. Every
-  point task in the reach stays.
+  point task in the reach stays, on top of this number.
+
+## The speed of a team
+
+Hashimoto et al. (2026) measured search teams with GPS: 61 tracks of 13 incidents in Virginia. Their fit is v = a · e^(−b·|slope|). Tobler's formula
+has the same form, and nearly the same slope term. So a search team is a slower Tobler walker:
+
+| | Flat speed a | Slope term b | Share of Tobler |
+|---|---|---|---|
+| Tobler | 6 km/h (1.67 m/s) | 3.5 | 1 |
+| Hasty search, along a trail or road | 4.1 km/h (1.11 m/s up, 1.17 m/s down) | 2.9–3.2 | **0.68** |
+| Sweep of an area | 3.4 km/h (0.93 m/s up, 0.97 m/s down) | 3.5–3.6 | 0.57 |
+
+- **On a trail** a team walks at 0.68 × Tobler (`HASTY`). On a hard trail (grade 3 and up) the ground is slower than that, and its factor counts instead.
+- **Off the trails** the cap of 2 km/h stays.
+- **The pauses are not in the fit.** The median speeds with the pauses and the slopes are 1.9 km/h (hasty) and 1.4 km/h (sweep). So our times are still optimistic.
+- The effect on the find is small: 0.400 before and 0.399 after on dataset 21 (`climb` with the fill, 300 evaluations, one seed).
 
 ## Search tasks (`nodes="tasks"`)
 
@@ -62,11 +80,13 @@ task to each team for each 2–5 h cycle (the national CNSAS 2010 guidelines and
 2. **The trails, streams and power lines cut each piece again** (`terrain.cuts`: OSM `waterway` stream, river,
    canal, ditch, drain and `power=line`, not in a tunnel or culvert). Each piece off these lines is a zone (Z).
 3. **Z**: a sweep in lanes 2R apart (R: the zone's median), along the grid direction (rows, columns or one of the two
-   diagonals) nearest to the zone's mean contour (our choice, not a CNSAS rule), at the fastest walk into each cell, with every other lane
-   backwards. The team enters at the first lane cell and leaves at the last. The zones follow the CNSAS
+   diagonals) nearest to the zone's mean contour (our choice, not a CNSAS rule), with every other lane
+   backwards. The team enters at the first lane cell and leaves at the last. It walks the steps of the walk graph, so up is slower
+   than down, and it takes the fastest walk from each lane to the next (`Problem._route`). It also sees the ground on these walks. The
+   other direction is the same walk with its own times. The zones follow the CNSAS
    rules (2010, p. 17 and Annex C):
    - **One cycle** (2–5 h): a zone takes at most 2 h, the low end. A longer one is cut at the ridge, gully or slope change
-     between its two ends (a watershed of the curvature from the smoothest cell near each end). Short neighbours merge
+     between its two ends, in its first direction (a watershed of the curvature from the smoothest cell near each end). Short neighbours merge
      up to 2 h: the shortest zone first, with a neighbour of the same cover if possible, then the longest shared border.
    - **Borders that a team can see** (roads, trails, gullies, ridges, streams, power lines, elevations, slope changes): a merge
      never crosses a trail, stream or power line. So a small zone between trails stays small.
@@ -77,39 +97,44 @@ task to each team for each 2–5 h cycle (the national CNSAS 2010 guidelines and
    and have its value. A thin strip beside a line can join a zone first. A pocket between impassable ground that the watershed cannot reach is a
    piece of its own. So each free cell in the reach is in exactly one Z or L task, before the best 300 are kept.
    This is an **area search** by one small team, with a POD below 1 (CNSAS: "ricerca veloce di area"). Koester's
-   segment gives 5–32 ha per hour; the zones of dataset 21 longer than 30 min get 9–24 (10–90 %, median 20; median of all zones 7 ha, because
+   segment gives 5–32 ha per hour; the zones of dataset 21 longer than 30 min get 7–24 (10–90 %, median 19; median of all zones 14 ha, because
    the trails cut the segments again). It is not CNSAS's sweep line ("battuta"):
    10–12 people in line, 5–7 ha in 3–5 h, and it must find the person. The planner does not model that one.
 4. **L**: a walk along a trail (`"L"`), or along a stream or power line (`"L:line"`), from one end to the other: CNSAS's
    path search (3–4 people on a set route). The centre lines (`skimage` `skeletonize`) are cut at their junctions. Each piece
    gives its longest path, and the rest of the piece (a branch, half of a loop) gives walks of its own. A
-   stub that a team sees whole from the other walks (each cell within R) is no task, as for Z; its value goes to the nearest walk. A walk longer than 2 h
+   stub that a team sees whole from the other walks (each cell within R) is no task, as for Z; its value goes to the nearest walk.
+   A walk **shorter than 10 minutes** (`small_s`: our choice, no source) goes on into the next one: the straightest walk of its kind that starts at one of its ends, if
+   both together take at most 2 h. A stream can go on across a trail. A short side path in the middle of another trail has no end to join, and stays. A walk longer than 2 h
    is cut, as a sweep. On a trail each step has the time of the walk graph, so up is slower than down. On a
    line, it is the fastest walk into each cell.
 5. **P**: each OSM place to check (`terrain.points`, below) in the reach, moved to the nearest passable cell within
-   2 cells. Places of one kind within 30 m of each other are one task: the team walks from each to the next. CNSAS checks each one, so every point stays in the plan's candidates. The team checks
+   2 cells. Places of one kind within 30 m of each other are one task: the team walks from each to the next, 5 minutes for each. CNSAS checks each one, so every point stays in the plan's candidates. The team checks
    it with POD 1 (refer to Checks above).
-6. **Value** (the prize of η): for Z, its detectable prior; for L, the detectable prior within R of the piece; for P,
+6. **Value** (the prize of η): for Z, what its sweep finds inside it (prior × POD of the cells that it sees; a cell outside the zone is
+   for another task); for L, the detectable prior within R of the piece; for P,
    the detectable prior within R of the point, plus the prior on its cell.
 
 The OSM tags of the points (`sarfoot/terrain.py`, `POINTS`):
 
 | Kind | Tags | Source |
 |---|---|---|
-| `hut` | `tourism` alpine_hut or wilderness_hut; `amenity=shelter` (not a bus stop); `building` hut or cabin; a name that starts with Malga, Casera, Baita, Bivacco, Rifugio, Capanna, Ricovero or Cason, or ends with Alm or Hütte (only where no `highway`, `waterway`, `landuse`, `natural`, `power`, `railway` or `boundary` key says what it is) | CNSAS: "malga, casera, ricovero" |
-| `shelter` | `building` ruins, barn, shed, stable, farm_auxiliary or chapel; a building with `ruins=yes`; `historic=ruins`; `amenity=hunting_stand` | CNSAS: "ricovero, etc." (our list: where a person can take cover) |
+| `hut` | `tourism` alpine_hut, wilderness_hut or chalet; `place` farm or isolated_dwelling; `amenity=shelter` (not a bus stop); `building` hut, cabin, bungalow or farm; a building, a `place` or a restaurant with a name that starts with Malga, Malghe, Casera, Baita, Bivacco, Rifugio, Capanna, Ricovero, Cason, Maso, Tabià or Cortijo, or ends with Alm, Hütte or Schwaige | CNSAS: "malga, casera, ricovero" |
+| `shelter` | `building` ruins, barn, shed, stable, cowshed, livestock, farm_auxiliary, outbuilding, boathouse, bunker, chapel or church; a building with `ruins`, `abandoned` or `disused`; `historic` ruins, castle, fort or church; `military=bunker`; `man_made` watermill or windmill; `amenity` place_of_worship or hunting_stand; `leisure=bird_hide` | CNSAS: "ricovero, etc." (our list: where a person can take cover) |
 | `well` | `man_made=water_well` | TAS: "pozzi" |
-| `cave` | `natural=cave_entrance`; `man_made` adit or mineshaft | CNSAS: underground zones |
-| `lookout` | `tourism=viewpoint`; `natural=peak` | Koester's hasty search: attractions |
+| `cave` | `natural` cave_entrance or sinkhole; `man_made` adit or mineshaft; `historic` mine, mine_shaft or mine_adit | CNSAS: underground zones |
+| `lookout` | `tourism` viewpoint, attraction or picnic_site; `natural=peak`; `waterway=waterfall`; `historic=archaeological_site`; an observation tower | Koester's hasty search: attractions |
 
 **The budget**: a task stays only if one team can walk to it, do it and come back in the budget, in one direction at
 least. The cap (`hubs`) comes after this test. There is no partial task: with a short budget (the last hour of a shift), a long
 stretch or zone is left out, also if a team could do a part of it.
 
-The `tourism`, `amenity` and `place` keys come from a second OSM fetch (the walk layers do not fetch them). If it
-fails, the plan has no point tasks and a warning is logged. Dataset 21 (Val Gardena) has 109 point tasks: 63 of huts, 30 of shelters,
-15 lookouts and 1 well. There, the 300 tasks are 57 zones, 96 trail stretches, 38 streams and power lines, and 109 points (30 m cells; Fig. 1 of the course report shows them).
+The `tourism`, `amenity`, `place`, `historic`, `military` and `leisure` keys come from two more OSM fetches (the walk layers do not fetch them). If
+one fails, the plan has no points from its keys and a warning is logged. Dataset 21 (Val Gardena) has 144 point tasks, beside its best 300 zones and
+walks (104 zones, 196 trails, streams and power lines; 20 m cells).
 
+**Not in the list**: a plain `building=yes`. Val Gardena has 668 of them, and most are houses in a village. A check of the isolated ones (no building within 100 m: 156 more points) did not raise the find: 0.399, against 0.403 without them (`climb` with the fill, 600 evaluations, two seeds). The CNSAS guidelines name only "malga, casera, ricovero, etc.", not all
+buildings. 
 **Two directions**: a task with a service walk (Z, L) is two nodes, one per end (`Problem.task`,
 `Problem.twin`). The planner picks the end where the team starts.
 
@@ -117,9 +142,7 @@ Each node has an entry, an exit and a service walk between them. `T[i, j]` is th
 entry of j, plus the service of j. The fitness counts the real sightings of the walk
 and of the sweeps.
 
-Not yet: a time for a check (no source gives one). Any route over the cell of a point checks it, also a route that
-only passes there on a trail: this is optimistic. The sweep has no turns and
-no overlap, so its time is a lower bound.
+Not yet: the sweep has no turns and no overlap, so its time is a lower bound.
 
 ## Sight range and POD
 

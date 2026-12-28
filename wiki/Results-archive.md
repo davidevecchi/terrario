@@ -345,7 +345,7 @@ python scripts/people.py --datasets ../SAREnv/sarenv_dataset/{21,20,16,23} --n 3
 python scripts/clues.py --dataset ../SAREnv/sarenv_dataset/chegul --n 4000 --jobs 8         # clues, about 4 GB; also 21, --cases 40 --precise 3, --truth walks
 ```
 
-The local-search table: call `aco` and `ga` with `ls=False` and `ls=True` on the same `Problem`, and divide
+The local-search table: the option `ls` is no longer in the code (`ls=True` is now the only version); take commit f8b620e. Call `aco` and `ga` with `ls=False` and `ls=True` on the same `Problem`, and divide
 `p.fitness(plan)` by `p.bound()["disc"]`.
 
 Five scenarios are a small benchmark. For a claim, run all 15 mountainous temperate SAREnv datasets and report a

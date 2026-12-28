@@ -1,9 +1,9 @@
 # terrario
 
 terrario is a monorepo for outdoor maps. It holds a shared map engine, two web apps that use it, and the
-search-and-rescue (SAR) research of the **resq** project.
+search-and-rescue (SAR) research.
 
-The main contribution of resq is **sar-foot**: it plans the routes of foot teams that search for a lost person in the mountains.
+The main part of the research is **sar-foot**: it plans the routes of foot teams that search for a lost person in the mountains.
 
 ![The search tasks, and two plans for four teams, in Val Gardena](wiki/img/plan.png)
 
@@ -30,7 +30,7 @@ terrario/
 ├── sar-foot/          planners for foot search teams (Python package sarfoot)
 ├── SAREnv/            submodule: our fork of SAREnv (branch terrario), datasets and Koester's tables
 ├── wiki/              the sar-foot wiki
-├── requirements.txt   the Python stack of resq in one install
+├── requirements.txt   the Python stack in one install
 └── CLAUDE.md          notes for Claude Code (and for people)
 ```
 

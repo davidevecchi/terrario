@@ -25,6 +25,7 @@ from report_data import (
 
 from sarfoot import Problem, from_sarenv
 from sarfoot.algos.nsga2 import off_trail_h
+from sarfoot.terrain import DATASETS
 
 ROOT = Path(__file__).resolve().parents[1]
 ap = argparse.ArgumentParser()
@@ -42,7 +43,7 @@ val = {part: {(k, n): x[part, k, n]["value"] for k in areas for n in ("greedy", 
 one, late = (compare(val[part], areas, ("climb", "ga", "cc", "aco"), REFR) for part in ("pos", "late"))
 two = compare(j["hv"], areas, ("nsga2",), "climb weighted")
 old = compare(val["pos"], areas, ("ga", "cc", "aco"), "climb")  # the tests of our first version: HC without the fill
-HV = ("careful greedy", "climb weighted", "nsga2 first", "nsga2 no caps", "nsga2")
+HV = ("greedy levels", "climb weighted", "nsga2 first", "nsga2")
 hv = {n: np.array([np.mean(j["hv"][k, n]) for k in areas]) for n in HV}
 
 
@@ -91,24 +92,24 @@ info = j["areas"][a.map]
 
 # the claims of the text: they must hold
 assert wins(one, "climb", REFR)[0] == 0 and over["climb"] < .05 and fill.min() > 0 and wins(old, "cc", "climb")[1] == 0
-assert wins(one, "cc", REFR) == wins(one, "ga", REFR) == (0, 0) and min(over["cc"], over["ga"]) > .05 and wins(one, "aco", REFR)[0] == 0
-assert all(wins(late, n, REFR)[0] == 0 for n in late_d) and max(late["over"]["ga"], late["over"]["aco"]) < .05 < late["over"]["cc"]
+assert wins(one, "cc", REFR) == (0, 0) and wins(one, "ga", REFR)[1] == 0 and min(over["cc"], over["ga"]) > .05
+assert min(late["over"].values()) > .05 and late["friedman"] > .05
 assert wins(two, "nsga2", "climb weighted")[1] == 0 and two["over"]["nsga2"] < .05 and abs(100 * (c_mean["cc"] - c_mean[REFR])[4:20]).max() < .25
 assert max(abs(c["geometry"] - c["model"]) for c in checks) < 1e-9 and field("trails", "cc", "off_h").max() == 0
 
 N = {
-    "areas": len(areas), "evals": evals, "seeds": seeds, "cell": f"{info['cell']:.0f}",
+    "areas": len(areas), "unseen": int((~tuned).sum()), "evals": evals, "seeds": seeds, "cell": f"{info['cell']:.0f}",
     "bound": rng([v["bound"] for v in j["areas"].values()]), "friedman": "$< 0.001$" if one["friedman"] < .001 else f"$= {one['friedman']:.3f}$",
     "cc-gain": rng(cc_v / greedy - 1), "cc-first": int(sum(cc_v[i] == max(m[n][i] for n in META) for i in range(len(areas)))),
     "cc-plain": f"{plain.mean():.1f}", "fill-gain": f"{fill.mean():.1f}", "cc-lead": f"{lead.mean():.1f}",
     "lead-new": f"{lead[~tuned].mean():.1f}", "lead-old": f"{lead[tuned].mean():.1f}", "ga-diff": signed(100 * (m["ga"] - m[REFR]).mean()),
-    **{f"p-{n}": f"{over[n]:.3f}" for n in ("climb", "ga", "cc")}, "aco-worse": wins(one, "aco", REFR)[1],
+    **{f"p-{n}": f"{over[n]:.3f}" for n in ("climb", "ga", "cc")}, "aco-worse": wins(one, "aco", REFR)[1], "aco-better": wins(one, "aco", REFR)[0], "ga-better": wins(one, "ga", REFR)[0], "late-friedman": f"{late['friedman']:.3f}",
     **{f"s-{n}": f"{sec[n]:.0f}" for n in ("cc", "aco")},
     **{f"late-{n}": signed(v) for n, v in late_d.items()}, **{f"late-p-{n}": f"{late['over'][n]:.3f}" for n in late_d},
     **{f"opt-{n.split()[-1]}": pc(v) for n, v in opt.items()},
     "hv-better": better, "hv-sig": wins(two, "nsga2", "climb weighted")[0], "hv-p": f"{two['over']['nsga2']:.3f}",
     "hv-diff": f"{(hv['nsga2'] - hv['climb weighted']).mean():.3f}", "first-worse": int((hv["nsga2 first"] < hv["climb weighted"]).sum()),
-    "keep-quarter": pc(quarter.mean(), 0), "keep-quarter-range": rng(quarter), "keep-half": pc(keep("nsga2", .5).mean(), 0), "keep-zero": pc(keep("nsga2", 0).mean(), 0),
+    "keep-quarter": pc(quarter.mean(), 0), "keep-quarter-range": rng(quarter), "keep-half": pc(keep("nsga2", .5).mean(), 0), "keep-zero": pc(keep("nsga2", 0).mean(), 0), "zero-first": pc(keep("nsga2 first", 0).mean(), 0),
     "tenth-now": pc(keep("nsga2", .1).mean(), 0), "tenth-first": pc(keep("nsga2 first", .1).mean(), 0), "nsga-below": pc(1 - keep("nsga2", 1e9).mean(), 0),
     "trails": pc(trails.mean(), 0), "trails-range": rng(trails), "old-better": wins(old, "cc", "climb")[0],
     "primary": pc(field("pos", "cc", "primary").mean(), 0), "tasks": f"{min(min(x['pos', k, 'cc']['tasks_min']) for k in areas):.0f}--{max(max(x['pos', k, 'cc']['tasks_max']) for k in areas):.0f}",
@@ -125,10 +126,10 @@ full = x["pos", a.map, "cc"]["value"][0], x["pos", a.map, "cc"]["off_h"][0]
 N |= {"low-pos": pc(low[0] / full[0], 0), "low-off": pc(low[1] / full[1], 0)}
 fig_fronts(j, a.map, areas, dict(zip(areas, trails * cc_v)), {k: (h, v) for k, h, v in zip(areas, cc_h, cc_v)}, (low[1], low[0]), D / "fronts.pdf")
 
-p = Problem(from_sarenv(ROOT.parent / "SAREnv" / "sarenv_dataset" / a.map, "medium", victim="hiker"), 4, 4.0)
+p = Problem(from_sarenv(DATASETS / a.map, "medium", victim="hiker"), 4, 4.0)
 fresh = info["cells"] == p.prob.size and np.isclose(p.fitness(plan) / p.bound()["pos"], full[0]) and np.isclose(off_trail_h(p, p.expand(plan)), full[1])
 if fresh:
-    fig_map(p, [(f"(b) CC: POS {pc(full[0])} %, {full[1]:.1f} h off the trails", plan), (f"(c) NSGA-II: POS {pc(low[0])} %, {low[1]:.1f} h off the trails", low[2])], D / "map.pdf")
+    fig_map(p, [(f"(b) CC: POS {pc(full[0])} %, {full[1]:.1f} h off the trails", p, plan), (f"(c) NSGA-II: POS {pc(low[0])} %, {low[1]:.1f} h off the trails", p.at_level(low[3]), low[2])], D / "map.pdf")
     kinds = [task_kinds(p, [i for q in p.feasible(s) for i in q]) for s in (plan, low[2])]
     N |= {k: ", ".join(f"{n} {t}" for t, n in (("Z", q["Z"]), ("L", q["L"] + q["line"]), ("P", q["P"])) if n) for k, q in zip(("plan-cc", "plan-low"), kinds)}
 else:  # the map of the old run stays, and the title says so
@@ -163,7 +164,7 @@ names = ("greedy", *META)
     [["Mean", pc(greedy.mean()), *(pc(m[n].mean()) for n in META)], ["Mean rank", "", *(f"{one['rank'][n]:.1f}" for n in META)],
      ["$p$", "", *("" if n == REFR else f"{over[n]:.3f}" for n in META)]]))
 (D / "tab_front.tex").write_text(tabular(
-    "lccccc", [["", "Careful", "Weighted", r"\multicolumn{3}{c}{NSGA-II}"], ["Area", "greedy", "HC", "first", "+ half fill", "+ careful"]],
+    "lcccc", [["", "Greedy", "Weighted", r"\multicolumn{2}{c}{NSGA-II}"], ["Area", "(levels)", "HC", "no levels", "levels"]],
     *split(lambda i, k: [AREAS[k], *(rf"\textbf{{{hv[n][i]:.3f}}}" if hv[n][i] == max(hv[q][i] for q in HV) else f"{hv[n][i]:.3f}" for n in HV)]),
     [["Mean", *(f"{hv[n].mean():.3f}" for n in HV)]]))
 (D / "numbers.tex").write_text("".join(rf"\expandafter\def\csname N@{k}\endcsname{{{v}}}" + "\n" for k, v in N.items()))

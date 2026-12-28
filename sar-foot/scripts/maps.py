@@ -9,9 +9,6 @@ hillshade; the tables count the same cells. Only the partitions and the impassab
 """
 import argparse
 import copy
-import os
-import urllib.request
-from dataclasses import replace
 from pathlib import Path
 
 import matplotlib
@@ -20,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import shapely
-from mapengine import cache, osm, walk, ways
+from mapengine import cache, dem, osm, walk, ways
 from mapengine.sar import (
     COLORS,
     OVERLAYS,
@@ -38,8 +35,8 @@ from scipy import ndimage
 
 from sarfoot import ALGOS, Problem, from_sarenv, prior
 from sarfoot.algos.nsga2 import nsga2, off_trail, off_trail_h
-from sarfoot.plots import save, zone_shapes
-from sarfoot.poa import DEFAULT_DATASET
+from sarfoot.cli import CHEGUL, OUT
+from sarfoot.plots import outlines, patch, save, zone_labels, zone_polygons
 from sarfoot.terrain import CUTS, PLAN_F, coarsen
 
 plt.rcParams.update({"font.family": ["Open Sans", "DejaVu Sans"], "font.size": 8, "text.color": "#323232"})
@@ -348,15 +345,7 @@ def imagery(t, dpi, scale):
     def tile(q):
         x, y = q
         path = cache.CACHE_ROOT / "imagery" / "clarity" / str(z) / str(x) / f"{y}.jpg"
-        if not path.exists():
-            req = urllib.request.Request(CLARITY.format(z=z, x=x, y=y), headers={"User-Agent": osm.USER_AGENT})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                data = r.read()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_bytes(data)
-            tmp.replace(path)
-        return np.asarray(Image.open(path).convert("RGB"))
+        return np.asarray(Image.open(dem.http_get(CLARITY.format(z=z, x=x, y=y), path, types=("jpeg",)) or path).convert("RGB"))
 
     where = [(x, y) for y in ys for x in xs]
     with ThreadPoolExecutor(8) as ex:
@@ -369,7 +358,7 @@ def imagery(t, dpi, scale):
     return out[:, ::-1].transpose(1, 2, 0)
 
 
-def satellite(base, row):
+def satellite(base):
     t = base.t
     fig, ax, p, taken = sheet(base, 2, "Satellite image", "Esri World Imagery (Clarity): the ground as it looks from above.", imagery(t, base.up * base.scale * .0254 / t.cell, base.scale), photo=True)
     names(base, ax, taken)
@@ -378,7 +367,7 @@ def satellite(base, row):
     y = heading(p, 244, "The search")
     y = table(p, y, ("IPP", ""), [("latitude, longitude", f"{lat[0]:.5f}, {lon[0]:.5f}"), (f"{t.crs} (m)", f"{ix:.0f} E, {iy:.0f} N"), ("altitude", f"{t.elev[t.start]:.0f} m"),
                                   ("victim", victim), ("circle", f"{t.koester['radius_km']:g} km, {base.inside.sum() * t.cell ** 2 / 1e6:.1f} km²"),
-                                  ("finds outside the circle", f"{row:.0%}")], ((6, "left"), (118, "right")))
+                                  ("finds outside the circle", f"{t.row:.0%}")], ((6, "left"), (118, "right")))
     y = heading(p, y - 2, "The sheets")
     for i, text in enumerate(("Features: Koester's categories, the places to check", "Satellite image", "Altitude from the IPP", "Fastest step: the walking speed into each cell",
                               "POA and walking time", "Search partitions: zones, lines and points"), 1):
@@ -594,50 +583,32 @@ def poa(base, m, minutes, blocked):
     return fig
 
 
-def outlines(lab):
-    """The boundaries between the classes of lab as segments (n, 2, xy) in cells: marching squares, so a staircase is a diagonal."""
-    q = np.pad(lab, 1)
-    a, b, c, d = q[:-1, :-1], q[:-1, 1:], q[1:, :-1], q[1:, 1:]  # each block of 2 x 2 cells
-    differ = np.stack([a != b, b != d, c != d, a != c])  # its sides: south, east, north, west
-    n = differ.sum(0)
-    mid = np.array([(.5, 0), (1, .5), (.5, 1), (0, .5)])
-    out = []
-    for i in range(4):  # two sides: join them
-        for j in range(i + 1, 4):
-            r, k = np.nonzero((n == 2) & differ[i] & differ[j])
-            out.append(np.column_stack([k, r])[:, None] - .5 + mid[[i, j]])
-        r, k = np.nonzero((n > 2) & differ[i])  # a junction: to the middle
-        out.append(np.column_stack([k, r])[:, None] - .5 + np.array([mid[i], (.5, .5)]))
-    return np.concatenate(out)
-
-
 ON, OFF = "#1559b0", "#e85d10"  # the front chart: the plan only on trails, the plans off them
 TEAMS = plt.colormaps["tab10"].colors
 
 
 def drawing(p, plan):
-    """A plan of the Problem p in metres, per team: (walk xy, off: per step, not on a trail; zone outlines; P points [(xy, kind)])."""
+    """A plan of the Problem p in metres, per team: (walk xy, off: per step, not on a trail; zone polygons; P points [(xy, kind)])."""
     (x0, y0, *_), cell, W, off = p.terrain.bounds, p.terrain.cell, p.shape[1], off_trail(p)
     m_ = lambda q: np.array([x0, y0]) + (np.asarray(q, float) + .5) * cell  # (column, row)
     xy = lambda cells: m_(np.column_stack(np.divmod(cells, W)[::-1]))
     teams = []
     for ids, (c, _) in zip(p.feasible(plan), p.expand(plan)):
         zones = [i for i in ids if p.kind[i] == "Z"]
-        teams.append((xy(p.node_cell[c]), off[c[1:]], [m_(q) for q in zone_shapes(p, zones)[1]] if zones else [],
+        teams.append((xy(p.node_cell[c]), off[c[1:]], list(shapely.transform(zone_polygons(p, zones), m_)),
                       [(xy(p.hubs[[i]])[0], p.kind[i][2:]) for i in ids if p.kind[i].startswith("P:")]))
     return teams
 
 
 def options(t, teams, hours, evals=1500):
     """The choices between the find and the exposure of the teams: (tiers [(team-hours off the trails, find, drawing())], the NSGA-II front [(hours, find)]).
-    First the plan that CC makes only on the trails (NSGA-II's own plans with no exposure are worse), then up to 3 NSGA-II plans at even steps of the
+    First the plan that CC makes only on the trails (Problem.at_level(1)), then up to 3 NSGA-II plans at even steps of the
     hours, on the part of the front that finds at least 1 point more than it. One seed, on the planners' grid."""
     t = coarsen(t, PLAN_F)
     p = Problem(t, teams, hours)
     front = sorted(nsga2(p, np.random.default_rng(0), evals=evals), key=lambda q: q[2])
-    front = [(h, find, drawing(p, s)) for s, find, h in front]
-    del p  # its walk trees are large
-    p = Problem(t, teams, hours, search_kmh=.01 / hours)  # one cell off the trails takes longer than the shift
+    front = [(h, find, drawing(p.at_level(level), s)) for s, find, h, level in front]
+    p = p.at_level(1)
     s = ALGOS["cc"](p, np.random.default_rng(0), evals=evals)
     tiers = [(off_trail_h(p, p.expand(s)), p.fitness(s), drawing(p, s))]
     better = [q for q in front if q[1] >= tiers[0][1] + .01]  # less than 1 point is not worth the risk
@@ -693,8 +664,7 @@ def plans(base, m, tiers, front):
         for k, (w, off, zones, points) in enumerate(d):
             colour = TEAMS[k % len(TEAMS)]
             if zones:
-                shape = Outline.make_compound_path(*(Outline(r, closed=True) for r in zones))  # a hole turns the other way
-                ax.add_patch(PathPatch(shape, fc=colour, ec=colour, lw=1.2, zorder=3))
+                ax.add_patch(patch(zones, fc=colour, ec=colour, lw=1.2, zorder=3))
             shifted = w + (k - (len(d) - 1) / 2) * .35 * q.scale / 1000  # 0.35 mm apart: teams on one trail all show
             cut = np.r_[0, np.flatnonzero(np.diff(off)) + 1, len(off)]  # runs of steps on or off the trails
             for a, b in zip(cut[:-1], cut[1:]) if len(off) else ():  # a team with no task stays at the start
@@ -756,10 +726,7 @@ def partitions(base, pr):
     order = lambda ok: (i := np.flatnonzero(ok))[np.argsort(-pr.prize[i])]  # 1: the most probable
     Z, L, P = order(kind == "Z"), order(np.char.startswith(kind, "L")), order(np.char.startswith(kind, "P:"))
     P = P[base.inside.flat[pr.hubs[P]]]  # a place outside the circle has no prior
-    lab = np.zeros(base.z.size, int)
-    for n, i in enumerate(Z, 1):
-        lab[pr.area[i]] = n
-    lab = lab.reshape(base.z.shape)
+    lab = zone_labels(pr, Z)
     lim = np.array([.1, .2, .3, .5, .75, 1, 1.5, 2, 3, 5])
     v = np.r_[rate[Z], rate[L]]
     lim = lim[(lim > np.quantile(v, .04)) & (lim < np.quantile(v, .97))]
@@ -837,21 +804,20 @@ def partitions(base, pr):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset", default=str(DEFAULT_DATASET))
+    ap.add_argument("--dataset", default=str(CHEGUL))
     ap.add_argument("--victim", default="hiker", type=prior.victim_arg)
     ap.add_argument("--teams", type=int, default=4)
     ap.add_argument("--hours", type=float, default=4.0)
-    ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "out"))
+    ap.add_argument("--out", default=str(OUT))
     a = ap.parse_args()
     victim, out = a.victim, Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    t = from_sarenv(a.dataset, "medium", f=1)
-    maps, parts = prior.model(t, victim)  # the production prior: as sarfoot.poa and sarfoot.run
-    m = prior.composite(maps)
-    m /= m.sum()
+    t = from_sarenv(a.dataset, "medium", victim, f=1)
+    m = t.prob
+    minutes = prior.walk_time(t, prior.VICTIMS[prior.main_category(victim)]["profile"])[0][:m.size].reshape(m.shape) / 60
     base = Base(t)
-    pr = Problem(replace(t, prob=m), a.teams, a.hours, plan=False)
-    pages = [features(base, m), satellite(base, parts["row"]), altitude(base, m), fastest(base, m), poa(base, m, parts["t"][:m.size].reshape(m.shape) / 60, np.asarray(pr.blocked).reshape(m.shape).astype(bool)),
-             partitions(base, pr), plans(base, m, *options(replace(t, prob=m), a.teams, a.hours))]
+    pr = Problem(t, a.teams, a.hours, plan=False)
+    pages = [features(base, m), satellite(base), altitude(base, m), fastest(base, m), poa(base, m, minutes, np.asarray(pr.blocked).reshape(m.shape).astype(bool)),
+             partitions(base, pr), plans(base, m, *options(t, a.teams, a.hours))]
     save(pages, out / "maps.pdf", 200)
     print(f"wrote {out}/maps.pdf")

@@ -20,7 +20,7 @@ Tobler's speed on them, and is back at the base by the end. The prior is [Koeste
 The fitness is `pos`, without a discount (`late=1`), and the teams start on the trail nearest to the IPP. The methods were chosen on 21, 20, 16 and 23. Chegul, Povo and
 R1–R4 (the first four random points in Trentino-Alto Adige with a trail within 300 m) were not used for it. The experiments before these are in the [Results archive](Results-archive.md).
 
-**One objective**: `pos` as a share of the bound, in % (mean ± sd). The reference is `climb` with `fill=1`: greedy uses the time left after each move, as in the children of the GA and CC.
+**One objective**: `pos` as a share of the bound, in % (mean ± sd). The reference is `climb` with `fill=True`: greedy uses the time left after each move, as in the children of the GA and CC.
 **+**, **–**: significantly better or worse than this reference (Mann–Whitney, Holm's correction, 0.05); p: over the areas (Wilcoxon, Holm).
 
 | Area | greedy | climb | climb + fill | GA | CC | ACO |

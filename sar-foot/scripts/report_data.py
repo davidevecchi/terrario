@@ -10,16 +10,17 @@ from scipy.stats import friedmanchisquare, mannwhitneyu, rankdata, wilcoxon
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
-from matplotlib.colors import LightSource, LinearSegmentedColormap, PowerNorm
+from matplotlib.colors import LinearSegmentedColormap, PowerNorm
 from matplotlib.patheffects import withStroke
 
-from sarfoot.plots import save
+from sarfoot.plots import hillshade, patch, save, zone_polygons
 
 ALGO = {"greedy": "Greedy", "climb": "HC", "climb fill": "HC + fill", "ga": "GA", "cc": "CC", "aco": "ACO"}
 COLOUR = {"climb": "#257de0", "climb fill": "#257de0", "ga": "#f47230", "cc": "#00b894", "aco": "#f2a600",  # fixed per method
-          "nsga2": "#f47230", "climb weighted": "#257de0", "careful greedy": "#8a8a8a"}
+          "nsga2": "#f47230", "climb weighted": "#257de0", "greedy levels": "#8a8a8a"}
 INK, SOFT = "#191919", "#666666"
 AREAS = {"21": "21 Val Gardena", "20": "20 Austria", "16": "16 Switzerland", "23": "23 Switzerland", "Chegul": "Chegul", "Povo": "Povo",
+         "17": "17 French Alps", "25": "25 Carpathians", "27": "27 Scotland", "46": "46 Sierra Nevada", "47": "47 Cazorla", "51": "51 Sardinia", "56": "56 Aspromonte",
          "R1": "R1", "R2": "R2", "R3": "R3", "R4": "R4"}
 plt.rcParams.update({"font.family": "STIXGeneral", "mathtext.fontset": "stix", "font.size": 8, "axes.edgecolor": SOFT, "axes.linewidth": .6,
                      "text.color": INK, "axes.labelcolor": INK, "xtick.color": SOFT, "ytick.color": SOFT, "axes.spines.top": False,
@@ -64,18 +65,13 @@ def load(d):
     """The files of final.py: (x[part, area, algo][field] values over the seeds, curves, checks, json with hv added)."""
     x, curves = defaultdict(lambda: defaultdict(list)), defaultdict(list)
     for r in csv.DictReader(open(d / "runs.csv")):
-        for f in ("evals", "value", "pos", "pos_bound", *["pos_day"] * ("pos_day" in r), "off_h", "calls", "s", "primary", "tasks_min", "tasks_max", "trail_tasks"):
+        for f in ("evals", "value", "pos", "pos_bound", "off_h", "calls", "s", "primary", "tasks_min", "tasks_max", "trail_tasks"):
             x[r["part"], r["area"], r["algo"]][f].append(float(r[f]))
     for part, area, algo, _, *v in csv.reader(open(d / "curves.csv")):
         if v:
             curves[part, area, algo].append([float(q) for q in v])
     checks = [{k: v if k == "area" else float(v) for k, v in r.items()} for r in csv.DictReader(open(d / "checks.csv"))]
     j = json.loads((d / "fronts.json").read_text())
-    # ponytail: the files of Dec 25 have a part "night" (on the trails only) and no cell size; remove these 5 lines after the new run
-    for part, area, algo in [k for k in x if k[0] == "night"]:
-        x["trails", area, algo] = {**x[part, area, algo], "pos": x[part, area, algo]["pos_day"]}
-    for v in j["areas"].values():
-        v.setdefault("cell", 30.0), v.setdefault("cells", 42849)
     j["hv"] = defaultdict(list)
     for f in j["fronts"]:
         j["hv"][f["area"], f["algo"]].append(hypervolume(f["front"], j["areas"][f["area"]]["greedy_h"]))
@@ -148,7 +144,7 @@ def fig_fronts(j, area, areas, trails, cc, plan, path):
               handlelength=1.1, borderaxespad=.1, labelspacing=.25)
     al.set(xlim=(0, 100), ylim=(20, 102), xlabel="Exposure (% of CC)")
     al.set_ylabel("POS (% of CC)", labelpad=1)
-    al.set_title("All ten areas", fontsize=8, pad=3)
+    al.set_title(f"All {len(areas)} areas", fontsize=8, pad=3)
     fig.tight_layout(pad=.3, w_pad=.6)
     save(fig, path)
 
@@ -160,33 +156,29 @@ def task_kinds(p, ids):
 
 
 def fig_map(p, plans, path):
-    """The tasks (Z: zones, L: lines, P: points), then plans = [(title, plan)]: each its routes, with its tasks thick, and the time line of
+    """The tasks (Z: zones, L: lines, P: points), then plans = [(title, p at the levels of the plan, plan)]: each its routes, with its tasks thick, and the time line of
     each team. Colour: blue on a trail, orange off the trails, green a zone."""
     from sarfoot.algos.nsga2 import off_trail
-    from sarfoot.plots import zone_shapes
     ON, OFF, ZONE = "#1559b0", "#e85d10", "#1f8a4c"
-    t, (H, W), off = p.terrain, p.shape, off_trail(p)
-    plans = [(title, p.feasible(plan)) for title, plan in plans]
+    t, (_, W), off = p.terrain, p.shape, off_trail(p)
+    plans = [(title, q, q.feasible(plan)) for title, q, plan in plans]
     xy = lambda cells: np.column_stack(np.divmod(cells, W))[:, ::-1]
     walk = lambda i: xy(np.r_[p.hubs[i], p.serv[i][0]])  # the service walk of a line
     every = [i for i in np.unique(p.task) if p.kind[i] != "end"]
-    x, y = np.concatenate([xy(p.node_cell[c]) for _, plan in plans for c, _ in p.expand(plan)]).T
+    x, y = np.concatenate([xy(p.node_cell[c]) for _, q, plan in plans for c, _ in q.expand(plan)]).T
     m = 5  # cells around the routes
     x0, x1, y0, y1 = x.min() - m, x.max() + m, y.min() - m, y.max() + m
     side = 7.1 / 3
     top = side * (y1 - y0) / (x1 - x0)
     fig = plt.figure(figsize=(7.1, top + 1.28))
     grid = fig.add_gridspec(2, 3, height_ratios=(top, .86), left=0, right=1, top=1 - .18 / (top + 1.28), bottom=.24 / (top + 1.28), wspace=.03, hspace=.03)
-    shade = LightSource(315, 45).hillshade(t.elev, dx=t.cell, dy=-t.cell)
+    shade = hillshade(t)
     prior = LinearSegmentedColormap.from_list("prior", ["#ffffff", "#cfc6e6", "#9c8cc6", "#6a57a0"])
 
     def tasks(ax, ids, lw, fill):
         zones = [i for i in ids if p.kind[i] == "Z"]
         if zones:
-            fine, rings = zone_shapes(p, zones)
-            ax.imshow(np.ma.masked_equal(fine > 0, 0), cmap=LinearSegmentedColormap.from_list("z", [ZONE, ZONE]), alpha=fill, origin="lower",
-                      extent=(-.5, W - .5, -.5, H - .5), interpolation="nearest", zorder=2)
-            ax.add_collection(LineCollection(rings, colors=ZONE, linewidths=.6, zorder=2.5))
+            ax.add_patch(patch(zone_polygons(p, zones), fc=(ZONE, fill), ec=ZONE, lw=.6, zorder=2))
         for kind, c in (("L:line", OFF), ("L", ON)):
             lines = [walk(i) for i in ids if p.kind[i] == kind]
             if lines:
@@ -197,7 +189,7 @@ def fig_map(p, plans, path):
         if points:
             ax.scatter(*xy(np.array(points)).T, s=17, marker="^", c="#ffd42a", edgecolors=INK, linewidths=.6, zorder=7)
 
-    for col, (title, plan) in enumerate([("(a) The tasks", None), *plans]):
+    for col, (title, p, plan) in enumerate([("(a) The tasks", p, None), *plans]):
         ax = fig.add_subplot(grid[0, col])
         ax.imshow(shade, cmap="gray", origin="lower", vmin=-.6, vmax=1.1)
         if plan is not None:
@@ -228,7 +220,7 @@ def fig_map(p, plans, path):
             bar.add_collection(LineCollection([[(u, k), (v, k)] for u, v in zip(h[:-1], h[1:])], colors=np.where(off[cells[1:]], OFF, ON), linewidths=.9, zorder=2))
             end, at = 0.0, p.start_hub[k]
             for i in seq:
-                end, at = end + p.T[at, i], i
+                end, at = end + p.legs[p.level[k]][0][at, i], i
                 n = p.serv_t[i] / 3600  # the last part of the leg is the task
                 if p.kind[i].startswith("P"):
                     bar.plot([end / 3600 - n / 2], [k], "^", ms=4.2, color="#ffd42a", mec=INK, mew=.5, zorder=5)

@@ -2,14 +2,14 @@
 Objectives (both minimised): -fitness, and the team-hours off the trails (CNSAS: off the trails the risk to the rescuers
 grows; at night they stay on the trails). It is an exposure, not a risk: a meadow counts as a steep wood. The GA's
 operators; binary tournament on (rank, crowding); (mu + lambda) survival without duplicates.
-Two things reach the plans with a low exposure, which the GA's operators almost never make:
-- greedy fills the time left in only half of the children (fill), because its fill adds zones off the trails;
-- careful() plans in the first population: greedy with a cap on the exposure, halved from plan to plan (caps), and one that never
-  leaves the trails (CNSAS 2010, p. 17: at night, stay on the marked trails).
-Returns the first front: [(plan, fitness, off-trail h)], by fitness."""
+An individual is a plan and a level per team (Problem.at_level): free, or only on the trails. So one plan mixes teams of both
+kinds. A child gets the level of each team from one of its two parents, then flip(). The first population has the greedy plan for
+0, 1, ... teams that stay on the trails. Without the levels, greedy's fill adds zones off the trails to every child, and the
+walks between the tasks leave the trails: the plans with a low exposure are then poor.
+Returns the first front: [(plan, fitness, off-trail h, level)], by fitness; a plan is valid only on p.at_level(level)."""
 import numpy as np
 
-from . import population, splice, vary
+from . import greedy, population, splice, tournament, vary
 
 
 def off_trail(p):
@@ -22,28 +22,15 @@ def off_trail_h(p, routes):
     return sum(np.diff(t)[off[c[1:]]].sum() for c, t in routes) / 3600
 
 
-def careful(p, cap_h):
-    """The greedy plan in which each team spends at most cap_h hours off the trails, the way back included."""
-    off, legs, used = off_trail(p), {}, np.zeros(p.teams)
-
-    def leg(i, j):  # the hours off the trails from task i to the end of task j
-        if (i, j) not in legs:
-            c, t = p.path(i, j)
-            legs[i, j] = np.diff(np.r_[0, t])[off[c]].sum() / 3600
-        return legs[i, j]
-
-    def choose(k, cur, cand, t):
-        for j in cand[np.argsort(-p.eta(cur, cand, t))]:
-            if used[k] + leg(cur, j) + leg(j, p.base_hub[k]) <= cap_h:
-                used[k] += leg(cur, j)
-                return j
-        return None
-    return p.construct(choose)
+def starts(p):
+    """The greedy plan with 0, 1, ... all teams only on the trails: [(plan, level)]."""
+    levels = [(np.arange(p.teams) < n) & p.can_stay for n in range(p.teams + 1)]
+    return [(greedy(p.at_level(level)), level) for level in levels]
 
 
-def careful_plans(p, caps=6):
-    """careful() for the caps budget / 2, / 4, ... (caps of them), and for 0: only trails. caps=0: none."""
-    return [careful(p, h) for h in (*(p.budget / 3600 / 2 ** k for k in range(1, caps + 1)), 0)] if caps else []
+def flip(p, rng, level):
+    """Each team changes its level with the chance 1 / teams (a team that cannot stay on the trails is free)."""
+    return (level ^ (rng.random(p.teams) < 1 / p.teams)) & p.can_stay
 
 
 def objectives(p, seqs):
@@ -74,28 +61,28 @@ def crowding(F, rank):
     return d
 
 
-def _binary(rng, x, better):
-    i = rng.integers(len(x), size=2)
-    return x[i[np.argmin(better[i])]]
-
-
-def nsga2(p, rng, evals=1500, pop=30, fill=0.5, caps=6):
-    x = population(p, rng, pop, "greedy")
-    start = careful_plans(p, caps)
-    x[1:1 + len(start)] = start
-    F = np.array([objectives(p, xi) for xi in x])
+def nsga2(p, rng, evals=1500, pop=30, levels=True):
+    """levels=False: all teams are free (the ablation of scripts/final.py)."""
+    free = np.zeros(p.teams, bool)
+    x = [(s, free) for s in population(p, rng, pop)]
+    if levels:
+        first = starts(p)[:pop]
+        x[:len(first)] = first
+    F = np.array([objectives(p.at_level(level), s) for s, level in x])
     for _ in range(max(1, evals // pop - 1)):
         rank = ranks(F)
         better = np.argsort(np.lexsort((-crowding(F, rank), rank)))  # 0: the best (lowest rank, then most crowding)
-        kids = [vary(p, rng, [splice(rng, a, b) for a, b in zip(_binary(rng, x, better), _binary(rng, x, better))],
-                     int(rng.integers(p.teams)), fill) for _ in range(pop)]
-        x, F = x + kids, np.vstack([F, [objectives(p, k) for k in kids]])
+        kids = []
+        for _ in range(pop):
+            (a, la), (b, lb) = tournament(rng, x, -better, 2), tournament(rng, x, -better, 2)
+            level = flip(p, rng, np.where(rng.random(p.teams) < .5, la, lb)) if levels else free
+            route = [splice(rng, r, s) for r, s in zip(a, b)]
+            kids.append((vary(p.at_level(level), rng, route, int(rng.integers(p.teams))), level))
+        x, F = x + kids, np.vstack([F, [objectives(p.at_level(level), s) for s, level in kids]])
         _, u = np.unique(F.round(12), axis=0, return_index=True)  # a clone takes a place and adds no plan
         x, F = [x[i] for i in u], F[u]
         rank = ranks(F)
         keep = np.lexsort((-crowding(F, rank), rank))[:pop]
         x, F = [x[i] for i in keep], F[keep]
     first = np.flatnonzero(ranks(F) == 0)
-    first = first[np.argsort(F[first, 0])]
-    _, u = np.unique(F[first].round(12), axis=0, return_index=True)
-    return [(x[i], -F[i, 0], F[i, 1]) for i in first[np.sort(u)]]
+    return [(x[i][0], -F[i, 0], F[i, 1], x[i][1]) for i in first[np.argsort(F[first, 0])]]

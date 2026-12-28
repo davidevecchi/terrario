@@ -381,9 +381,9 @@ def equal_area_km(t, inside, cell, rmax):
 
 
 def model(terrain, victim="hiker", walk_dist=True, eps=EPS, relief_on=True):
-    """(maps, parts): Koester's prior on the terrain.
-    maps: {level: (H, W)} for levels -1 (tunnels), 0 (ground), +1 (bridges), NaN where the level has no cell; all of
-    them sum to 1. A bridge or tunnel cell is a road cell with its own walking time, through the portals.
+    """(prob, parts): Koester's prior on the terrain.
+    prob: (H, W), the probability of each map cell: a mass, thus the sum of its levels (ground, bridge, tunnel). It sums
+    to 1. A bridge or tunnel cell is a road cell with its own walking time, through the portals.
     parts, per graph node: t (walking time, s), r (equal-area distance, km; NaN outside), inside, radial (Koester's
     ring mass, ring_mass), factor (pden(), with relief_on factor(): no distance), raked (before eps), p (the prior); and row: the share of the finds outside the circle (ROW).
     victim: a category or a blend (mix()): the weighted sum of the categories' maps, each with its own share of finds in the
@@ -395,9 +395,8 @@ def model(terrain, victim="hiker", walk_dist=True, eps=EPS, relief_on=True):
     k = terrain.koester
     H, W = terrain.prob.shape
     env = (k["env"], k["climate"])
-    extra_cell, extra_level = terrain.level_nodes()
+    extra_cell, _ = terrain.level_nodes()
     node_cell = np.concatenate([np.arange(H * W), extra_cell])
-    node_level = np.concatenate([np.zeros(H * W, np.int8), extra_level])
     d = terrain.distance_km().ravel()[node_cell]
     cat = np.concatenate([terrain.category.ravel(), np.full(len(extra_cell), CATEGORIES.index("road"))])
     elev_rank = np.full(len(node_cell), 0.5)  # no relief on bridges and tunnels
@@ -427,18 +426,4 @@ def model(terrain, victim="hiker", walk_dist=True, eps=EPS, relief_on=True):
     parts["radial"] = sum(w * each[v]["radial"] for v, w in mix(victim))
     parts["inside"] = np.any([x["inside"] for x in each.values()], 0)
     parts["row"] = 1 - held
-    p = parts["p"]
-
-    maps = {}
-    for lev in (-1, 0, 1):
-        a = np.full(H * W, np.nan)
-        sel = node_level == lev
-        np.fmax.at(a, node_cell[sel], p[sel])
-        maps[lev] = a.reshape(H, W)
-    return maps, parts
-
-
-def composite(maps):
-    """The probability of a map cell: the sum of its levels (ground, bridge, tunnel; 0 where a level has no cell).
-    A probability of area is a mass, thus it adds over the levels and the map sums to 1."""
-    return sum(np.nan_to_num(maps[j], nan=0) for j in (-1, 0, 1))
+    return np.bincount(node_cell, parts["p"], H * W).reshape(H, W), parts

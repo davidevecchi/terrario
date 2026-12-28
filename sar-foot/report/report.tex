@@ -59,19 +59,19 @@ searched. There is no gradient. These properties suit evolutionary and swarm met
 persons, and the difference to this work. The source file lists the candidates.}
 
 \section{Problem Formulation}
-\textbf{Terrain.} Each area is a grid of \N{cell}\,m cells with elevation, land cover, cliffs, water, and the trails and roads of OpenStreetMap. A
-team walks at Tobler's speed \cite{tobler}, slower on hard trails. Off the trails it searches at 2\,km/h or less, and never on slopes above 40$^\circ$.
+\textbf{Terrain.} Each area is a grid of \N{cell}\,m cells with elevation, land cover, cliffs, water, and the trails and roads of OpenStreetMap. On a
+trail a team walks at 0.68 times Tobler's speed \cite{tobler}, as search teams do in GPS tracks \cite{speed}, and slower on hard trails. Off the trails it searches at 2\,km/h or less, and never on slopes above 40$^\circ$.
 
 \textbf{Probability map.} Koester's statistics \cite{koester} give the distance of lost hikers from the last known point, and Jacobs \cite{jacobs} gives the
 terrain features near which they are found. We apply the distances to the walking times. The map covers the circle that contains half of the cases.
 
 \textbf{Tasks.} As the guidelines of the Italian mountain rescue (CNSAS) prescribe \cite{cnsas}, we divide each area into three types of tasks (Fig.~\ref{fig:map}a):
 \emph{zones} (Z) between trails, ridges and streams, which a team sweeps in lanes in at most 2 hours; \emph{lines} (L), stretches of a trail, stream or power
-line; and \emph{points} (P) to check, such as huts. We keep 300 tasks per area: all P in reach, and the Z and L with the most value. A \emph{plan} $S$ gives each
+line (a stretch under 10 minutes joins a neighbour); and \emph{points} (P) to check, such as huts, 5 minutes each. We keep all P in reach, and the 300 Z and L with the most value. A \emph{plan} $S$ gives each
 of the 4 teams a sequence of tasks. Each task has one owner, and each team returns within 4 hours. A repair step removes the tasks that violate these rules.
 
 \textbf{Probability of success (POS).} A searcher sees a person in cell $c$ from up to 82\,m in the open and 30\,m in a wood, and then detects the person with
-probability $d_c$ between 0.55 and 0.83, from field experiments \cite{sweep,pod}. At a point that a team checks, $d_c = 1$. If $m_c$ teams see cell $c$, the first objective is
+probability $d_c$ between 0.55 and 0.83, from field experiments \cite{sweep,pod}. At a point that a team stops to check, $d_c = 1$. If $m_c$ teams see cell $c$, the first objective is
 \begin{equation}
 F(S) = \sum_c p_c \left[ 1 - (1 - d_c)^{m_c} \right],
 \end{equation}
@@ -107,7 +107,7 @@ HC + fill & The same, with the greedy fill after each move \\
 GA & Memetic; 30 plans, 2 elites, tournament of 3, one-point crossover per team, one move as mutation, greedy fill \\
 CC & One population of 10 routes per team, greedy fill \\
 ACO & MAX--MIN Ant System; 20 ants, $\alpha = 1$, $\beta = 2$, $\rho = 0.1$, local search on the best ant \\
-NSGA-II & 30 plans, the operators of the GA, crowding distance \\
+NSGA-II & 30 plans, the operators of the GA, a level per team, crowding distance \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -143,14 +143,14 @@ its tasks from the other teams, and the greedy fill gives them new ones (Algorit
 
 \textbf{ACO} \cite{mmas}. Each ant builds a plan task by task, guided by the pheromone between two tasks and by the value per hour. Only the best ant deposits pheromone, within fixed limits.
 
-\textbf{NSGA-II} \cite{nsga2} maximizes $F$ and minimizes $E$. The fill applies to only half of the children, and seven \emph{careful greedy} plans join the initial population: in
-six of them each team spends at most $2, 1, \dots, 1/16$ hours off the trails, and the last one never leaves the trails. The baseline, \emph{weighted HC}, maximizes $F - wE$ for ten
-weights $w$, with the same initial plans, fill and total number of evaluations.
+\textbf{NSGA-II} \cite{nsga2} maximizes $F$ and minimizes $E$. An individual is a plan and a \emph{level} per team: free, or only on the trails. A team of the second level does only tasks on trails and takes
+the fastest walk on the trails between them, so one plan can mix both kinds of teams. A child inherits the level of each team from one parent, and each level flips with probability $1/4$. The initial population has the greedy
+plans with $0, 1, \dots, 4$ teams on the trails. The baseline, \emph{weighted HC}, maximizes $F - wE$ for ten weights $w$, with the same initial plans, operators and total number of evaluations.
 
 \section{Experimental Setup}
-\textbf{Areas.} We chose the methods and their settings on four Alpine areas of SAREnv (21, 20, 16, 23). Six more areas are \emph{unseen}: two places
-near Trento (Chegul, Povo) and the first four random points in Trentino-Alto Adige with a trail within 300\,m (R1--R4). For NSGA-II the unseen areas are not a clean test, because we evaluated its first
-version on all areas.
+\textbf{Areas.} We chose the methods and their settings on four Alpine areas of SAREnv (21, 20, 16, 23). The other \N{unseen} areas are \emph{unseen}: two places
+near Trento (Chegul, Povo), and three areas of SAREnv in other mountains of Europe: the French Alps (17), the Carpathians (25) and Aspromonte (56). For NSGA-II, Chegul and Povo are not a clean test, because we evaluated its first
+version on them.
 
 \textbf{Runs and tests.} Each run has \N{evals} fitness evaluations, with \N{seeds} seeds per area. Within an area, we compare the seeds of two methods with the Mann--Whitney test. Over
 the areas, we compare the means with the Wilcoxon signed-rank test. All $p$ values have Holm's correction, and the significance level is 0.05. We compare the
@@ -158,7 +158,7 @@ fronts by hypervolume: the best $F$ within $E$ hours, averaged from $E = 0$ to t
 
 \section{Results}
 \subsection{Validation of the Simulator}
-An independent program computes $F$ from the distances between the routes and all cells, and agrees with the simulator on all areas (difference below $10^{-9}$). On ten small instances
+An independent program computes $F$ from the distances between the routes and all cells, and agrees with the simulator on all areas (difference below $10^{-9}$). On \N{areas} small instances
 (7 places, 2 teams, 2 hours) we enumerated all plans. With 1000 evaluations, HC reaches \N{opt-climb}\pct{} of the optimum on average, HC + fill
 \N{opt-fill}\pct{}, the GA \N{opt-ga}\pct{}, CC \N{opt-cc}\pct{}, ACO \N{opt-aco}\pct{} and greedy \N{opt-greedy}\pct{}.
 
@@ -178,8 +178,8 @@ over the areas. Below the first line: the unseen areas.}
 The methods differ (Table~\ref{tab:pos}; Friedman test, $p$ \N{friedman}). CC has the highest mean on \N{cc-first} of \N{areas} areas, and its POS is \N{cc-gain}\pct{} higher than that of greedy.
 
 \textbf{The fill explains most of the gain.} CC is \N{cc-plain} points better than plain HC, but the fill alone gives \N{fill-gain} of these points ($p = \N{p-climb}$). Against HC + fill, CC keeps a lead of \N{cc-lead} points, which is
-not significant on any area nor over the areas ($p = \N{p-cc}$). The lead is similar on the unseen areas (\N{lead-new}) and on the other four (\N{lead-old}). The GA is level with HC + fill (\N{ga-diff}
-points, $p = \N{p-ga}$). ACO is significantly worse on \N{aco-worse} areas, never better, and the slowest method: \N{s-aco}\,s per run, against \N{s-cc}\,s for CC. Fig.~\ref{fig:curves} shows that CC and HC + fill are level up to about 2000 evaluations; then HC, which holds a single plan, stagnates slightly earlier.
+not significant on any area nor over the areas ($p = \N{p-cc}$). The lead is \N{lead-new} points on the unseen areas and \N{lead-old} on the other four. The GA is level with HC + fill (\N{ga-diff}
+points, $p = \N{p-ga}$; significantly better on \N{ga-better} area). ACO is significantly better on \N{aco-better} areas and worse on \N{aco-worse}, and it is the slowest method: \N{s-aco}\,s per run, against \N{s-cc}\,s for CC. Fig.~\ref{fig:curves} shows that CC and HC + fill are level up to about 2000 evaluations; then HC, which holds a single plan, stagnates slightly earlier.
 
 \begin{figure}[t]
 \centering
@@ -188,8 +188,8 @@ points, $p = \N{p-ga}$). ACO is significantly worse on \N{aco-worse} areas, neve
 \label{fig:curves}
 \end{figure}
 
-\textbf{Effect of a time discount.} SAREnv discounts each detection by its time: after four hours it is worth 5\pct{} of an immediate one. With this fitness, the population
-methods lose their advantage: CC is level with HC + fill (\N{late-cc} points, $p = \N{late-p-cc}$), and the GA (\N{late-ga}, $p = \N{late-p-ga}$) and ACO (\N{late-aco}, $p = \N{late-p-aco}$) are worse. A probable reason is that mostly the first tasks
+\textbf{Effect of a time discount.} SAREnv discounts each detection by its time: after four hours it is worth 5\pct{} of an immediate one. With this fitness, the methods
+are level (Friedman test, $p = \N{late-friedman}$): against HC + fill, CC has \N{late-cc} points ($p = \N{late-p-cc}$), the GA \N{late-ga} ($p = \N{late-p-ga}$) and ACO \N{late-aco} ($p = \N{late-p-aco}$). A probable reason is that mostly the first tasks
 count, and greedy already chooses them well. We know no data that support such a strong discount, so our main fitness has none.
 
 \subsection{Two Objectives: Success and Exposure}
@@ -215,14 +215,14 @@ exposure, CC is the better choice: the best POS of NSGA-II is \N{nsga-below}\pct
 \label{fig:fronts}
 \end{figure}
 
-\textbf{Plans restricted to the trails.} We also ran CC with no route off the trails. These plans keep \N{trails}\pct{} of the POS of the unrestricted CC plans (\N{trails-range}\pct{}) with no exposure. At zero exposure NSGA-II keeps only
-\N{keep-zero}\pct{}. The cause is a limit of our encoding: between two tasks a team always takes the fastest walk, which often leaves the trail.
+\textbf{Plans restricted to the trails.} We also ran CC with no route off the trails. These plans keep \N{trails}\pct{} of the POS of the unrestricted CC plans (\N{trails-range}\pct{}) with no exposure. At zero exposure NSGA-II keeps
+\N{keep-zero}\pct{}, against \N{zero-first}\pct{} without the levels: there, a team always takes the fastest walk between two tasks, which often leaves the trail.
 
 \section{Difficulties and Solutions}
 \begin{enumerate}
 \item \textbf{A weak baseline.} Our first HC did not have the fill. Against it, CC was significantly better on \N{old-better} of \N{areas} areas, and we concluded that evolution was the better method. After we gave HC the same operator, most of the gain disappeared.
-\item \textbf{A first NSGA-II below its baseline.} It was worse than weighted HC on \N{first-worse} areas (``first'' in Table~\ref{tab:front}), because the fill adds off-trail zones to every child. We now fill half of the children and add the careful plans to the initial population. With a tenth of the exposure of the CC plans, it now
-keeps \N{tenth-now}\pct{} of their POS, against \N{tenth-first}\pct{} before.
+\item \textbf{A first NSGA-II below its baseline.} It was worse than weighted HC on \N{first-worse} areas (``no levels'' in Table~\ref{tab:front}), because the fill adds off-trail zones to every child. First we filled only half of the children and added start plans with a limit on the exposure. A level per team made both unnecessary. With a tenth of the exposure of the CC plans, NSGA-II now
+keeps \N{tenth-now}\pct{} of their POS, against \N{tenth-first}\pct{} without the levels.
 \item \textbf{A fitness that hides the differences.} We started with SAREnv's discount, and all methods were level. We removed the discount for the reason in Section~\ref{sec:pos}, but after we saw this result. For this reason we report both.
 \end{enumerate}
 
@@ -230,15 +230,15 @@ keeps \N{tenth-now}\pct{} of their POS, against \N{tenth-first}\pct{} before.
 \textbf{Use in a real search.} The model follows the CNSAS guidelines \cite{cnsas} for the borders and the size of the zones and for the search of paths and huts. It differs in three points. It does not plan the \emph{containment}, the watch on the roads and trails
 by which the hiker can leave the area. It maximizes the total POS, but the guidelines ask to cover all primary zones first: the CC plans see \N{primary}\pct{} of the most probable half of the map. And a team gets \N{tasks} tasks at once, not one. A plan is therefore a proposal to the coordinator.
 
-\textbf{Limitations.} The check of a hut takes no time, a sweep has no turns, and there is no walk from the road; these points make $F$ optimistic. The person does not move, and the map does not use clues such as a phone position. The map contains half of
+\textbf{Limitations.} The walking speeds include no pauses, the lanes of a sweep do not overlap, and there is no walk from the road; these points make $F$ optimistic. The 5 minutes for a check are our assumption. The person does not move, and the map does not use clues such as a phone position. The map contains half of
 the cases, so the probability to find the person in one shift is \N{chance}\pct{}. We have no data of real searches to validate this value.
 
 \textbf{Lessons learned.} First, a fair baseline needs the same operators, not only the same evaluations; otherwise an operator can look like an algorithm. Second, the fitness function is a decision about the problem, and it can hide or show the value of a method. Third, an operator that helps one objective can
-harm another. Fourth, unseen areas do not reveal a weak baseline: the gain of CC was the same there.
+harm another. Fourth, unseen areas do not reveal a weak baseline: the gain of CC was similar there.
 
 \section{Conclusions}
 For a single objective, the operators matter more than the population: CC has the best mean, but HC with the same greedy fill is only \N{cc-lead} points behind, and our tests cannot separate them. For two objectives, NSGA-II offers a set of trade-offs and is slightly better than weighted HC. A plan
-restricted to the trails is a strong alternative, with \N{trails}\pct{} of the POS of CC and no exposure. The next steps are a choice between the fastest walk and the trail walk inside NSGA-II, the containment, the clues, and a second shift that starts from the result of the first one.
+restricted to the trails is a strong alternative, with \N{trails}\pct{} of the POS of CC and no exposure. The next steps are the containment, the clues, and a second shift that starts from the result of the first one.
 
 \section*{Contributions}
 \todo{To complete: the name of each member, and what each member did.}
@@ -247,6 +247,7 @@ restricted to the trails is a strong alternative, with \N{trails}\pct{} of the P
 \bibitem{sarenv} K. A. R. Gr\o ntved \emph{et al.}, ``SAREnv: An open-source dataset and benchmark tool for informed wilderness search and rescue using UAVs,'' \emph{Drones}, vol. 9, no. 9, art. 628, 2025.
 \bibitem{top} I-M. Chao, B. L. Golden, and E. A. Wasil, ``The team orienteering problem,'' \emph{Eur. J. Oper. Res.}, vol. 88, no. 3, 1996.
 \bibitem{tobler} W. Tobler, ``Three presentations on geographical analysis and modeling,'' NCGIA, Tech. Rep. 93-1, 1993.
+\bibitem{speed} A. Hashimoto, E. Aung, R. Koester, and N. Abaid, ``Speed, slope, and synchrony: Empirical insights into SAR searcher behavior,'' \emph{PLOS ONE}, vol. 21, no. 6, e0339541, 2026.
 \bibitem{koester} R. J. Koester, \emph{Lost Person Behavior}. dbS Productions, 2008.
 \bibitem{jacobs} M. Jacobs, ``Terrain based probability models for SAR,'' Mountain Rescue Association, 2015.
 \bibitem{cnsas} CNSAS, ``Linee guida ricerca e soccorso persone disperse,'' insert to \emph{Notizie del CNSAS}, no. 1 (47), Apr. 2010.

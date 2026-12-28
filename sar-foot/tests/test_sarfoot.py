@@ -1,5 +1,6 @@
 """python -m tests.test_sarfoot (or pytest): the simulator's sums and every planner's routes."""
 import numpy as np
+import pytest
 from scipy.sparse.csgraph import dijkstra
 
 from sarfoot import ALGOS, Problem, synthetic
@@ -58,13 +59,10 @@ def test_places():
     t = gentle()
     for kw in (dict(teams=2, hours=0.3, starts=[(25, 2), (25, 25)], base=[(25, 48), (25, 25)]), dict(teams=3, starts=[(25, 25)]),
                dict(teams=2, starts=[(25, 25)] * 2, base=[(25, 25)]), dict(teams=1, starts=[(60, 25)]), dict(teams=0), dict(teams=1, hours=0)):
-        try:
+        with pytest.raises(ValueError):
             Problem(t, **{"hours": 1.0, "hubs": 40, **kw})
-        except ValueError:
-            continue
-        raise AssertionError(kw)
     lake = tuple(np.argwhere(~t.passable)[5])
-    p = Problem(t, teams=1, hours=1.0, hubs=40, starts=[lake])
+    p = Problem(t, teams=1, hours=1.5, hubs=40, starts=[lake])
     at = divmod(int(p.hubs[p.start_hub[0]]), 50)
     away = np.hypot(*(np.argwhere(t.passable & ~p.blocked) - lake).T).min()
     assert t.passable[at] and np.isclose(np.hypot(*np.subtract(at, lake)), away) and len(p.expand(ALGOS["greedy"](p))[0][0]) > 1
@@ -107,8 +105,7 @@ def test_start_and_late():
     at = int(p.hubs[p.start_hub[0]])
     walk_ = dijkstra(t.graph(), indices=ipp[0] * 50 + ipp[1])
     assert t.trail.flat[at] > 0 and np.isclose(walk_[at], walk_[r * 50 + c].min())
-    night = Problem(replace(t, start=ipp), teams=2, hours=4.0, hubs=40, search_kmh=.005)  # scripts/final.py: no step off the trails
-    assert int(night.hubs[night.start_hub[0]]) == at
+    night = Problem(replace(t, start=ipp), teams=2, hours=4.0, hubs=40).at_level(1)  # no step off the trails
     for cells, _ in night.expand(ALGOS["greedy"](night)):  # the teams do leave the start, and only on the trails
         assert len(set(cells)) > 5 and (t.trail.flat[cells] > 0).all()
     q = Problem(replace(t, start=ipp, trail=np.zeros_like(t.trail)), teams=2, hours=1.5, hubs=40)
@@ -131,21 +128,26 @@ def test_start_and_late():
     assert np.isclose(p.lam ** 1.5, 0.05) and p.fitness(s) < m["pos"]
 
 
-def test_careful():
-    """careful() keeps each team under the cap, a lower cap gives no higher exposure than it, and the NSGA-II front reaches it."""
-    from sarfoot.algos.nsga2 import careful, nsga2, off_trail, off_trail_h
+def test_levels():
+    """A team at level 1 stays on the trails, its free colleague does not; NSGA-II mixes them, and its front reaches 0 h."""
+    from sarfoot.algos.nsga2 import nsga2, off_trail, off_trail_h
     p = Problem(synthetic(n=50, seed=1), teams=2, hours=1.5, hubs=60)
-    off = off_trail(p)
-    for cap in (1.5, 0.4, 0.1):
-        s = careful(p, cap)
-        assert p.feasible(s) == s
-        for cells, times in p.expand(s):
-            assert np.diff(times)[off[cells[1:]]].sum() / 3600 <= cap + 1e-6
+    off, q = off_trail(p), p.at_level([0, 1])
+    for plan in (ALGOS["greedy"](q), ALGOS["cc"](q, np.random.default_rng(0), evals=200)):
+        assert q.feasible(plan) == plan and plan[1]
+        (a, _), (b, t) = q.expand(plan)
+        assert off[a].any() and not off[b].any() and b[0] == b[-1] and t[-1] <= p.budget
+        assert all(p.kind[j] == "L" for j in plan[1])
+    assert p.level == [0, 0]  # a view: the first problem stays free
     front = nsga2(p, np.random.default_rng(0), evals=240)
-    low = off_trail_h(p, p.expand(careful(p, 1.5 / 64)))
-    assert off_trail_h(p, p.expand(careful(p, 0))) == 0 and min(h for _, _, h in front) == 0  # a plan for the night: only trails
-    assert min(h for *_, h in front) <= low + 1e-9
-    assert len({(round(d, 12), round(h, 12)) for _, d, h in front}) == len(front)
+    for plan, f, h, level in front:
+        v = p.at_level(level)
+        assert np.isclose(v.fitness(plan), f) and np.isclose(off_trail_h(v, v.expand(plan)), h)
+    assert min(h for _, _, h, _ in front) == 0 and len({(round(f, 12), round(h, 12)) for _, f, h, _ in front}) == len(front)
+    q = Problem(synthetic(n=50, seed=1), teams=2, hours=1.5, hubs=40, starts=[(10, 25), (25, 25)], base=[(25, 25)] * 2)
+    assert q.can_stay.tolist() == [False, True] and nsga2(q, np.random.default_rng(0), evals=60)  # team 0 starts off the trails
+    with pytest.raises(ValueError):
+        q.at_level(1)
 
 
 def test_tasks_and_bio():
@@ -176,7 +178,7 @@ def test_tasks_and_bio():
     assert p.feasible([[h], [other]]) in swaps
     one, two = [ALGOS["climb"](p, evals=400) for _ in range(2)]  # deterministic
     assert one == two and p.fitness(one) >= p.fitness(ALGOS["greedy"](p))
-    F = np.array([(-d, h) for _, d, h in nsga2(p, rng, evals=120, pop=12)])
+    F = np.array([(-d, h) for _, d, h, _ in nsga2(p, rng, evals=120, pop=12)])
     assert not any((F[i] <= F[j]).all() and (F[i] < F[j]).any() for i in range(len(F)) for j in range(len(F)))
 
 
@@ -212,15 +214,37 @@ def test_stretches():
     assert all(np.array_equal(x, y) for x, y in zip(a, p.sightings(routes)))
 
 
+def test_short_walks_join():
+    """A walk below small_s goes on into another one at its end, step by step on the trail, up to sweep_s: fewer walks, the
+    same cells in the tasks, the same zones."""
+    t = synthetic(n=50, seed=1)
+    t.trail[:] = 0
+    t.trail[25:27, 5:45] = t.trail[5:45, 24:26] = 1  # a crossing: one walk along the row, one on each side of it
+    p = Problem(t, teams=2, hours=4.0, hubs=500, plan=False)
+    det = (p.prob * p.pod).reshape(p.shape)
+    apart, joined = p._tasks(det, small_s=0, sweep_s=1e5), p._tasks(det, small_s=1e5, sweep_s=1e5)
+    walks = [[(np.r_[n, c], x) for n, (c, x), k in zip(q[0], q[2], q[5]) if k == "L"] for q in (apart, joined)]
+    assert (len(walks[0]), len(walks[1])) == (3, 2) and joined[5].count("Z") == apart[5].count("Z")
+    for w, x in walks[1]:
+        assert len(set(w)) == len(w) and t.trail.flat[w].all() and np.isclose(np.asarray(p.G[w[:-1], w[1:]]).sum(), x[-1])
+        assert (np.asarray(p.G[w[:-1], w[1:]]) > 0).all()
+    cells = [np.concatenate(q[4]) for q in (apart, joined)]
+    assert all(len(set(x)) == len(x) for x in cells) and set(cells[0]) == set(cells[1])
+    limit = sum(sorted(x[-1] for _, x in walks[0])[:2]) - 1  # too short for the two sides together: they do not join
+    q = p._tasks(det, small_s=1e5, sweep_s=limit)
+    assert q[5].count("L") > 3 and all(x[-1] <= limit for (_, x), k in zip(q[2], q[5]) if k == "L" and len(x))
+
+
 def test_points_and_cuts():
     """OSM tags to P kinds; a point becomes a P task, a cut line splits a zone and no zone holds its cells."""
-    from sarfoot.terrain import CUTS, POINTS
+    from sarfoot.terrain import CUTS, point_kind as kind
 
-    def kind(t):
-        return next((k for k, f in POINTS.items() if f(t)), None)
-    assert kind({"name": "Malga Fratte"}) == "hut" and kind({"name": "Seiser Alm"}) == "hut"
+    assert kind({"building": "yes", "name": "Malga Fratte"}) == "hut" and kind({"place": "locality", "name": "Seiser Alm"}) == "hut"
     assert kind({"tourism": "alpine_hut"}) == "hut" and kind({"building": "cabin"}) == "hut"
     assert kind({"highway": "track", "name": "Malga Fratte"}) is None  # a road named after the malga
+    assert kind({"tourism": "information", "name": "Malga Fratte"}) is None  # a sign
+    assert kind({"building": "yes"}) is None and kind({"building": "yes", "ruins": "yes"}) == "shelter"
+    assert kind({"building": "yes", "abandoned": "no"}) is None and kind({"building": "cowshed"}) == "shelter"
     assert kind({"amenity": "shelter", "shelter_type": "public_transport"}) is None  # a bus stop
     assert kind({"man_made": "water_well"}) == "well" and kind({"natural": "cave_entrance"}) == "cave"
     assert CUTS({"waterway": "stream"}) and CUTS({"power": "line"}) and not CUTS({"waterway": "stream", "tunnel": "culvert"})
@@ -243,11 +267,16 @@ def test_points_and_cuts():
     # the line is walked: an L:line task enters at one end of its piece and walks it, one row a step
     j = next(i for i, k in enumerate(p.kind) if k == "L:line" and len(p.area[i]) > 3)
     walk_ = np.r_[p.hubs[j], p.serv[j][0]]
-    assert sorted(walk_) == sorted(c for c in p.area[j] if t.cuts.flat[c]) and np.all(np.abs(np.diff(walk_ // W)) == 1) and p.serv_t[j] > 0
+    assert sorted(c for c in walk_ if not t.trail.flat[c]) == sorted(c for c in p.area[j] if t.cuts.flat[c])  # it crosses the trail
+    assert t.cuts.flat[walk_].all() and np.all(np.abs(np.diff(walk_ // W)) == 1) and p.serv_t[j] > 0
     # the check of the hut: standing on it adds a sighting with POD 1; passing by does not
     hut = p.hubs[i]
-    ids, _, pr = p.sightings([(np.array([hut]), np.zeros(1))])
-    assert np.isclose(pr[ids == hut].max(), 1) and (ids == hut).sum() == 2
+    from sarfoot.problem import CHECK_S
+    assert p.serv_t[i] == CHECK_S and p.twin[i] == i
+    ids, ts, pr = p.sightings([(np.array([hut, hut]), np.array([0, CHECK_S]))])
+    assert np.isclose(pr[ids == hut].max(), 1) and (ids == hut).sum() == 2 and ts.max() == CHECK_S
+    ids, _, pr = p.sightings([(np.array([hut]), np.zeros(1))])  # it walks past: no check
+    assert pr[ids == hut].max() < 1
     ids, _, pr = p.sightings([(np.array([hut + 1]), np.zeros(1))])
     assert pr[ids == hut].max() < 1
     assert p.score(p.expand([[i], []]))["pos"] <= p.bound()["pos"]
@@ -316,14 +345,19 @@ def test_map_edges():
 
 
 def test_hasty():
-    """Off the trails a team searches at most at search_kmh; on a trail it walks at Tobler's speed."""
+    """Off the trails a team searches at most at search_kmh; on an easy trail it walks at HASTY x Tobler's speed, on a hard one
+    at the speed of the ground."""
     t = synthetic(n=50, seed=1)
     p = Problem(t, teams=1, hours=1.0, hubs=20, search_kmh=2.0)
     G = p.G.tocoo()
     kmh = p._run(G.row, G.col) / G.data * 3.6
     tr = t.trail.ravel()
     on = (tr[G.row] > 0) & (tr[G.col] > 0)
-    assert kmh[~on].max() <= 2.0 + 1e-4 and kmh[on].max() > 4.0
+    assert kmh[~on].max() <= 2.0 + 1e-4 and np.isclose(kmh[on].max(), 6 * .68, atol=.05)
+    t.trail[t.trail > 0] = 4
+    hard = Problem(t, teams=1, hours=1.0, hubs=20, plan=False).G.tocoo()
+    kmh = p._run(hard.row, hard.col) / hard.data * 3.6
+    assert np.isclose(kmh[(tr[hard.row] > 0) & (tr[hard.col] > 0)].max(), 6 * .45, atol=.05)
 
 
 def test_bridge_and_tunnel():
@@ -440,11 +474,8 @@ def test_terrain_tables():
     from sarfoot import prior
     assert prior.quantiles("dementia", "flat") == (0.3, 1.0, 2.4, 12.8) != prior.quantiles("hiker", "flat")
     for victim, env, climate in (("gatherer", "flat", "temperate"), ("climber", "mountainous", "dry")):
-        try:
+        with pytest.raises(ValueError):
             prior.quantiles(victim, env, climate)
-        except ValueError:
-            continue
-        raise AssertionError(f"{victim}: Koester has no {env} {climate} table")
     for (env, climate), km in prior.KM.items():
         for v in km:
             q = prior.quantiles(v, env, climate)
@@ -460,9 +491,11 @@ def test_zone_rate():
     rate = np.median(ha / p.serv_t[z] * 3600)
     assert z and 32 / 6 <= rate <= 65 / 2, rate
     det = (p.prob * p.pod).reshape(p.shape)
-    whole, cut = p._tasks(det), p._tasks(det, sweep_s=1800.0)  # a long sweep is cut: no cell or value lost
+    whole, cut = p._tasks(det), p._tasks(det, sweep_s=1800.0)  # a long sweep is cut: no cell lost
     assert max(t[-1] for _, t in cut[2] if len(t)) <= 1800 + 60 and len(cut[0]) > len(whole[0])
-    assert np.isclose(cut[3].sum(), whole[3].sum()) and sum(map(len, cut[4])) == sum(map(len, whole[4]))
+    assert sum(map(len, cut[4])) == sum(map(len, whole[4]))
+    walks = [sum(v for v, k in zip(tasks[3], tasks[5]) if k != "Z") for tasks in (whole, cut)]  # a zone's value: its sweep's
+    assert np.isclose(*walks)
     from scipy.ndimage import label
     assert not any(p.blocked.flat[g].any() for tasks in (whole, cut) for g, k in zip(tasks[4], tasks[5]) if k == "Z")
     for tasks in (whole, cut):  # CNSAS p. 17: each point of a zone reachable from each other
@@ -472,8 +505,47 @@ def test_zone_rate():
             assert label(m)[1] == 1
 
 
+def test_zone_walk():
+    """A sweep is a walk on the graph, lanes and the walks between them: each step is an edge, at its time. The other
+    direction is the same walk with its own times. A zone is worth what its sweep finds inside it."""
+    t = synthetic(n=60)
+    t.trail[:] = 0
+    t.elev = 500 + 0.1 * np.mgrid[:60, :60][0].astype(np.float32) * t.cell  # 10 %, and no cap: up is slower than down
+    p = Problem(t, nodes="tasks", plan=False, search_kmh=None)
+    zones = [i for i, k in enumerate(p.kind) if k == "Z" and len(p.serv[i][0])]
+    for i in zones:
+        w = np.r_[p.hubs[i], p.serv[i][0]]
+        step = np.asarray(p.G[w[:-1], w[1:]]).ravel()
+        assert np.all(step > 0) and np.allclose(p.serv[i][1], np.cumsum(step))
+        assert np.array_equal(w, np.r_[p.hubs[p.twin[i]], p.serv[p.twin[i]][0]][::-1])
+        ids, _, q = p._see(w, np.zeros(len(w)))
+        inside = np.isin(ids, p.area[i])
+        assert np.isclose(p.prize[i], (p.prob[ids] * q)[inside].sum()) and not inside.all()
+    assert zones and not np.allclose(p.serv_t[zones], p.serv_t[p.twin[zones]], rtol=1e-3)
+
+
+def test_lane_join():
+    """Two cells that no step joins: the fastest walk between them, also around a long wall; straight when there is none."""
+    for top, around in ((50, True), (60, False)):  # a wall on column 30: open at the far end, or closed
+        t = synthetic(n=60)
+        t.trail[:] = 0
+        t.elev[:] = 500
+        t.passable[:top, 30] = False
+        p = Problem(t, plan=False, nodes="hubs", starts=[(0, 0)] * 4)
+        ends = np.array([29, 31])  # row 0, on the two sides
+        w, s = p._route(ends)
+        assert w[0] == 29 and w[-1] == 31 and len(s) == len(w) and s[0] == 0
+        if around:  # past the box of the first search
+            assert (w // 60).max() >= 50 and np.allclose(s[1:], np.cumsum(np.asarray(p.G[w[:-1], w[1:]]).ravel()))
+        else:
+            assert np.array_equal(w, ends) and np.isclose(s[1], 2 * t.cell / (2.0 / 3.6))
+    w, s = p._route(ends[:1])
+    assert len(w) == 1 and s.tolist() == [0]
+
+
 def test_lanes_follow_contour():
-    """On a plane, a zone's lanes are level: rows, columns or diagonals, by the slope's direction."""
+    """On a plane, a zone's lanes are level: rows, columns or diagonals, by the slope's direction. So a sweep climbs the
+    zone about once, from lane to lane, not once per lane."""
     t = synthetic(n=60)
     t.trail[:] = 0
     r, c = np.mgrid[:60, :60]
@@ -481,8 +553,8 @@ def test_lanes_follow_contour():
         t.elev = (5.0 * z).astype(np.float32)
         p = Problem(t, nodes="tasks", plan=False)
         i = max((i for i, k in enumerate(p.kind) if k == "Z"), key=lambda i: len(p.serv[i][0]))
-        steps = np.diff(z.flat[np.r_[p.hubs[i], p.serv[i][0]]])
-        assert (steps == 0).mean() > 0.7, (steps == 0).mean()
+        climbed = np.abs(np.diff(z.flat[np.r_[p.hubs[i], p.serv[i][0]]])).sum() / np.ptp(z.flat[p.area[i]])
+        assert climbed < 1.5, climbed
 
 
 def test_density():
@@ -554,11 +626,8 @@ def test_mix():
     w = np.array([0.75 * prior.cdf(1.2, "hunter"), 0.25 * prior.cdf(1.2, "child1-3")])
     assert np.allclose(m["p"], (w[0] * a["p"] + w[1] * b["p"]) / w.sum()) and np.isclose(m["row"], 1 - w.sum())
     for bad in ("average", "hunter:0", "hunter:x", "hunter:nan", "hunter,hunter", ""):
-        try:
+        with pytest.raises(ValueError):
             prior.mix(bad)
-        except ValueError:
-            continue
-        raise AssertionError(bad)
 
 
 def test_rest_of_world():
@@ -631,8 +700,8 @@ def test_steep_ground_soft():
     t.elev[spike] += 500  # a pillar: no edge in or out
     from scipy.sparse.csgraph import dijkstra
     assert not np.isfinite(dijkstra(t.graph(), indices=t.start[0] * n + t.start[1])[spike[0] * n + spike[1]])
-    m = prior.model(t)[0][0]
-    assert m[spike] > 0 and m[~t.passable].sum() > 0 and np.isclose(np.nansum(m), 1)
+    m = prior.model(t)[0]
+    assert m[spike] > 0 and m[~t.passable].sum() > 0 and np.isclose(m.sum(), 1)
 
 
 def test_report_and_plots(tmp_path=None):
@@ -644,16 +713,14 @@ def test_report_and_plots(tmp_path=None):
     t = terrain.synthetic()
     t.category = np.zeros(t.elev.shape, np.uint8)
     t.koester = {**t.koester, "radius_km": 1.2}  # the synthetic scenario has no circle: the figures need one
-    maps, parts = prior.model(t)
-    mod = prior.composite(maps)
+    mod, parts = prior.model(t)
     assert np.isclose(prior.category_mass(t, mod).sum(), 1) and np.isclose(sum(prior.elevation_split(t, mod)), 1)
     poa.report(t, t.prob, mod, "hiker", parts)
     out = Path(tmp_path or tempfile.mkdtemp())
     from dataclasses import replace
     sp = Problem(replace(t, prob=mod), teams=6, hours=1.0, hubs=40, nodes="tasks")
-    poa.plot(t, t.prob, maps, parts, out / "poa.pdf", search=sp, plan=ALGOS["greedy"](sp), plan_name="greedy")
-    poa.plot_easiest(t, out / "easiest.pdf")
-    assert all((out / f).read_bytes()[:4] == b"%PDF" for f in ("poa.pdf", "easiest.pdf"))
+    poa.plot(t, t.prob, mod, parts, out / "poa.pdf", search=sp, plan=ALGOS["greedy"](sp), plan_name="greedy")
+    assert (out / "poa.pdf").read_bytes()[:4] == b"%PDF"
 
 
 if __name__ == "__main__":

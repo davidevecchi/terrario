@@ -129,14 +129,14 @@ def _write_atomic(dest, data):
     part.rename(dest)
 
 
-def http_get(url, dest, params=None):
-    """Fetch url (+ query params) into dest once; None if the server sent no raster."""
+def http_get(url, dest, params=None, types=("tif", "octet-stream")):
+    """Fetch url (+ query params) into dest once; None if the server sent none of the content types."""
     if dest.exists():
         return dest
     if params:
         url = f"{url}?{urllib.parse.urlencode(params, doseq=True)}"
     print(f"    fetch {dest.relative_to(CACHE_ROOT)}")
-    data = _fetch(url, dest, types=("tif", "octet-stream"))
+    data = _fetch(url, dest, types=types)
     if data is None:
         return None
     _write_atomic(dest, data)

@@ -27,6 +27,10 @@ flowchart TB
         problem --> video
         problem --> algos
         algos --> run
+        prior --> cli["cli<br/>(shared options)"]
+        cli --> run
+        cli --> poa
+        cli --> video
         prior --> poa
     end
     SAREnv["SAREnv/sarenv<br/>(datasets, Koester tables)"] --> terrain

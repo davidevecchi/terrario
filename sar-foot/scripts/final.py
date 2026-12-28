@@ -14,7 +14,6 @@ simulator against a sum by geometry, and the planners against an optimum by enum
 Writes OUT/runs.csv, OUT/curves.csv, OUT/checks.csv and OUT/fronts.json.
 """
 import argparse
-import copy
 import csv
 import itertools
 import json
@@ -29,17 +28,17 @@ import numpy as np
 from scipy import ndimage
 
 from sarfoot import ALGOS, Problem, from_point, from_sarenv
-from sarfoot.algos import greedy, local_search
-from sarfoot.algos.nsga2 import careful_plans, nsga2, off_trail_h
+from sarfoot.algos import greedy, vary
+from sarfoot.algos.nsga2 import flip, nsga2, off_trail_h, starts
+from sarfoot.terrain import DATASETS
 
 ROOT = Path(__file__).resolve().parents[1]
 TUNED = ("21", "20", "16", "23")
 UNSEEN = ("chegul", "povo", "17", "25", "27", "46", "47", "51", "56")
 WEIGHTS = (0, .003, .006, .01, .015, .02, .03, .05, .1, .3)  # share of the bound that one team-hour off the trails costs
-NSGA = {"nsga2": {}, "nsga2 no caps": {"caps": 0}, "nsga2 first": {"caps": 0, "fill": 1.0}}  # the last: the GA's operators only
-PLAN = {**ALGOS, "climb fill": partial(ALGOS["climb"], fill=1.0)}
-TRAILS = dict(search_kmh=.005)  # no route leaves the trails: off them, one cell takes 4 hours
-P, T = {}, {}  # area: Problem, and the one on the trails only; shared with the workers (fork)
+NSGA = {"nsga2": {}, "nsga2 first": {"levels": False}}  # the last: the GA's operators only
+PLAN = {**ALGOS, "climb fill": partial(ALGOS["climb"], fill=True)}
+P = {}  # area: Problem; shared with the workers (fork)
 
 
 def points(n=4):
@@ -54,7 +53,7 @@ def points(n=4):
 
 
 def front(plans):
-    """The non-dominated plans of [(value, hours, plan)], by hours."""
+    """The non-dominated plans of [(value, hours, plan, level)], by hours."""
     out = []
     for x in sorted(plans, key=lambda x: (x[1], -x[0])):
         if not out or x[0] > out[-1][0]:
@@ -64,17 +63,20 @@ def front(plans):
 
 def weighted(p, rng, evals, ub):
     """The baseline of NSGA-II: hill climbing on find - w x exposure, one run per weight, from the best of the plans that NSGA-II
-    starts from, with NSGA-II's fill of half of the children. Returns every plan that it scored, and the start plans."""
-    out = []
-
-    def val(s):
-        out.append((p.fitness(s) / ub, off_trail_h(p, p.expand(s)), s))
-        return out[-1]
-    start = [val(s) for s in (greedy(p), *careful_plans(p))]
+    starts from, with NSGA-II's operators (flip, one move, fill). Returns every plan that it scored, and the start plans."""
+    def val(s, level):
+        q = p.at_level(level)
+        return q.fitness(s) / ub, off_trail_h(q, q.expand(s)), s, level
+    start = [val(*x) for x in starts(p)]
+    out = list(start)
     for w in WEIGHTS:
-        q = copy.copy(p)
-        q.fitness = lambda s, w=w: (v := val(s))[0] - w * v[1]
-        local_search(q, max(start, key=lambda x: x[0] - w * x[1])[2], rng, evals // len(WEIGHTS), fill=.5)
+        def worth(x):
+            return x[0] - w * x[1]
+        best = max(start, key=worth)
+        for _ in range(evals // len(WEIGHTS)):
+            level = flip(p, rng, best[3])
+            out.append(val(vary(p.at_level(level), rng, best[2], int(rng.integers(p.teams))), level))
+            best = max(best, out[-1], key=worth)
     return out, start
 
 
@@ -86,13 +88,15 @@ def by_geometry(p, plan):
     miss = np.ones(H * W)
     for cells, _ in routes:
         near, chance = np.zeros(H * W, bool), np.zeros(H * W)
+        last = -1
         for g in p.node_cell[cells[p.node_level[cells] >= 0]]:
             reach = np.minimum(p.R[g], p.R)
             see = ~near & (np.hypot(r0 - g // W, c0 - g % W) * a <= reach)
             near |= see
             chance[see] = (p.pod * np.minimum(1, 2 * reach / a))[see]
-            if p.inspect[g]:
+            if p.inspect[g] and g == last:  # it stays there: a check
                 miss[g] = 0
+            last = g
         miss *= 1 - chance
     return p.score(routes)["pos"], (p.prob * (1 - miss)).sum()
 
@@ -120,7 +124,7 @@ def orders(p, plan, routes):
 
 def run(job):
     part, area, algo, seed, evals = job
-    p, rng, t0 = copy.copy((T if part == "trails" else P)[area]), np.random.default_rng(seed), time.time()
+    p, rng, t0 = P[area].at_level(int(part == "trails")), np.random.default_rng(seed), time.time()  # a copy; level 1: no route leaves the trails
     if part == "check":
         return job, by_geometry(p, ALGOS["cc"](p, rng, evals=500)), optimum(p.terrain, seed)
     p.lam = 0.05 ** (3600 / p.budget) if part == "late" else 1.0
@@ -129,9 +133,9 @@ def run(job):
     if part == "two":
         if algo == "climb weighted":
             plans, start = weighted(p, rng, evals, ub)
-            res = {algo: front(plans), "careful greedy": front(start)}
+            res = {algo: front(plans), "greedy levels": front(start)}
         else:
-            res = {algo: front([(f / ub, h, s) for s, f, h in nsga2(p, rng, evals=evals, **NSGA[algo])])}
+            res = {algo: front([(f / ub, h, s, level) for s, f, h, level in nsga2(p, rng, evals=evals, **NSGA[algo])])}
         return job, res, time.time() - t0
     best = []  # the best fitness after each evaluation
 
@@ -164,13 +168,11 @@ def main():
 
     sets = {d.capitalize(): d for d in (*TUNED, *UNSEEN)}
     want = a.areas.split(",") if a.areas else None
-    terrain = {k: from_sarenv(ROOT.parent / "SAREnv" / "sarenv_dataset" / d, "medium", victim="hiker")
+    terrain = {k: from_sarenv(DATASETS / d, "medium", victim="hiker")
                for k, d in sets.items() if not want or k in want}
     if not want or any(x.startswith("R") for x in want):
         terrain |= {k: t for k, t in points().items() if not want or k in want}
     P.update({k: Problem(t, 4, 4.0) for k, t in terrain.items()})
-    if "trails" in a.parts:
-        T.update({k: Problem(t, 4, 4.0, **TRAILS) for k, t in terrain.items()})
     info = {k: {"tuned": k in TUNED, "cell": p.terrain.cell, "cells": p.prob.size, "tasks": len(np.unique(p.task)) - p.n_ends, "bound": p.bound()["pos"] / p.prob.sum(), "row": p.terrain.row,
                 "ipp": p.terrain.koester["ipp_xy"], "crs": p.terrain.crs, "greedy_h": off_trail_h(p, p.expand(greedy(p)))} for k, p in P.items()}
     print(f"{len(P)} areas in {time.time() - t0:.0f} s:", {k: (v["tasks"], round(v["bound"], 3), round(v["greedy_h"], 1)) for k, v in info.items()}, flush=True)
@@ -187,7 +189,7 @@ def main():
             if part == "check":
                 checks.append({"area": area, "model": r[0][0], "geometry": r[0][1], "plans": r[1][0], **r[1][1]})
             elif part == "two":
-                fronts += [{"area": area, "algo": n, "seed": seed, "s": r[1], "front": [(f, h, s) for f, h, s in x]} for n, x in r[0].items()]
+                fronts += [{"area": area, "algo": n, "seed": seed, "s": r[1], "front": [(f, h, s, level.astype(int).tolist()) for f, h, s, level in x]} for n, x in r[0].items()]
             else:
                 runs.append({"part": part, "area": area, "algo": algo, "seed": seed, "evals": evals, **r[0]})
                 curves.append([part, area, algo, seed, *r[1]])

@@ -7,7 +7,8 @@
 | `sarfoot/terrain.py` | `Terrain` (the layers) and its builders: `from_sarenv`, `from_point`, `synthetic` |
 | `sarfoot/prior.py` | Koester's tables (`VICTIMS`, `KM`), Jacobs' PDENs and the prior model (`model`, `ring_mass`, `equal_area_km`, `rake`) |
 | `sarfoot/poa.py` | The prior on a terrain against a baseline, and its report. CLI. |
-| `sarfoot/plots.py` | The figures of `sarfoot.poa`: `poa.pdf`, `easiest.pdf`; `save` (every PDF, made small), `zone_shapes` (zone outlines for a map), `SUNSET` (the colour map of every prior) |
+| `sarfoot/plots.py` | The figure of `sarfoot.poa` (`poa.pdf`), and the shared drawing tools: `save` (every PDF, made small), `hillshade`, `outlines` and `zone_polygons` (zones with 45° edges), `SUNSET` (the colour map of every prior) |
+| `sarfoot/cli.py` | The options that `run`, `poa` and `video` share, and the terrain that they choose |
 | `sarfoot/problem.py` | `SIGHT` (sight range and POD per cover); `Problem`: tasks and hubs, fastest paths, `feasible`, `expand`, `construct`, metrics, `posterior`, `bound` |
 | `sarfoot/algos/` | The planners, `ALGOS`, the moves (`neighbour`) and `local_search` |
 | `sarfoot/run.py` | Compare the planners. CLI. |

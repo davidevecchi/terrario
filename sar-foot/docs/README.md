@@ -12,6 +12,7 @@ The Koester book has its own report: `koester-lost-person-behavior-report.md`.
 | `2022-Hashimoto_agent‑based-LPB.pdf` | Paper (Hashimoto et al., 2022) | 12 | section 4 |
 | `2025-Grontved_SAREnv.pdf` | Paper (Grøntved et al., 2025) | 18 | section 5 |
 | `papers.md`, `papers.pdf` | Reading notes | 22 (PDF) | section 6 |
+| `2026-Hashimoto_searcher-speed.pdf` | Paper (Hashimoto et al., 2026) | 20 | section 8 |
 | `../out/report.pdf` (generated) | Our course report (Dec 25, 2026) | 4 | section 7 |
 
 All sources were read in full, except book pages 371–400 (index and end notes).
@@ -369,3 +370,28 @@ The exposure is not a full risk model. The six unseen areas are not a clean test
 - Code: `sarfoot/algos/` (`cc`, `climb`, `ga`, `aco`; `nsga2.py` with `careful_plans`), `sarfoot/problem.py` (the simulator and the bound), `TRAILS` in `scripts/final.py`.
 - Next steps in the report: a choice between the fastest walk and the trail walk inside NSGA-II (with no exposure it has only 62 % of the find of CC), containment, clues, and a second shift.
 - Open in the report: the names of the authors, the related work and the contributions are still red notes.
+
+## 8. Hashimoto, Aung, Koester, Abaid: speed of search teams (2026)
+
+*Speed, slope, and synchrony: Empirical insights into SAR searcher behavior*, PLOS ONE 21(6), e0339541, [doi:10.1371/journal.pone.0339541](https://doi.org/10.1371/journal.pone.0339541) (CC BY).
+
+**Data** (pp. 3–4): GPS tracks of 13 SAR incidents in Virginia, 2020–2023: 61 tracks (20 hasty, 23 sweep, 18 of 6 sweep teams). Hasty: along a road or trail. Sweep: back and forth in an area.
+Tracks of vehicles are out.
+
+**Method** (p. 5): the fit v = a · e^(b·x), x the slope of a track segment, for uphill and downhill apart, with a bootstrap over tracks and segments.
+
+| | Uphill a (m/s) | Uphill b | Downhill a (m/s) | Downhill b | Median speed (m/s) |
+|---|---|---|---|---|---|
+| Hasty | 1.11 [0.92, 1.27] | −3.21 [−4.49, −1.93] | 1.17 [0.93, 1.39] | 2.94 [1.73, 4.16] | 0.53 |
+| Sweep | 0.93 [0.80, 1.14] | −3.57 [−5.61, −1.98] | 0.97 [0.84, 1.16] | 3.48 [2.12, 5.28] | 0.39 |
+
+(Table 1, bootstrap means and 95 % intervals, p. 9; the medians, p. 8.)
+
+- The slope has the same effect uphill and downhill, and for both tactics (pp. 8–11). R² is only 0.29–0.35.
+- The fit leaves out the segments with zero slope: they are slow, probably pauses (p. 15). The medians include them, and also the slopes.
+- Teammates walk 17 m apart (median), and they react to each other in 2 s (p. 12).
+
+**Limits** (p. 16): only Virginia: mixed forest, moderate relief, many trails. The authors warn against a use in high mountains without a new fit.
+
+**Use for us**: Tobler's formula has the same form (6 km/h, 3.5). So a hasty team is 0.68 × Tobler: (1.11 + 1.17) / 2 = 1.14 m/s = 4.1 km/h. This is `HASTY` in `sarfoot/problem.py`
+([The speed of a team](../../wiki/Search-problem.md#the-speed-of-a-team)). The sweep is 0.57 × Tobler. We do not use it: the cap of 2 km/h is below it on easy ground and gives Koester's rate for a zone.

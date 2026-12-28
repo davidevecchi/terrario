@@ -68,7 +68,8 @@ The profiles and the victim → profile table (`victims`) are in `engine/py/mape
 - The lost person (`--victim`, a Koester category) walks with the profile of the category: the climber with
   `climber`, the others with `hiker`.
 - Off the trails a team searches, and its speed is capped at 2 km/h (`Problem(search_kmh=2.0)`, Koester's worked
-  example). On a trail it walks at Tobler's speed × the grade factor: a hasty search. The cover factors replace
+  example). On a trail it walks at Tobler's speed × 0.68, or × the grade factor if that is lower: a hasty search
+  ([The speed of a team](Search-problem.md#the-speed-of-a-team)). The cover factors replace
   Tobler's own off-path factor (3/5): do not apply both.
 
 ## What the model ignores

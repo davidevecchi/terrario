@@ -1,6 +1,6 @@
 # References
 
-`sar-foot/docs/` holds the PDFs of Grøntved et al. (2025), Hashimoto et al. (2022, open access) and Jacobs (2015).
+`sar-foot/docs/` holds the PDFs of Grøntved et al. (2025), Hashimoto et al. (2022 and 2026, open access) and Jacobs (2015).
 [docs/README.md](../sar-foot/docs/README.md) summarises each document and says what sar-foot uses from it.
 `papers.md` has our reading notes on more papers. Koester's book (2008) and his 2023 slides are copyrighted, so they
 are not in git: put your own copies in `sar-foot/docs/` (git ignores `*Koester*.pdf`).
@@ -14,6 +14,8 @@ are not in git: put your own copies in `sar-foot/docs/` (git ignores `*Koester*.
 - Koester, R. J. (2008). *Lost Person Behavior*. dbS Productions.
 - Del Moral, P., Doucet, A., Jasra, A. (2006). Sequential Monte Carlo samplers. *Journal of the Royal Statistical
   Society B* 68(3), 411–436. doi:10.1111/j.1467-9868.2006.00553.x
+- Hashimoto, A., Aung, E., Koester, R., Abaid, N. (2026). Speed, slope, and synchrony: Empirical insights into SAR searcher behavior. *PLOS ONE*.
+  doi:10.1371/journal.pone.0339541. (GPS speeds of hasty and sweep teams: Table 1.)
 - Tobler, W. (1993). Three presentations on geographical analysis and modeling. NCGIA Technical Report 93-1.
 - Stone, L. D. (1975). *Theory of Optimal Search*. Academic Press.
 - Berger, J. O. (1985). *Statistical Decision Theory and Bayesian Analysis*, 2nd ed. Springer (ε-contamination

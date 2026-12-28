@@ -5,7 +5,7 @@ build. On the search tasks it is still behind the GA and CC, and slower (wiki Re
 tasks that it can reach, about 500. The pheromone tau[i, j] learns which hub-to-hub
 legs good plans share; the heuristic eta (prize per hour, discounted at arrival) keeps each choice
 sensible; the teams share one 'taken' set, so the ants of one colony split the area between the teams.
-ls: the iteration best improves itself with local search (as many evaluations as the ants) before it deposits:
+The iteration best improves itself with local search (as many evaluations as the ants) before it deposits:
 MMAS reaches its best results only with a local search (Stutzle & Hoos 2000).
 """
 import numpy as np
@@ -13,7 +13,7 @@ import numpy as np
 from . import greedy, local_search
 
 
-def aco(p, rng, evals=1500, ants=20, alpha=1.0, beta=2.0, rho=0.1, ls=True):
+def aco(p, rng, evals=1500, ants=20, alpha=1.0, beta=2.0, rho=0.1):
     M = len(p.hubs)
     tau_max = 1 / rho
     tau = np.full((M, M), tau_max)
@@ -21,15 +21,14 @@ def aco(p, rng, evals=1500, ants=20, alpha=1.0, beta=2.0, rho=0.1, ls=True):
     best_f = p.fitness(best)
 
     def choose(k, cur, cand, t):
-        w = tau[cur, cand] ** alpha * p.eta(cur, cand, t) ** beta
+        w = tau[cur, cand] ** alpha * p.eta(k, cur, cand, t) ** beta
         return rng.choice(cand, p=w / w.sum()) if w.sum() > 0 else rng.choice(cand)
 
-    for it in range(max(1, evals // (ants * (1 + ls)))):
+    for it in range(max(1, evals // (2 * ants))):
         colony = [p.construct(choose) for _ in range(ants)]
         fs = [p.fitness(s) for s in colony]
         i = int(np.argmax(fs))
-        if ls:
-            colony[i], fs[i] = local_search(p, colony[i], rng, ants, fs[i])
+        colony[i], fs[i] = local_search(p, colony[i], rng, ants, fs[i])
         if fs[i] > best_f:
             best, best_f = colony[i], fs[i]
         # MMAS: evaporate, then only the iteration best (every 5th iteration: the best so far) deposits

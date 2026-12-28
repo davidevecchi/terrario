@@ -286,7 +286,6 @@ most people are found early (p. 80).
   - The distance panel (the model's row, middle) has the walking-time isochrones (5 min thin, 15 min wider, 30 min wider again)
     and, in grey, the cells that a searcher cannot walk. Every panel is clipped to the circle and has Koester's distances
     as dashed rings; the first column labels them in km.
-- It writes `easiest.pdf`: the easy directions to walk (the "Easiest step" model of the engine).
 - It prints the mass per category, the ROW, the distance quantiles (straight and
   equal-area) and the elevation change (Koester, baseline, model).
 

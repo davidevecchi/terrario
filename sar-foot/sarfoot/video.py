@@ -12,10 +12,13 @@ import numpy as np
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.animation import FFMpegWriter
-from matplotlib.colors import LightSource, LinearSegmentedColormap, PowerNorm
+from matplotlib.colors import LinearSegmentedColormap, PowerNorm
 from matplotlib.patheffects import withStroke
 
-from . import ALGOS, Problem, from_sarenv
+from . import ALGOS, Problem
+from .cli import CHEGUL, OUT, common, load
+from .plots import hillshade
+from .terrain import PLAN_F
 
 NAMES = {"greedy": "Greedy", "climb": "Climb: hill climbing", "ga": "GA: genetic algorithm", "cc": "CC: cooperative coevolution", "aco": "ACO: ant colony",
          "random": "Random"}  # in the bars: the part before the colon
@@ -32,23 +35,18 @@ def _plan(job):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset", required=True)
-    ap.add_argument("--size", default="medium")
+    ap = argparse.ArgumentParser(parents=[common()], conflict_handler="resolve")
     ap.add_argument("--algos", default="greedy,climb,ga,cc,aco")
-    ap.add_argument("--teams", type=int, default=4)
-    ap.add_argument("--hours", type=float, default=4.0)
-    ap.add_argument("--evals", type=int, default=5000)
-    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--frames", type=int, default=120)
     ap.add_argument("--fps", type=int, default=12)
     ap.add_argument("--width", type=int, default=1200, help="pixels")
-    ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "out" / "algos.gif"), help="a .gif or .mp4 file")
+    ap.add_argument("--out", default=str(OUT / "algos.gif"), help="a .gif or .mp4 file")
+    ap.set_defaults(evals=5000)
     a = ap.parse_args()
     names = a.algos.split(",")
 
-    terrain = from_sarenv(a.dataset, a.size, victim="hiker")
-    p = Problem(terrain, a.teams, a.hours)
+    terrain = load(a, a.victim, PLAN_F)
+    p = Problem(terrain, a.teams, a.hours, profile=a.rescuer)
     H, W = p.shape
     prior = terrain.prob.sum()
     with mp.get_context("fork").Pool(min(len(names), 5)) as pool:
@@ -67,7 +65,7 @@ def main():
     rows = -(-(len(runs) + 1) // cols)
     w = 12 / cols
     fig, axs = plt.subplots(rows, cols, figsize=(12, rows * (w * (y1 - y0) / (x1 - x0) + .36)), facecolor=BACK, squeeze=False)
-    shade = LightSource(315, 45).hillshade(terrain.elev, dx=terrain.cell, dy=-terrain.cell)
+    shade = hillshade(terrain)
     sr, sc = divmod(int(p.hubs[p.start_hub[0]]), W)
     art = {}
     for ax, name in zip(axs.flat, runs):
@@ -98,7 +96,7 @@ def main():
     values = [bar.text(0, q, "", color=INK, fontsize=11.5, va="center") for q in y]
     clock = fig.text(box.x0 + .04 * box.width, box.y1 - .1 * box.height, "", color=INK, fontsize=19, va="center")
     fig.text(box.x0 + .04 * box.width, box.y1 - .205 * box.height, "Chance to find the person, if in this area", color=SOFT, fontsize=11, va="center")
-    fig.text(box.x0 + .04 * box.width, box.y0 + .07 * box.height, f"SAREnv {Path(a.dataset).name}. {a.teams} teams, circle: start and base.\nLight: ground already seen. Violet: probability.",
+    fig.text(box.x0 + .04 * box.width, box.y0 + .07 * box.height, f"{a.point or f'SAREnv {Path(a.dataset or CHEGUL).name}'}. {a.teams} teams, circle: start and base.\nLight: ground already seen. Violet: probability.",
              color=SOFT, fontsize=9.5, va="center", linespacing=1.4)
 
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
