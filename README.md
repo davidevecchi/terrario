@@ -66,12 +66,12 @@ Each app has a symlink `engine -> ../../engine`. Thus an app loads the engine's 
 On Fedora: `sudo dnf install osmium-tool git-lfs ffmpeg nodejs`. On Debian/Ubuntu: `sudo apt install osmium-tool
 git-lfs ffmpeg nodejs`.
 
-Disk: the SAREnv datasets that sar-foot uses take about 250 MB (all 60: 2.7 GB). The shared cache (`~/.cache/mapengine`) keeps at most 8 GB.
+Disk: the SAREnv datasets that sar-foot uses take about 550 MB (all 60: 2.7 GB). The shared cache (`~/.cache/mapengine`) keeps at most 8 GB.
 
 ## Setup
 
 ```bash
-git lfs install                          # once, before the clone: the SAREnv datasets are LFS files (~250 MB)
+git lfs install                          # once, before the clone: the SAREnv datasets are LFS files (~550 MB)
 git clone --recurse-submodules https://github.com/davidevecchi/terrario.git
 cd terrario
 python3.14 -m venv venv                  # any Python 3.11–3.14; check with: python3 --version

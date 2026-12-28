@@ -1,10 +1,12 @@
 """The final experiments of the course report (wiki Results: Final experiments). scripts/report.py makes the PDF from them.
 
-    python scripts/final.py                       # 10 areas, 10 seeds, 5000 evaluations: 23 min with --jobs 20, below 11 GB
+    python scripts/final.py                       # 17 areas, 10 seeds, 5000 evaluations
     python scripts/final.py --seeds 2 --evals 300 # a fast trial
 
-Areas: 4 on which the methods were chosen (SAREnv 21, 20, 16, 23) and 6 that were not used for it (Chegul, Povo, and the first
-4 random points in Trentino-Alto Adige with a trail within 300 m). All: hiker, 'medium' circle, 20 m cells, 4 teams, 4 hours.
+Areas: 4 on which the methods were chosen (SAREnv 21, 20, 16, 23) and 13 that were not used for it: Chegul, Povo, the first
+4 random points in Trentino-Alto Adige with a trail within 300 m, and SAREnv 17 (French Alps), 25 (Carpathians),
+27 (Scotland), 46 (Sierra Nevada), 47 (Sierra de Cazorla), 51 (Sardinia) and 56 (Aspromonte); 46, 47, 51 and 56 have Koester's
+distances for a dry climate. All: hiker, 'medium' circle, 20 m cells, 4 teams, 4 hours.
 Parts: "pos" the planners, with the chance to find the person as fitness; "late" the same with SAREnv's discount; "two" the
 find against the hours off the trails; "trails" the best planner with no route off the trails; "check" the
 simulator against a sum by geometry, and the planners against an optimum by enumeration.
@@ -32,6 +34,7 @@ from sarfoot.algos.nsga2 import careful_plans, nsga2, off_trail_h
 
 ROOT = Path(__file__).resolve().parents[1]
 TUNED = ("21", "20", "16", "23")
+UNSEEN = ("chegul", "povo", "17", "25", "27", "46", "47", "51", "56")
 WEIGHTS = (0, .003, .006, .01, .015, .02, .03, .05, .1, .3)  # share of the bound that one team-hour off the trails costs
 NSGA = {"nsga2": {}, "nsga2 no caps": {"caps": 0}, "nsga2 first": {"caps": 0, "fill": 1.0}}  # the last: the GA's operators only
 PLAN = {**ALGOS, "climb fill": partial(ALGOS["climb"], fill=1.0)}
@@ -159,7 +162,7 @@ def main():
     out, t0 = Path(a.out), time.time()
     out.mkdir(parents=True, exist_ok=True)
 
-    sets = {d.capitalize(): d for d in (*TUNED, "chegul", "povo")}
+    sets = {d.capitalize(): d for d in (*TUNED, *UNSEEN)}
     want = a.areas.split(",") if a.areas else None
     terrain = {k: from_sarenv(ROOT.parent / "SAREnv" / "sarenv_dataset" / d, "medium", victim="hiker")
                for k, d in sets.items() if not want or k in want}

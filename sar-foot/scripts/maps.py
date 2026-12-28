@@ -111,6 +111,19 @@ class Base:
         return [np.array((g if g.geom_type == "LineString" else g.exterior).coords) for tags, g in self.geoms if test(tags)]
 
 
+def contour(ax, base, z, **kw):
+    """ax.contour, cut to the window of the sheet and without the points that move a line by less than 0.03 mm on the map: a small PDF."""
+    c, box = ax.contour(base.x, base.y, z, **kw), shapely.box(*base.b)
+    paths = []
+    for path in c.get_paths():
+        g = shapely.MultiLineString([q for q in path.to_polygons(closed_only=False) if len(q) > 1])
+        parts = shapely.get_parts(shapely.line_merge(shapely.intersection(g, box)))
+        parts = [Outline(q.coords) for q in shapely.simplify(parts, .03e-3 * base.scale) if q.geom_type == "LineString"]
+        paths.append(Outline.make_compound_path(*parts) if parts else Outline(np.empty((0, 2))))
+    c.set_paths(paths)
+    return c
+
+
 def topo(ax, base, strong, show):
     """The OSM base: the layers in show (BASE)."""
     def draw(xy, c, lw, z, **kw):
@@ -119,11 +132,11 @@ def topo(ax, base, strong, show):
     if "contour" in show:
         top = np.arange(np.floor(base.z.min() / 100) * 100, base.z.max() + 100, 100)
         minor = np.setdiff1d(np.arange(top[0], top[-1], 20), top)
-        ax.contour(base.x, base.y, base.z, levels=minor, colors="#8a6d4b", linewidths=.18, alpha=.55, zorder=1)
+        contour(ax, base, base.z, levels=minor, colors="#8a6d4b", linewidths=.18, alpha=.55, zorder=1)
         if strong:
-            ax.contour(base.x, base.y, base.z, levels=top, colors="#8a6d4b", linewidths=.3, alpha=.7, zorder=1)
+            contour(ax, base, base.z, levels=top, colors="#8a6d4b", linewidths=.3, alpha=.7, zorder=1)
         else:
-            c = ax.contour(base.x, base.y, base.z, levels=top, colors="#8a6d4b", linewidths=.45, alpha=.8, zorder=1)
+            c = contour(ax, base, base.z, levels=top, colors="#8a6d4b", linewidths=.45, alpha=.8, zorder=1)
             for q in ax.clabel(c, fontsize=5, fmt="%d", inline_spacing=2):
                 q.set(color="#6b5236", path_effects=halo(1.2), zorder=1.1)
     if "water" in show:
@@ -516,12 +529,12 @@ def altitude(base, m):
                               paint(np.clip(np.digitize(dh, lim), 1, len(colours)), colours, base.up), show=())
     d = np.where(base.inside, dh, np.nan)
     tens = np.arange(lim[0], lim[-1] + 1, 10)
-    ax.contour(base.x, base.y, d, levels=tens[tens % 100 != 0], colors=INK, linewidths=.15, linestyles="-", alpha=.6, zorder=3)
-    c = ax.contour(base.x, base.y, d, levels=[v for v in tens if v % 100 == 0 and v], colors=INK, linewidths=.7, linestyles="-", zorder=3.1)
+    contour(ax, base, d, levels=tens[tens % 100 != 0], colors=INK, linewidths=.15, linestyles="-", alpha=.6, zorder=3)
+    c = contour(ax, base, d, levels=[v for v in tens if v % 100 == 0 and v], colors=INK, linewidths=.7, linestyles="-", zorder=3.1)
     for q in ax.clabel(c, fontsize=6, fmt=lambda v: f"{v:+.0f}", inline_spacing=2):
         q.set(fontweight="bold", path_effects=halo(1.6), zorder=6)
-    ax.contour(base.x, base.y, d, levels=[0], colors="white", linewidths=2.6, zorder=3.2)
-    ax.contour(base.x, base.y, d, levels=[0], colors=RED, linewidths=1.3, zorder=3.3)
+    contour(ax, base, d, levels=[0], colors="white", linewidths=2.6, zorder=3.2)
+    contour(ax, base, d, levels=[0], colors=RED, linewidths=1.3, zorder=3.3)
     items, places = overlays(ax, base, taken, 3.5)  # above the height lines
     y = heading(p, 244, "Difference from the IPP (m)")
     y = ramp(p, y, colours, [(f"{v:+d}" if v else "0") if len(lim) < 12 or v % (2 * step) == 0 else "" for v in lim], "Red line: the height of the IPP. Thin lines: every 10 m of difference, thick: 100 m.")
@@ -559,8 +572,8 @@ def poa(base, m, minutes, blocked):
     top = float(np.quantile(minutes[base.inside], .999))
     levels = [v for v in (15, 30, 45, 60, 75, 90, 105, 120, 150, 180, 240, 300) if v < top]
     T = np.where(base.inside & np.isfinite(minutes), minutes, np.nan)
-    ax.contour(base.x, base.y, T, levels=levels, colors="white", linewidths=2.6, alpha=.85, zorder=4)
-    c = ax.contour(base.x, base.y, T, levels=levels, colors="#1d1147", linewidths=[1.5 if v % 60 == 0 else 1.15 if v % 30 == 0 else .8 for v in levels], zorder=4.1)
+    contour(ax, base, T, levels=levels, colors="white", linewidths=2.6, alpha=.85, zorder=4)
+    c = contour(ax, base, T, levels=levels, colors="#1d1147", linewidths=[1.5 if v % 60 == 0 else 1.15 if v % 30 == 0 else .8 for v in levels], zorder=4.1)
     for q in ax.clabel(c, fontsize=7, fmt=lambda v: f"{v:.0f} min", inline_spacing=3):
         q.set(fontweight="bold", color="#1d1147", path_effects=halo(2.2), zorder=8)
     y = heading(p, 244, "POA (% per hectare)")
@@ -652,6 +665,7 @@ def plans(base, m, tiers, front):
     lo = np.clip((lo + hi) / 2 - size / 2, corner, np.maximum(np.array(base.b[2:]) - size, corner))
     q.b = *lo, *(lo + size)
     q.up = int(np.ceil(cell * 1000 / q.scale / 25.4 * DPI))
+    q.geoms = [g for g in base.geoms if g[1].intersects(shapely.box(*q.b))]
     c0, r0 = np.maximum(((lo - corner) // cell).astype(int), 0)
     c1, r1 = np.ceil((lo + size - corner) / cell).astype(int)
     ha = 100 * m[r0:r1, c0:c1] / cell ** 2 * 1e4  # % per hectare

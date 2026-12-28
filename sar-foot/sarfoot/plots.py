@@ -28,7 +28,9 @@ def save(figs, path, dpi=200, **kw):
                 plt.close(f)
         if shutil.which("gs"):
             done = subprocess.run(["gs", "-q", "-dSAFER", "-dNOPAUSE", "-dBATCH", "-sDEVICE=pdfwrite", "-dPDFSETTINGS=/printer",
-                                   "-dCompatibilityLevel=1.7", "-dAutoRotatePages=/None", f"-sOutputFile={small}", raw], check=False)
+                                   "-dCompatibilityLevel=1.7", "-dAutoRotatePages=/None", f"-sOutputFile={small}",
+                                   "-c", "<</ColorACSImageDict <</QFactor .76 /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2]>>>> setdistillerparams",  # JPEG quality: half the size of /printer
+                                   "-f", raw], check=False)
             if done.returncode == 0 and os.path.getsize(small) < os.path.getsize(raw):
                 raw = small
         shutil.copyfile(raw, path)

@@ -1,4 +1,5 @@
-- Add buildings to the points (P), as CNSAS asks
-- NSGA-II: a trade-off per team, not one skill level for all the teams
-- Check the POD and the field of view
-- Check the logic of the off-road segments
+- Add buildings to the points (P), as CNSAS asks (maybe only if they are isolated?)
+- NSGA-II: each team has a level, so a solution can be a mix of tracks, from one only on path to one free to use off trail
+- Check how the POD and the field of view are used
+- Check the logic of the off-road segments (azimut, best step, zone search, ecc)
+- Check how the time for Z L P is computed during search and transfer
