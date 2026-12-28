@@ -6,6 +6,7 @@ An individual is a plan and a level per team (Problem.at_level): free, or only o
 kinds. A child gets the level of each team from one of its two parents, then flip(). The first population has the greedy plan for
 0, 1, ... teams that stay on the trails. Without the levels, greedy's fill adds zones off the trails to every child, and the
 walks between the tasks leave the trails: the plans with a low exposure are then poor.
+The sum of the hours does not see who takes them. most limits them per team: caps().
 Returns the first front: [(plan, fitness, off-trail h, level)], by fitness; a plan is valid only on p.at_level(level)."""
 import numpy as np
 
@@ -17,10 +18,21 @@ def off_trail(p):
     return (p.terrain.trail.ravel()[p.node_cell] == 0) & (p.node_level == 0)
 
 
-def off_trail_h(p, routes):
-    """The team-hours of walking off the trails. The minutes of a check (a repeated node) do not count: a team in a hut is not at risk."""
+def off_trail_s(p, routes):
+    """Per team: the seconds of walking off the trails. The time of a check (a repeated node) does not count: a team in a hut is not at risk."""
     off = off_trail(p)
-    return sum(np.diff(t)[off[c[1:]] & (c[1:] != c[:-1])].sum() for c, t in routes) / 3600
+    return [np.diff(t)[off[c[1:]] & (c[1:] != c[:-1])].sum() for c, t in routes]
+
+
+def off_trail_h(p, routes):
+    """The team-hours of walking off the trails."""
+    return sum(off_trail_s(p, routes)) / 3600
+
+
+def caps(most, teams):
+    """The most hours off the trails of the most exposed team, of the second, ...: most / k. More hours for fewer teams: at most k teams
+    can have most / k hours or more. The rule is our choice: no source gives it."""
+    return most / np.arange(1, teams + 1)
 
 
 def starts(p):
@@ -34,13 +46,19 @@ def flip(p, rng, level):
     return (level ^ (rng.random(p.teams) < 1 / p.teams)) & p.can_stay
 
 
-def objectives(p, seqs):
-    return np.array([-p.fitness(seqs), off_trail_h(p, p.expand(seqs))])
+def objectives(p, seqs, most=None):
+    """-fitness, the team-hours off the trails, and the hours over the caps (0: none)."""
+    s = off_trail_s(p, p.expand(seqs))
+    over = 0 if most is None else np.maximum(np.sort(s)[::-1] / 3600 - caps(most, p.teams), 0).sum()
+    return np.array([-p.fitness(seqs), sum(s) / 3600, over])
 
 
 def ranks(F):
-    """Non-dominated sorting: 0 for the first front."""
+    """Non-dominated sorting: 0 for the first front. The last column is the violation of the caps: less of it dominates, and the objectives
+    decide between equals (constrained domination, Deb et al. 2002, Definition 1)."""
+    F, v = F[:, :-1], F[:, -1]
     dom = (F[:, None] <= F[None]).all(-1) & (F[:, None] < F[None]).any(-1)  # dom[i, j]: i dominates j
+    dom = (v[:, None] < v) | (v[:, None] == v) & dom
     rank, n, r = np.full(len(F), -1), dom.sum(0), 0
     while (rank < 0).any():
         cur = np.flatnonzero((n == 0) & (rank < 0))
@@ -54,7 +72,7 @@ def crowding(F, rank):
     d = np.zeros(len(F))
     for r in np.unique(rank):
         i = np.flatnonzero(rank == r)
-        for m in range(F.shape[1]):
+        for m in range(F.shape[1] - 1):  # not the violation
             o = i[np.argsort(F[i, m])]
             span = F[o[-1], m] - F[o[0], m] or 1.0
             d[o[[0, -1]]] = np.inf
@@ -62,14 +80,15 @@ def crowding(F, rank):
     return d
 
 
-def nsga2(p, rng, evals=1500, pop=30, levels=True):
-    """levels=False: all teams are free (the ablation of scripts/final.py)."""
+def nsga2(p, rng, evals=1500, pop=30, levels=True, most=None):
+    """levels=False: all teams are free (the ablation of scripts/final.py). most: the hours off the trails that the most exposed team can
+    have; the others get less (caps()). None: no limit."""
     free = np.zeros(p.teams, bool)
     x = [(s, free) for s in population(p, rng, pop)]
     if levels:
         first = starts(p)[:pop]
         x[:len(first)] = first
-    F = np.array([objectives(p.at_level(level), s) for s, level in x])
+    F = np.array([objectives(p.at_level(level), s, most) for s, level in x])
     for _ in range(max(1, evals // pop - 1)):
         rank = ranks(F)
         better = np.argsort(np.lexsort((-crowding(F, rank), rank)))  # 0: the best (lowest rank, then most crowding)
@@ -79,11 +98,13 @@ def nsga2(p, rng, evals=1500, pop=30, levels=True):
             level = flip(p, rng, np.where(rng.random(p.teams) < .5, la, lb)) if levels else free
             route = [splice(rng, r, s) for r, s in zip(a, b)]
             kids.append((vary(p.at_level(level), rng, route, int(rng.integers(p.teams))), level))
-        x, F = x + kids, np.vstack([F, [objectives(p.at_level(level), s) for s, level in kids]])
+        x, F = x + kids, np.vstack([F, [objectives(p.at_level(level), s, most) for s, level in kids]])
         _, u = np.unique(F.round(12), axis=0, return_index=True)  # a clone takes a place and adds no plan
         x, F = [x[i] for i in u], F[u]
         rank = ranks(F)
         keep = np.lexsort((-crowding(F, rank), rank))[:pop]
         x, F = [x[i] for i in keep], F[keep]
-    first = np.flatnonzero(ranks(F) == 0)
+    first = np.flatnonzero((ranks(F) == 0) & (F[:, -1] == 0))
+    if not first.size:
+        raise ValueError(f"no plan found within {most:g} h off the trails: more hours or more evaluations")
     return [(x[i][0], -F[i, 0], F[i, 1], x[i][1]) for i in first[np.argsort(F[first, 0])]]

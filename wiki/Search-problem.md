@@ -40,6 +40,7 @@ Coverage patterns (spiral, lawnmower) do not apply, because they spend the time 
    and a task that another team (or the same one) already has: a task has one owner.
    Each team has a **level** (`Problem.at_level`): free, or only on the trails. A team at the second level does only trail walks and
    places on a trail, and it takes the fastest walk on the trails between them. The default is free.
+   NSGA-II chooses the levels, and it can [limit the hours off the trails per team](Planners.md#hours-off-the-trails-per-team).
 4. **Speeds**: one walk model for the lost person, the teams and the map overlays. A team has a pace: 0.68 × Tobler's speed on a trail (a hasty
    search) and 0.40 × off it (refer to [The speed of a team](#the-speed-of-a-team)). If the ground is slower than the pace (a hard trail, scrub), the
    factor of the ground counts instead ([Terrain and walk model](Terrain-and-walk-model.md)).

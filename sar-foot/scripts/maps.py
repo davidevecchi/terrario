@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import shapely
-from mapengine import cache, dem, osm, walk, ways
+from mapengine import cache, dem, osm, sar, walk, ways
 from mapengine.sar import (
     COLORS,
     OVERLAYS,
@@ -34,7 +34,7 @@ from rasterio.warp import transform_bounds
 from scipy import ndimage
 
 from sarfoot import ALGOS, Problem, from_sarenv, prior
-from sarfoot.algos.nsga2 import nsga2, off_trail, off_trail_h
+from sarfoot.algos.nsga2 import caps, nsga2, off_trail, off_trail_h
 from sarfoot.cli import DEFAULT, OUT
 from sarfoot.plots import outlines, patch, save, zone_labels, zone_polygons
 from sarfoot.terrain import CUTS, PLAN_F, coarsen
@@ -408,6 +408,32 @@ def hatch(img, where, share=.25, dark=.45):
     img[where & stripes(where.shape, share)] = dark
 
 
+ARROW = 10  # mm between the direction arrows of sheet 4
+
+
+def arrows(ax, base):
+    """The easy directions of a person per block (sar.easiest_field): one arrow each from the block's centre, its length
+    and its opacity the walking speed that way; where there is only one, a red one. Returns their legend entries."""
+    t = base.t
+    k = max(1, round(ARROW * base.scale / 1000 / t.cell))
+    two, one = [], []
+    for (i, j), fans in sar.easiest_field(t.layers(), t.cell, k=k).items():
+        r, c = i * k + k // 2, j * k + k // 2
+        if base.inside[r, c]:
+            for a, v, p in fans:
+                q, kmh = np.average(a, weights=p - 1), 3.6 * np.average(v, weights=p - 1)
+                (one if len(fans) == 1 else two).append((base.x[c], base.y[r], kmh * np.cos(q), kmh * np.sin(q)))
+    size = k * t.cell  # m
+    for marks, c in ((two, "#14213d"), (one, RED)):
+        if not marks:  # quiver fails on empty arrays
+            continue
+        x, y, u, v = np.array(marks).T  # 5 km/h: half a block, so neighbours stay apart
+        ax.quiver(x, y, u, v, angles="xy", scale_units="xy", scale=5 / (.5 * size), units="width", width=.0018, pivot="tail",
+                  alpha=np.clip(np.hypot(u, v) / 5, .25, 1), headwidth=4, headlength=4, headaxislength=3.5, color=c, edgecolor="white", linewidth=.35, zorder=6)
+    return [Line2D([], [], marker=mk, ls="", ms=13, color=c, mew=0, label=name)
+            for mk, c, name in ((r"$\leftrightarrow$", "#14213d", "the easy ways from here\n(longer, darker: faster)"), (r"$\rightarrow$", RED, "only one easy way"))]
+
+
 def fastest(base, m):
     """The walking speed of the best step into each cell, on the full grid: the walk model of a person, without a team's pace."""
     t = base.t
@@ -423,7 +449,7 @@ def fastest(base, m):
     hatch(img, big(v == 0, base.up), .55, .2)
     steep = big(blocked & (v > 0), base.up)
     img[steep & stripes(steep.shape, .25)] *= .5  # the speed is along the slope
-    fig, _, p, _ = sheet(base, 4, "Fastest step", f"The walking speed into each {t.cell:.0f} m cell, from its best neighbour.\nDark blue is slow, pale yellow is fast.",
+    fig, ax, p, _ = sheet(base, 4, "Fastest step", f"The walking speed into each {t.cell:.0f} m cell, from its best neighbour.\nDark blue is slow. The arrows: the easy directions.",
                               img, strong=True, show={"contour"})
     y = heading(p, 244, "Fastest step into the cell (km/h)")
     y = ramp(p, y, colours, [*(f"{x:g}" for x in lim[:-1]), "more"], "From the slope, the cover and the trails (Tobler), for a hiker. It is the best\ndirection, often downhill: the opposite direction can be slower.")
@@ -439,7 +465,7 @@ def fastest(base, m):
     p.text(6, y - 3, "A team that searches off the trails is slower: the planners use 0.40 x Tobler's speed there.\nA path or a road is one cell wide, mostly a thin pale line.", fontsize=6.8, color=GREY, va="top", linespacing=1.4)
     y = heading(p, y - 14, "Base map")
     legend(p, y, [*key("rings", "ipp"), Patch(fc=".9", ec=".2", hatch="/////", hatch_linewidth=2.2, lw=0, label="no step into it"),
-                  Patch(fc=colours[5], ec="#5a6468", hatch="/////", lw=0, label="too steep to climb straight:\nthe speed along the slope")], 2)
+                  Patch(fc=colours[5], ec="#5a6468", hatch="/////", lw=0, label="too steep to climb straight:\nthe speed along the slope"), *arrows(ax, base)], 2)
     return fig
 
 
@@ -599,13 +625,14 @@ def drawing(p, plan):
     return teams
 
 
-def options(t, teams, hours, evals=1500):
+def options(t, teams, hours, evals=1500, most=None):
     """The choices between the find and the exposure of the teams: (tiers [(team-hours off the trails, find, drawing())], the NSGA-II front [(hours, find)]).
     First the plan that CC makes only on the trails (Problem.at_level(1)), then up to 3 NSGA-II plans at even steps of the
-    hours, on the part of the front that finds at least 1 point more than it. One seed, on the planners' grid."""
+    hours, on the part of the front that finds at least 1 point more than it. One seed, on the planners' grid. most: the limit of the
+    hours off the trails per team, for the NSGA-II plans (nsga2)."""
     t = coarsen(t, PLAN_F)
     p = Problem(t, teams, hours)
-    front = sorted(nsga2(p, np.random.default_rng(0), evals=evals), key=lambda q: q[2])
+    front = sorted(nsga2(p, np.random.default_rng(0), evals=evals, most=most), key=lambda q: q[2])
     front = [(h, find, drawing(p.at_level(level), s)) for s, find, h, level in front]
     p = p.at_level(1)
     s = ALGOS["cc"](p, np.random.default_rng(0), evals=evals)
@@ -623,7 +650,7 @@ def steps(tiers):
     return [(0, 0), *((100 * (b[1] - a[1]), b[0] - a[0]) for a, b in zip(tiers, tiers[1:]))]
 
 
-def plans(base, m, tiers, front):
+def plans(base, m, tiers, front, most=None):
     """The sheet of the coordinator's options: the routes of each tier on the same window, the front and the table."""
     side, gap, top = SIDE if len(tiers) == 1 else (SIDE - 5) / 2, 5, 7  # mm: a map (one plan: the full page), between the maps, the title above each
     high = side - top
@@ -702,10 +729,12 @@ def plans(base, m, tiers, front):
             for i, ((h, find, _), (g, e)) in enumerate(zip(tiers, steps(tiers)), 1)]
     y = table(p, y - 57, ("plan", "", "off the trails", "find", "step from the plan before"), rows, ((6, "left"), (15, "left"), (56, "right"), (72, "right"), (118, "right")))
     note = "Team-hours of all teams. Find: % of the POA in the circle, one shift. Plan 1: CC.\nThe others: NSGA-II, at even steps of the hours, where it finds at least 1 point more than plan 1."
+    if most is not None:
+        note += f"\nPer team off the trails: at most {', '.join(f'{h:.1f}' for h in caps(most, len(tiers[0][2])))} h, from the most exposed team."
     if len(tiers) == 1:
         note += "\nHere no plan off the trails finds 1 point more than plan 1."
     p.text(6, y + 3, note, fontsize=6.8, color=GREY, va="top", linespacing=1.4)
-    y = heading(p, y - 11, "POA (% per hectare)")
+    y = heading(p, y - 11 - 3 * max(note.count("\n") - 1, 0), "POA (% per hectare)")
     y = ramp(p, y, violet, ["0", *(f"{v:g}" for v in lim), "more"])
     used = {kind for *_, d in tiers for *_, points in d for _, kind in points}
     legend(p, y - 1, [*(Line2D([], [], color=TEAMS[k % len(TEAMS)], lw=2.8, label=f"team {k + 1}") for k in range(len(tiers[0][2]))),
@@ -807,6 +836,7 @@ if __name__ == "__main__":
     ap.add_argument("--victim", default="hiker", type=prior.victim_arg)
     ap.add_argument("--teams", type=int, default=4)
     ap.add_argument("--hours", type=float, default=4.0)
+    ap.add_argument("--most", type=float, help="sheet 7: the most hours off the trails of the most exposed team; the k-th gets most / k (default: no limit)")
     ap.add_argument("--out", default=str(OUT))
     a = ap.parse_args()
     victim, out = a.victim, Path(a.out)
@@ -817,6 +847,6 @@ if __name__ == "__main__":
     base = Base(t)
     pr = Problem(t, a.teams, a.hours, plan=False)
     pages = [features(base, m), satellite(base), altitude(base, m), fastest(base, m), poa(base, m, minutes, np.asarray(pr.blocked).reshape(m.shape).astype(bool)),
-             partitions(base, pr), plans(base, m, *options(t, a.teams, a.hours))]
+             partitions(base, pr), plans(base, m, *options(t, a.teams, a.hours, most=a.most), a.most)]
     save(pages, out / "maps.pdf", 200)
     print(f"wrote {out}/maps.pdf")
