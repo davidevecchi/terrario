@@ -88,9 +88,10 @@ The planners run only for sheet 7.
 ## `scripts/final.py` and `scripts/report.py`: the course report
 
 `python scripts/final.py [--seeds 10] [--evals 5000] [--jobs 16] [--parts pos,late,two,trails,check] [--areas 21,Povo]` runs the
-[final experiments](Results.md#final-experiments): ten areas, the planners with and without the discount, NSGA-II against a
+[final experiments](Results.md#final-experiments): 17 areas, the planners with and without the discount, NSGA-II against a
 weighted hill climbing, a plan on the trails only, and the checks of the simulator. It writes `out/final/`: `runs.csv`, `curves.csv`, `checks.csv` and `fronts.json`.
-On 30 m cells it took 23 minutes with `--jobs 20`, and less than 11 GB. On the 20 m cells of today it needs more of both: watch the memory, and use fewer jobs.
+The last run (Dec 28) took about 50 minutes with `--jobs 8`, one area at a time (`--areas 21 --out <folder>`), with a peak of 4.6 GB. The areas do not depend on each other: join the rows of the CSV files and the lists in `fronts.json`.
+All areas in one run need more memory: we did not measure it.
 
 `python scripts/report.py` then writes the numbers, the tables and the figures into the same folder, with a copy of `report/report.tex`.
 
@@ -100,7 +101,9 @@ On 30 m cells it took 23 minutes with `--jobs 20`, and less than 11 GB. On the 2
 
 ## `scripts/wiki_images.py`: the images of this wiki
 
-`python scripts/maps.py && python scripts/wiki_images.py` writes `wiki/img/`. It needs `pdftoppm` (poppler).
+`python scripts/maps.py && python scripts/wiki_images.py` writes all of `wiki/img/`. It needs `pdftoppm` (poppler), and the files of `scripts/final.py` in `out/final/` for the charts of [Results](Results.md).
+
+`python scripts/wiki_images.py speed sight` draws only these charts, without `maps.py`. The names are in `CHARTS` (`scripts/wiki_charts.py`). All the charts take about one minute and 2.2 GB.
 
 ## `sarfoot.poa`: the lost-person prior
 

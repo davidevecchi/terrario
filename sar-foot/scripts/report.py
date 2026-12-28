@@ -70,9 +70,13 @@ def wins(res, name, ref):
     return int((s & (d > 0)).sum()), int((s & (d < 0)).sum())
 
 
-def keep(algo, q):
-    """The POS of a front with at most q x the exposure of CC, as a share of the POS of CC, per area (mean of the seeds)."""
-    return np.array([np.mean([at_most(f["front"], q * h) for f in j["fronts"] if (f["area"], f["algo"]) == (k, algo)]) for k, h in zip(areas, cc_h)]) / cc_v
+def pv(v):
+    return "< 0.001" if v < .001 else f"= {v:.3f}"
+
+
+def keep(algo, q, hours=None):
+    """The POS of a front with at most q x the hours off the trails (default: those of CC), as a share of the POS of CC, per area (mean of the seeds)."""
+    return np.array([np.mean([at_most(f["front"], q * h + 1e-9) for f in j["fronts"] if (f["area"], f["algo"]) == (k, algo)]) for k, h in zip(areas, cc_h if hours is None else hours)]) / cc_v
 
 
 # ---- the numbers ----
@@ -84,7 +88,8 @@ lead, fill, plain = 100 * (m["cc"] - m[REFR]), 100 * (m[REFR] - m["climb"]), 100
 tuned = np.array([j["areas"][k]["tuned"] for k in areas])
 late_d = {n: 100 * (late["mean"][n] - late["mean"][REFR]).mean() for n in ("ga", "cc", "aco")}
 sec = {n: field("pos", n, "s").mean() for n in META}
-trails = field("trails", "cc", "pos") / field("pos", "cc", "pos")  # CC with no route off the trails
+trails = field("trails", "cc", "pos") / field("pos", "cc", "pos")  # CC only on the trails: it leaves them for a check within 30 m
+trails_h = field("trails", "cc", "off_h")
 opt = {n: np.mean([c[n] for c in checks]) for n in ("greedy", *META)}
 quarter, better = keep("nsga2", .25), int((hv["nsga2"] > hv["climb weighted"]).sum())
 c_mean = {n: np.mean([np.mean(curves["pos", k, n], 0) for k in areas], 0) for n in META}
@@ -92,10 +97,10 @@ info = j["areas"][a.map]
 
 # the claims of the text: they must hold
 assert wins(one, "climb", REFR)[0] == 0 and over["climb"] < .05 and fill.min() > 0 and wins(old, "cc", "climb")[1] == 0
-assert wins(one, "cc", REFR) == (0, 0) and wins(one, "ga", REFR)[1] == 0 and min(over["cc"], over["ga"]) > .05
-assert min(late["over"].values()) > .05 and late["friedman"] > .05
-assert wins(two, "nsga2", "climb weighted")[1] == 0 and two["over"]["nsga2"] < .05 and abs(100 * (c_mean["cc"] - c_mean[REFR])[4:20]).max() < .25
-assert max(abs(c["geometry"] - c["model"]) for c in checks) < 1e-9 and field("trails", "cc", "off_h").max() == 0
+assert lead.min() > 0 and max(over["cc"], over["ga"]) < .05 < over["aco"] and all(wins(one, n, REFR)[1] == 0 for n in ("cc", "ga", "aco"))
+assert min(late["over"][n] for n in late_d) > .05 > late["over"]["climb"]
+assert wins(two, "nsga2", "climb weighted")[1] == 0 and two["over"]["nsga2"] < .05 and (c_mean["cc"] > c_mean[REFR]).all() and lead[~tuned].mean() > lead[tuned].mean()
+assert max(abs(c["geometry"] - c["model"]) for c in checks) < 1e-9 and trails_h.max() < .5
 
 N = {
     "areas": len(areas), "unseen": int((~tuned).sum()), "evals": evals, "seeds": seeds, "cell": f"{info['cell']:.0f}",
@@ -103,15 +108,15 @@ N = {
     "cc-gain": rng(cc_v / greedy - 1), "cc-first": int(sum(cc_v[i] == max(m[n][i] for n in META) for i in range(len(areas)))),
     "cc-plain": f"{plain.mean():.1f}", "fill-gain": f"{fill.mean():.1f}", "cc-lead": f"{lead.mean():.1f}",
     "lead-new": f"{lead[~tuned].mean():.1f}", "lead-old": f"{lead[tuned].mean():.1f}", "ga-diff": signed(100 * (m["ga"] - m[REFR]).mean()),
-    **{f"p-{n}": f"{over[n]:.3f}" for n in ("climb", "ga", "cc")}, "aco-worse": wins(one, "aco", REFR)[1], "aco-better": wins(one, "aco", REFR)[0], "ga-better": wins(one, "ga", REFR)[0], "late-friedman": f"{late['friedman']:.3f}",
+    **{f"p-{n}": pv(over[n]) for n in ("climb", "ga", "cc", "aco")}, "cc-sig": wins(one, "cc", REFR)[0], "lead-1000": f"{100 * (c_mean['cc'] - c_mean[REFR])[round(1000 / evals * 50) - 1]:.1f}", "aco-worse": wins(one, "aco", REFR)[1], "aco-better": wins(one, "aco", REFR)[0], "ga-better": wins(one, "ga", REFR)[0], "late-p-climb": pv(late["over"]["climb"]), "late-climb": signed(100 * (late["mean"]["climb"] - late["mean"][REFR]).mean()),
     **{f"s-{n}": f"{sec[n]:.0f}" for n in ("cc", "aco")},
-    **{f"late-{n}": signed(v) for n, v in late_d.items()}, **{f"late-p-{n}": f"{late['over'][n]:.3f}" for n in late_d},
+    **{f"late-{n}": signed(v) for n, v in late_d.items()}, **{f"late-p-{n}": pv(late["over"][n]) for n in late_d},
     **{f"opt-{n.split()[-1]}": pc(v) for n, v in opt.items()},
-    "hv-better": better, "hv-sig": wins(two, "nsga2", "climb weighted")[0], "hv-p": f"{two['over']['nsga2']:.3f}",
+    "hv-better": better, "hv-sig": wins(two, "nsga2", "climb weighted")[0], "hv-p": pv(two["over"]["nsga2"]),
     "hv-diff": f"{(hv['nsga2'] - hv['climb weighted']).mean():.3f}", "first-worse": int((hv["nsga2 first"] < hv["climb weighted"]).sum()),
-    "keep-quarter": pc(quarter.mean(), 0), "keep-quarter-range": rng(quarter), "keep-half": pc(keep("nsga2", .5).mean(), 0), "keep-zero": pc(keep("nsga2", 0).mean(), 0), "zero-first": pc(keep("nsga2 first", 0).mean(), 0),
+    "keep-quarter": pc(quarter.mean(), 0), "keep-quarter-range": rng(quarter), "keep-half": pc(keep("nsga2", .5).mean(), 0), "keep-low": pc(keep("nsga2", 1, trails_h).mean(), 0), "low-first": pc(keep("nsga2 first", 1, trails_h).mean(), 0), "trails-h": f"{trails_h.max():.1f}",
     "tenth-now": pc(keep("nsga2", .1).mean(), 0), "tenth-first": pc(keep("nsga2 first", .1).mean(), 0), "nsga-below": pc(1 - keep("nsga2", 1e9).mean(), 0),
-    "trails": pc(trails.mean(), 0), "trails-range": rng(trails), "old-better": wins(old, "cc", "climb")[0],
+    "trails": pc(trails.mean(), 0), "trails-good": int((trails > .75).sum()), "trails-good-range": rng(trails[trails > .75]), "trails-few": ", ".join(np.array(areas)[trails <= .75]), "trails-few-range": rng(trails[trails <= .75]), "old-better": wins(old, "cc", "climb")[0],
     "primary": pc(field("pos", "cc", "primary").mean(), 0), "tasks": f"{min(min(x['pos', k, 'cc']['tasks_min']) for k in areas):.0f}--{max(max(x['pos', k, 'cc']['tasks_max']) for k in areas):.0f}",
     "chance": rng(field("pos", "cc", "pos") * [1 - j["areas"][k]["row"] for k in areas]),
 }
@@ -162,11 +167,12 @@ names = ("greedy", *META)
 (D / "tab_pos.tex").write_text(tabular(
     "@{}lcccccc@{}", [["Area", *(ALGO[n] for n in names)]], *split(lambda i, k: [AREAS[k].split()[0], *(cell(k, n) for n in names)]),
     [["Mean", pc(greedy.mean()), *(pc(m[n].mean()) for n in META)], ["Mean rank", "", *(f"{one['rank'][n]:.1f}" for n in META)],
-     ["$p$", "", *("" if n == REFR else f"{over[n]:.3f}" for n in META)]]))
-(D / "tab_front.tex").write_text(tabular(
-    "lcccc", [["", "Greedy", "Weighted", r"\multicolumn{2}{c}{NSGA-II}"], ["Area", "(levels)", "HC", "no levels", "levels"]],
-    *split(lambda i, k: [AREAS[k], *(rf"\textbf{{{hv[n][i]:.3f}}}" if hv[n][i] == max(hv[q][i] for q in HV) else f"{hv[n][i]:.3f}" for n in HV)]),
-    [["Mean", *(f"{hv[n].mean():.3f}" for n in HV)]]))
+     ["$p$", "", *("" if n == REFR else f"${pv(over[n]).replace('= ', '')}$" for n in META)]]))
+best = {n: int(sum(hv[n][i] == max(hv[q][i] for q in HV) for i in range(len(areas)))) for n in HV}
+(D / "tab_front.tex").write_text(tabular(  # the means only: the table per area is in the wiki
+    "lcccc", [["", "Greedy", "Weighted", r"\multicolumn{2}{c}{NSGA-II}"], ["Areas", "(levels)", "HC", "no levels", "levels"]],
+    [[f"{name} ({ok.sum()})", *(rf"\textbf{{{hv[n][ok].mean():.3f}}}" if n == "nsga2" else f"{hv[n][ok].mean():.3f}" for n in HV)]
+     for name, ok in (("Used for the choice", tuned), ("Unseen", ~tuned), ("All", tuned | ~tuned))], [["Best on", *(best[n] for n in HV)]]))
 (D / "numbers.tex").write_text("".join(rf"\expandafter\def\csname N@{k}\endcsname{{{v}}}" + "\n" for k, v in N.items()))
 print(*(f"{k}: {v}" for k, v in N.items()), sep="\n")
 

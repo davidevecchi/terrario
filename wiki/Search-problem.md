@@ -24,7 +24,7 @@ The search is then a **team orienteering problem** (TOP):
 - the time is limited;
 - a place that one team already searched is worth less to the others.
 
-SAREnv plans for drones ([summary](../sar-foot/docs/README.md)). It also discounts late finds. We can do it too (`--late 0.05`), but by default an early and a late find count the same: [why](Results.md#final-experiments).
+SAREnv plans for drones ([summary](../sar-foot/papers/README.md)). It also discounts late finds. We can do it too (`--late 0.05`), but by default an early and a late find count the same: [why](Results.md#final-experiments).
 
 Coverage patterns (spiral, lawnmower) do not apply, because they spend the time evenly over the area.
 
@@ -156,6 +156,10 @@ and of the sweeps.
 Not yet: the sweep has no turns and no overlap, so its time is a lower bound.
 
 ## Sight range and POD
+
+![Three strips to scale: 164 m wide on a meadow, 60 m in a wood, 58 m and shorter in scrub, with the persons that a team finds and misses](img/sight.png)
+
+*What one team sees in 10 minutes on flat ground, off the trails. The strips are to scale; the persons are examples, in the proportion of the POD. In a wood, the same hour covers about a third of the ground.*
 
 `SIGHT` in `problem.py` gives R (m) and the POD per pass for each cover class. The values are for one searcher in
 daylight and a lying or sitting adult in dark clothes: the medium-visibility "blue" adult manikin of the detection

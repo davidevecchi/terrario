@@ -25,8 +25,8 @@ python -m sarfoot.run --point 11.150,46.065 --victim hiker --algos cc --evals 50
 ```
 
 1. **Why CC**: it has the best mean in our final experiments ([Results](Results.md)), and it fits the problem: one population per team, and the teams evolve together.
-2. **Why the fill**: after each change, greedy uses the time that is left. Most of the gain comes from it. Hill climbing with the same fill (`climb`, `fill=True`) is level with CC in
-   our tests, so it is a good simple alternative in Python. The command line has only the plain `climb`, which is the baseline.
+2. **Why the fill**: after each change, greedy uses the time that is left. It gives 1.4 of the 3.3 points that CC gains over the plain hill climbing. Hill climbing with the same fill (`climb`, `fill=True`) is
+   1.9 points behind CC, so it is a simple alternative in Python. The command line has only the plain `climb`, which is the baseline.
 3. **Plan again at each shift**: compute the posterior (`Problem.searched`), set the starts to the teams' positions, and run `cc` on the hours that are left
    ([Field operations](Field-operations.md)).
 4. **The same seed gives the same plan.** Without a fixed seed, two runs can give two different plans of nearly the same value.
@@ -35,18 +35,34 @@ python -m sarfoot.run --point 11.150,46.065 --victim hiker --algos cc --evals 50
 The tasks do not depend on the planner: their borders and numbers stay the same for the coordinator. The planner decides who does each task, in which order, and from which end a
 team starts a sweep.
 
+## How CC works
+
+```mermaid
+flowchart LR
+    G["Greedy plan"] --> C["<b>Best plan so far</b><br/>one route per team"]
+    C --> X["<b>One team</b>, with its own<br/>population of 10 routes:<br/>cross two, change one task"]
+    X --> F["Put the new route<br/>in the best plan.<br/>Greedy fills the time left"]
+    F --> S["Score the<br/><b>whole plan</b>"]
+    S -. "better: the new best plan.<br/>Then the next team" .-> C
+    S -- "after the last team" --> H["Local search on<br/>the best plan"]
+    H -. "next round" .-> C
+```
+
+A route has no value alone. It is good only if it fits the routes of the other teams, so CC always scores it inside a full plan. If the new route takes a task of another team, that team loses it.
+The loop stops when the evaluations are used.
+
 ## The planners
 
 The mechanism decides if a method fits, not the animal or the metaphor.
 
 | Algorithm | Mechanism | Here | Verdict |
 |---|---|---|---|
-| **Hill climbing** (`climb`) | The greedy plan, then one random move per evaluation: drop, insert, replace or reverse. A move that raises the fitness stays. A move can take a task from another team (a transfer) or exchange two tasks (a swap). | The simplest method: level with the best with SAREnv's discount. Without it, 1.9 points behind CC, and 0.4 with `fill=1`. | The baseline. |
-| **ACO** (MMAS, Stützle & Hoos 2000) | Ants build a route one leg at a time. The pheromone stores the legs that good routes use. The pheromone evaporates, so the colony forgets bad choices. | Fits a graph route with a budget: each route is feasible by construction. | Close to the others on hubs. On tasks: behind CC and `climb` with `fill=1`, the slowest. |
+| **Hill climbing** (`climb`) | The greedy plan, then one random move per evaluation: drop, insert, replace or reverse. A move that raises the fitness stays. A move can take a task from another team (a transfer) or exchange two tasks (a swap). | The simplest method: 3.3 points behind CC, and 1.9 with `fill=1`. With SAREnv's discount, less than 1 point. | The baseline. |
+| **ACO** (MMAS, Stützle & Hoos 2000) | Ants build a route one leg at a time. The pheromone stores the legs that good routes use. The pheromone evaporates, so the colony forgets bad choices. | Fits a graph route with a budget: each route is feasible by construction. | Close to the others on hubs. On tasks: 1.3 points behind CC, level with `climb` with `fill=1`, the slowest. |
 | **ACO + local search** | The best ant of each iteration improves its plan with the moves of `climb`. Then it deposits. | MMAS reaches its best results with a local search. Here: the same quality, 27 % faster on dataset 21 (older code). | On. |
-| **GA** (Holland) / **memetic** (Moscato 1989) | Cross two good plans and mutate them. The memetic version gives the best plan of each generation the same local search. | The TOP literature uses memetic algorithms. Here: 1.4 points of the bound more than the plain `climb` on 10 areas. | Level with `climb` with `fill=1`: the gain is from the fill. |
-| **Cooperative coevolution** (Potter & De Jong 1994; `cc`) | One population per team, each evolving that team's task sequence with the GA's operators. A member is scored in the best plan so far: it takes its tasks from the other teams there. The context plan gets the same local search as the memetic GA. | A search is several teams, each with its own route: the plan splits by team on its own. | **Our choice**, and the one of `poa.pdf`. The best mean; `climb` with `fill=1` is close behind. |
-| **NSGA-II** (Deb et al. 2002; `sarfoot.algos.nsga2`) | Non-dominated sorting and crowding, (μ + λ). Objectives: `disc`, and the team-hours off the trails (rescuer risk). Each team has a level: free, or only on the trails. | Coordinators trade the find against risk; one number hides that. The level lets one plan mix both kinds of teams. | A higher hypervolume than a weighted `climb` on 9 of 9 areas, by 0.015 on average (refer to the course report). Not in `ALGOS`: it returns a front, not one plan. |
+| **GA** (Holland) / **memetic** (Moscato 1989) | Cross two good plans and mutate them. The memetic version gives the best plan of each generation the same local search. | The TOP literature uses memetic algorithms. Here: 2.7 points of the bound more than the plain `climb` on 17 areas. | The second best: 1.3 points better than `climb` with `fill=1`, 0.6 behind CC. |
+| **Cooperative coevolution** (Potter & De Jong 1994; `cc`) | One population per team, each evolving that team's task sequence with the GA's operators. A member is scored in the best plan so far: it takes its tasks from the other teams there. The context plan gets the same local search as the memetic GA. | A search is several teams, each with its own route: the plan splits by team on its own. | **Our choice**, and the one of `poa.pdf`. The best mean, and significantly better than `climb` with `fill=1`. |
+| **NSGA-II** (Deb et al. 2002; `sarfoot.algos.nsga2`) | Non-dominated sorting and crowding, (μ + λ). Objectives: `disc`, and the team-hours off the trails (rescuer risk). Each team has a level: free, or only on the trails. | Coordinators trade the find against risk; one number hides that. The level lets one plan mix both kinds of teams. | A higher hypervolume than a weighted `climb` on 17 of 17 areas, by 0.015 on average (refer to the course report). Not in `ALGOS`: it returns a front, not one plan. |
 | greedy | The best prize per hour, discounted if `late` < 1 (SAREnv's greedy on walking time). | Myopic. | The baseline. |
 | random | Any reachable free hub. | — | The floor. |
 

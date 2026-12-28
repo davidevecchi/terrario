@@ -48,4 +48,4 @@ The course report: the text is in [report/report.tex](report/report.tex), and [C
 | The words | [Glossary](../wiki/Glossary.md) |
 | Code layout, tests, conventions, how to add a planner | [Development](../wiki/Development.md), [Planners](../wiki/Planners.md) |
 | What the model does not do yet | [Limits and next steps](../wiki/Limits-and-next-steps.md) |
-| The papers in `docs/` and what we use from them | [docs/README.md](docs/README.md) |
+| The papers in `papers/` and what we use from them | [papers/README.md](papers/README.md) |

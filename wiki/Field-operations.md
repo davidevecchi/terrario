@@ -46,6 +46,11 @@ shift or day (Z1, Z2, P3, L4). After a negative search by a helicopter, a drone 
 stays **to search** for the ground teams. `Problem.searched` lowers the probability there, but it does not hold a status:
 keep the status by hand.
 
+![Three maps: the probability before the search, after the first shift and after the second. The dark trails near the start become pale, and the share outside the circle grows](img/shifts.png)
+
+*Two shifts of four teams in Val Gardena, and nobody is found. Coloured lines: the routes of the four teams in the last shift (CC). The first shift clears the trails near the start, and the second goes farther out.
+Dashed: the search circle. After each shift, the person is more probably **outside** the circle: 50 %, then 62 %, then 68 %. In this example all the teams start again from the base.*
+
 ## 4. Clues
 
 The code has no clue model. By hand: multiply the prior near the clue and normalise it again. The new map does not know the searches that
@@ -66,5 +71,5 @@ et al. 2004) and put it in as R. In Trentino, the teams are of the Soccorso Alpi
 denser than any measured site: give them a lower R and POD with `sight=`.
 
 **Who coordinates** is not in this wiki. We found no official text of the provincial plan for missing persons. The notes in
-[sar-foot/docs](../sar-foot/docs/README.md#67-trentino-command-chain-ai-text-unverified) are unverified AI text: ask the
+[sar-foot/papers](../sar-foot/papers/README.md#67-trentino-command-chain-ai-text-unverified) are unverified AI text: ask the
 provincial authorities before you use them.

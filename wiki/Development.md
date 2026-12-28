@@ -15,13 +15,14 @@
 | `sarfoot/video.py` | GIF or MP4 of the planners side by side. CLI. |
 | `scripts/make_dataset.py` | A SAREnv dataset around a point |
 | `scripts/cases.py` | The tables of the [Italian SAR cases](Italian-SAR-cases.md), from `data/italian_cases.csv` |
-| `scripts/final.py` | The [final experiments](Results.md#final-experiments): 10 areas, the planners, NSGA-II, the checks |
+| `scripts/final.py` | The [final experiments](Results.md#final-experiments): 17 areas, the planners, NSGA-II, the checks |
 | `report/report.tex` | The text of the 4-page course report (IEEE class) |
 | `scripts/report.py` | Its numbers, tables and figures from the files of `final.py`, and the PDF; `report_data.py`: statistics and figures |
 | `scripts/wiki_images.py` | The images of this wiki (`wiki/img/`) |
+| `scripts/wiki_charts.py` | The charts among them: one function per figure |
 | `scripts/maps.py` | The map book: seven A3 sheets |
 | `tests/test_sarfoot.py` | The self-check |
-| `docs/` | The papers and our notes; [docs/README.md](../sar-foot/docs/README.md) summarises each one |
+| `papers/` | The papers and our notes; [papers/README.md](../sar-foot/papers/README.md) summarises each one |
 | `out/` | Outputs. Git ignores new files there. |
 
 ## `Problem` arguments

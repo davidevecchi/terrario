@@ -1,9 +1,9 @@
 # References
 
-`sar-foot/docs/` holds the PDFs of Grøntved et al. (2025), Hashimoto et al. (2022 and 2026, open access) and Jacobs (2015).
-[docs/README.md](../sar-foot/docs/README.md) summarises each document and says what sar-foot uses from it.
+`sar-foot/papers/` holds the PDFs of Grøntved et al. (2025), Hashimoto et al. (2022 and 2026, open access) and Jacobs (2015).
+[papers/README.md](../sar-foot/papers/README.md) summarises each document and says what sar-foot uses from it.
 `papers.md` has our reading notes on more papers. Koester's book (2008) and his 2023 slides are copyrighted, so they
-are not in git: put your own copies in `sar-foot/docs/` (git ignores `*Koester*.pdf`).
+are not in git: put your own copies in `sar-foot/papers/` (git ignores `*Koester*.pdf`).
 
 - Grøntved, K. A. R. et al. (2025). SAREnv: An open-source dataset and benchmark tool for informed wilderness search
   and rescue using UAVs. *Drones* 9(9), 628. doi:10.3390/drones9090628

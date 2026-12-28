@@ -54,11 +54,12 @@ An arrow goes from the code that is used to the code that uses it. In the code, 
 
 | Change in | Can break | Test |
 |---|---|---|
-| `mapengine/walk.py`, `ways.py`, `sar.py`, `data/walk_tables.json` | the planners, the prior, all walking overlays | `pytest engine/py/tests`, then `python -m tests.test_sarfoot` in `sar-foot/` |
+| `mapengine/walk.py`, `ways.py`, `sar.py`, `data/walk_tables.json` | the planners, the prior, all walking overlays, the wiki charts | `pytest engine/py/tests`, then `python -m tests.test_sarfoot` in `sar-foot/` |
 | `mapengine/osm.py`, `dem.py`, `cache.py` | the engine server, spotlines, sar-foot | `pytest engine/py/tests`, then `pytest` in `apps/spotlines/` |
 | `engine/js`, `engine/css` | the engine page and both apps | `node engine/tests/<name>.test.mjs`, then open the pages |
-| `sar-foot/sarfoot` | the planners only | `python -m tests.test_sarfoot` in `sar-foot/` |
+| `sar-foot/sarfoot` | the planners and the wiki charts | `python -m tests.test_sarfoot` in `sar-foot/`, then `python scripts/wiki_images.py` |
 | `apps/spotlines/backend` | spotlines only | `pytest` in `apps/spotlines/` |
+| `sar-foot/scripts/cases.py`, `maps.py`, `report_data.py` | also the wiki charts (`wiki_charts.py`) | `python scripts/wiki_images.py` in `sar-foot/` |
 
 Run these suites one at a time: refer to "Memory" in [CLAUDE.md](../CLAUDE.md).
 
@@ -78,7 +79,7 @@ Run these suites one at a time: refer to "Memory" in [CLAUDE.md](../CLAUDE.md).
 | Italian cases | [Italian SAR cases](../wiki/Italian-SAR-cases.md) | `sar-foot/scripts/cases.py` |
 | Field use | [Field operations](../wiki/Field-operations.md) | |
 | sar-foot code layout and tests | [Development](../wiki/Development.md) | `sar-foot/` |
-| Paper summaries | [sar-foot/docs/README.md](../sar-foot/docs/README.md) | |
+| Paper summaries | [sar-foot/papers/README.md](../sar-foot/papers/README.md) | |
 | Spotlines | [CLAUDE.md](../apps/spotlines/CLAUDE.md), [README](../apps/spotlines/README.md) | `apps/spotlines/` |
 | Spotlines anchor finder | [anchor-finding.md](../apps/spotlines/docs/anchor-finding.md) | `backend/anchors.py` |
 | Sterrario | [README](../apps/sterrario/README.md) | `apps/sterrario/` |

@@ -7,10 +7,20 @@
 **In short**: Koester says how far from the last known point people are found, Jacobs says near what. We put the distances on the walking time, not on a straight line.
 The rest of this page has the details and the sources.
 
+![Three maps of Val Gardena: rings around the last known point, a net of trails and streams, and the two together](img/prior-steps.png)
+
+*How the prior is made. (1) Koester's distances, on the walking time: the shape follows the ground. (2) Trails, streams, buildings and low ground get more. (3) The two together.
+One colour scale for the three maps.*
+
 Code: `sarfoot/prior.py`, `sarfoot/poa.py`. The categories on a raster: `mapengine/sar.py`
 (shared with the engine's "SAREnv" overlay).
 
 ## Koester's tables
+
+![Left: the distance from the last known point for eleven categories. Right: how much more likely a find is near a trail, a road, a building, a stream or a shore](img/who-where.png)
+
+*Each category is a different search. A small child or a person with dementia is near, often at a building. A hiker is farther away, and near a trail. Left: the table below. Right: the
+[category factor](#the-raked-prior) (step 3). The climber's row comes from 11 finds only.*
 
 The parameters come from Koester (2008), *Lost Person Behavior* (not in git: refer to [References](References.md)), temperate domain, mountains where
 the book splits them. `--victim` selects the category:

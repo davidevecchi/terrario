@@ -171,6 +171,10 @@ and elderly persons are three quarters of the cases. `--victim` has all three (`
 
 ### Time from the call to the find
 
+![The share of the finds against the time from the call: half of the living within 3.5 hours, half of the dead within 17 hours](img/case-time.png)
+
+*How fast are the persons found? The 194 finds with a known time. Each curve is its own group, so it does not give the chance to survive.*
+
 | Group | n | 25 % | 50 % | 75 % |
 |---|---|---|---|---|
 | All | 194 | 2.5 h | 6.0 h | 18.8 h |
@@ -204,6 +208,10 @@ had already flown over (sn-165156). Two hikers were found well after more than t
 | Drone | 3 % | 2–5 % |
 
 ## Clues
+
+![Left: how often each clue exists, the phone first with 32 %. Right: what led to the person, the search of the area first with 57 %](img/case-clues.png)
+
+*Which clues exist, and which ones find the person. Black lines: the 95 % intervals. The tables are below.*
 
 ### How often
 
