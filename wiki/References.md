@@ -39,8 +39,6 @@ are not in git: put your own copies in `sar-foot/papers/` (git ignores `*Koester
   LNCS 866.
 - Deb, K., Pratap, A., Agarwal, S., Meyarivan, T. (2002). A fast and elitist multiobjective genetic algorithm:
   NSGA-II. *IEEE TEC* 6(2). (Constrained domination: Definition 1.)
-- TU Delft. Safety standards. In *Risk and reliability* (online textbook). The limit line of societal risk: Eq. 15.
-  https://interactivetextbooks.tudelft.nl/risk-reliability/risk-evaluation/safety-standards.html
 - Hillis, W. D. (1990). Co-evolving parasites improve simulated evolution as an optimization procedure. *Physica D*
   42(1–3), 228–234.
 - Mouret, J.-B., Clune, J. (2015). Illuminating search spaces by mapping elites. arXiv:1504.04909.

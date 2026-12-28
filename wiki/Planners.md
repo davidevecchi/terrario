@@ -64,8 +64,7 @@ NSGA-II minimises the **sum** of the hours off the trails. For the sum, 4 hours 
 - **You set one number**: the hours of the most exposed team. The limits of the others follow from it.
 - **The limits are for ranks, not for names.** By default the teams have the same start and the same pace: give the route with the most hours to the most expert team.
   With different starts (`starts`), check that this team can start there.
-- **Why `most / k`**: it is the limit line of societal risk, C / nᵃ, with a = 1 ([TU Delft](References.md)): the more people, the lower the limit. That line is for
-  the probability of a number of fatalities. The use for hours off the trails is our analogy, not a rule of the CNSAS.
+- **Why `most / k`**: it is our choice, the simplest rule that gives more hours to fewer teams. No source and no CNSAS rule gives it.
 - **How**: a plan over the limits loses against a plan with a smaller excess, and against each plan inside them (constrained domination, Deb et al. 2002, Definition 1).
   The front has only plans inside the limits. If there is none, `nsga2` stops with an error.
 
@@ -93,7 +92,7 @@ q = p.at_level(level)
 print(find / p.prob.sum(), np.sort(off_trail_s(q, q.expand(plan)))[::-1] / 3600)
 ```
 
-`most` is only in Python. The [final experiments](Results.md#final-experiments) and the map book (sheet 7) have no limit per team.
+`most` is in Python, and in the map book for sheet 7 ([`maps.py --most`](Commands.md#scriptsmapspy-the-map-book)). The [final experiments](Results.md#final-experiments) have no limit per team.
 
 ## The planners
 

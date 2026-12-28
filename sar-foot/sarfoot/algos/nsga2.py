@@ -31,9 +31,7 @@ def off_trail_h(p, routes):
 
 def caps(most, teams):
     """The most hours off the trails of the most exposed team, of the second, ...: most / k. More hours for fewer teams: at most k teams
-    can have most / k hours or more. The shape is the limit line of societal risk, C / n^a, with a = 1 (TU Delft, Safety Standards, Eq. 15:
-    https://interactivetextbooks.tudelft.nl/risk-reliability/risk-evaluation/safety-standards.html). There n is the fatalities and the limit
-    a probability: the use for hours is our analogy."""
+    can have most / k hours or more. The rule is our choice: no source gives it."""
     return most / np.arange(1, teams + 1)
 
 

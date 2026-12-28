@@ -34,7 +34,7 @@ from rasterio.warp import transform_bounds
 from scipy import ndimage
 
 from sarfoot import ALGOS, Problem, from_sarenv, prior
-from sarfoot.algos.nsga2 import nsga2, off_trail, off_trail_h
+from sarfoot.algos.nsga2 import caps, nsga2, off_trail, off_trail_h
 from sarfoot.cli import DEFAULT, OUT
 from sarfoot.plots import outlines, patch, save, zone_labels, zone_polygons
 from sarfoot.terrain import CUTS, PLAN_F, coarsen
@@ -625,13 +625,14 @@ def drawing(p, plan):
     return teams
 
 
-def options(t, teams, hours, evals=1500):
+def options(t, teams, hours, evals=1500, most=None):
     """The choices between the find and the exposure of the teams: (tiers [(team-hours off the trails, find, drawing())], the NSGA-II front [(hours, find)]).
     First the plan that CC makes only on the trails (Problem.at_level(1)), then up to 3 NSGA-II plans at even steps of the
-    hours, on the part of the front that finds at least 1 point more than it. One seed, on the planners' grid."""
+    hours, on the part of the front that finds at least 1 point more than it. One seed, on the planners' grid. most: the limit of the
+    hours off the trails per team, for the NSGA-II plans (nsga2)."""
     t = coarsen(t, PLAN_F)
     p = Problem(t, teams, hours)
-    front = sorted(nsga2(p, np.random.default_rng(0), evals=evals), key=lambda q: q[2])
+    front = sorted(nsga2(p, np.random.default_rng(0), evals=evals, most=most), key=lambda q: q[2])
     front = [(h, find, drawing(p.at_level(level), s)) for s, find, h, level in front]
     p = p.at_level(1)
     s = ALGOS["cc"](p, np.random.default_rng(0), evals=evals)
@@ -649,7 +650,7 @@ def steps(tiers):
     return [(0, 0), *((100 * (b[1] - a[1]), b[0] - a[0]) for a, b in zip(tiers, tiers[1:]))]
 
 
-def plans(base, m, tiers, front):
+def plans(base, m, tiers, front, most=None):
     """The sheet of the coordinator's options: the routes of each tier on the same window, the front and the table."""
     side, gap, top = SIDE if len(tiers) == 1 else (SIDE - 5) / 2, 5, 7  # mm: a map (one plan: the full page), between the maps, the title above each
     high = side - top
@@ -728,10 +729,12 @@ def plans(base, m, tiers, front):
             for i, ((h, find, _), (g, e)) in enumerate(zip(tiers, steps(tiers)), 1)]
     y = table(p, y - 57, ("plan", "", "off the trails", "find", "step from the plan before"), rows, ((6, "left"), (15, "left"), (56, "right"), (72, "right"), (118, "right")))
     note = "Team-hours of all teams. Find: % of the POA in the circle, one shift. Plan 1: CC.\nThe others: NSGA-II, at even steps of the hours, where it finds at least 1 point more than plan 1."
+    if most is not None:
+        note += f"\nPer team off the trails: at most {', '.join(f'{h:.1f}' for h in caps(most, len(tiers[0][2])))} h, from the most exposed team."
     if len(tiers) == 1:
         note += "\nHere no plan off the trails finds 1 point more than plan 1."
     p.text(6, y + 3, note, fontsize=6.8, color=GREY, va="top", linespacing=1.4)
-    y = heading(p, y - 11, "POA (% per hectare)")
+    y = heading(p, y - 11 - 3 * max(note.count("\n") - 1, 0), "POA (% per hectare)")
     y = ramp(p, y, violet, ["0", *(f"{v:g}" for v in lim), "more"])
     used = {kind for *_, d in tiers for *_, points in d for _, kind in points}
     legend(p, y - 1, [*(Line2D([], [], color=TEAMS[k % len(TEAMS)], lw=2.8, label=f"team {k + 1}") for k in range(len(tiers[0][2]))),
@@ -833,6 +836,7 @@ if __name__ == "__main__":
     ap.add_argument("--victim", default="hiker", type=prior.victim_arg)
     ap.add_argument("--teams", type=int, default=4)
     ap.add_argument("--hours", type=float, default=4.0)
+    ap.add_argument("--most", type=float, help="sheet 7: the most hours off the trails of the most exposed team; the k-th gets most / k (default: no limit)")
     ap.add_argument("--out", default=str(OUT))
     a = ap.parse_args()
     victim, out = a.victim, Path(a.out)
@@ -843,6 +847,6 @@ if __name__ == "__main__":
     base = Base(t)
     pr = Problem(t, a.teams, a.hours, plan=False)
     pages = [features(base, m), satellite(base), altitude(base, m), fastest(base, m), poa(base, m, minutes, np.asarray(pr.blocked).reshape(m.shape).astype(bool)),
-             partitions(base, pr), plans(base, m, *options(t, a.teams, a.hours))]
+             partitions(base, pr), plans(base, m, *options(t, a.teams, a.hours, most=a.most), a.most)]
     save(pages, out / "maps.pdf", 200)
     print(f"wrote {out}/maps.pdf")

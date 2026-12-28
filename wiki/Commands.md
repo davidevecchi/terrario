@@ -46,7 +46,7 @@ the person is outside it (ROW). It writes:
 
 ## `scripts/maps.py`: the map book
 
-`python scripts/maps.py [--dataset DATASET] [--victim hiker] [--teams 4] [--hours 4]` (default: Val Gardena, SAREnv 21) writes `out/maps.pdf`:
+`python scripts/maps.py [--dataset DATASET] [--victim hiker] [--teams 4] [--hours 4] [--most H]` (default: Val Gardena, SAREnv 21) writes `out/maps.pdf`:
 seven A3 sheets at an exact scale (Val Gardena: 1:24 000). The maps show the cells of the model as they are, in the exact colours
 of the legend, without a hillshade. The tables count the same cells. Only the partitions and the impassable hatch are drawn with 45° edges in place of
 steps, and the hatch has its small gaps closed (a 5 × 5 closing, then a 3 × 3 opening), so it can cover a little passable ground. Each sheet draws only the OSM layers that its theme needs, and
@@ -83,6 +83,8 @@ The seven sheets:
 
 7. **Options**: up to four plans of the same shift, from only on the trails to more hours off them, each with its routes, its checks (also those on the way) and its find. Plan 1 is CC
    on the trails only (its hours off the trails are the short walks to the checks beside them), the others are NSGA-II's.
+
+With `--most H`, the NSGA-II plans of sheet 7 keep the [limit of the hours per team](Planners.md#hours-off-the-trails-per-team): `H` for the most exposed team, `H / k` for the k-th. The note on the sheet gives the limits.
 
 The planners run only for sheet 7.
 
