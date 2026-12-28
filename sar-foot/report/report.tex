@@ -60,18 +60,18 @@ persons, and the difference to this work. The source file lists the candidates.}
 
 \section{Problem Formulation}
 \textbf{Terrain.} Each area is a grid of \N{cell}\,m cells with elevation, land cover, cliffs, water, and the trails and roads of OpenStreetMap. On a
-trail a team walks at 0.68 times Tobler's speed \cite{tobler}, as search teams do in GPS tracks \cite{speed}, and slower on hard trails. Off the trails it searches at 2\,km/h or less, and never on slopes above 40$^\circ$.
+trail a team walks at 0.68 times Tobler's speed \cite{tobler}, as search teams do in GPS tracks \cite{speed}, and slower on hard trails. Off the trails it searches at 0.40 times Tobler's speed (2\,km/h on flat ground), and never on slopes above 40$^\circ$.
 
 \textbf{Probability map.} Koester's statistics \cite{koester} give the distance of lost hikers from the last known point, and Jacobs \cite{jacobs} gives the
 terrain features near which they are found. We apply the distances to the walking times. The map covers the circle that contains half of the cases.
 
 \textbf{Tasks.} As the guidelines of the Italian mountain rescue (CNSAS) prescribe \cite{cnsas}, we divide each area into three types of tasks (Fig.~\ref{fig:map}a):
 \emph{zones} (Z) between trails, ridges and streams, which a team sweeps in lanes in at most 2 hours; \emph{lines} (L), stretches of a trail, stream or power
-line (a stretch under 10 minutes joins a neighbour); and \emph{points} (P) to check, such as huts, 5 minutes each. We keep all P in reach, and the 300 Z and L with the most value. A \emph{plan} $S$ gives each
+line (a stretch under 10 minutes joins a neighbour); and \emph{points} (P) to check, such as huts, 5 minutes each. A team also checks each point within 30\,m of its track. We keep all P in reach, and the 300 Z and L with the most value. A \emph{plan} $S$ gives each
 of the 4 teams a sequence of tasks. Each task has one owner, and each team returns within 4 hours. A repair step removes the tasks that violate these rules.
 
 \textbf{Probability of success (POS).} A searcher sees a person in cell $c$ from up to 82\,m in the open and 30\,m in a wood, and then detects the person with
-probability $d_c$ between 0.55 and 0.83, from field experiments \cite{sweep,pod}. At a point that a team stops to check, $d_c = 1$. If $m_c$ teams see cell $c$, the first objective is
+probability $d_c$ between 0.55 and 0.83, from field experiments \cite{sweep,pod}. At a point that a team stops to check, $d_c = 1$; a person inside a hut, shelter, well or cave is found only by such a check. If $m_c$ teams see cell $c$, the first objective is
 \begin{equation}
 F(S) = \sum_c p_c \left[ 1 - (1 - d_c)^{m_c} \right],
 \end{equation}
@@ -143,8 +143,8 @@ its tasks from the other teams, and the greedy fill gives them new ones (Algorit
 
 \textbf{ACO} \cite{mmas}. Each ant builds a plan task by task, guided by the pheromone between two tasks and by the value per hour. Only the best ant deposits pheromone, within fixed limits.
 
-\textbf{NSGA-II} \cite{nsga2} maximizes $F$ and minimizes $E$. An individual is a plan and a \emph{level} per team: free, or only on the trails. A team of the second level does only tasks on trails and takes
-the fastest walk on the trails between them, so one plan can mix both kinds of teams. A child inherits the level of each team from one parent, and each level flips with probability $1/4$. The initial population has the greedy
+\textbf{NSGA-II} \cite{nsga2} maximizes $F$ and minimizes $E$. An individual is a plan and a \emph{level} per team: free, or only on the trails. A team of the second level does only tasks on trails, takes
+the fastest walk on the trails between them, and leaves them only to check a point within 30\,m, so one plan can mix both kinds of teams. A child inherits the level of each team from one parent, and each level flips with probability $1/4$. The initial population has the greedy
 plans with $0, 1, \dots, 4$ teams on the trails. The baseline, \emph{weighted HC}, maximizes $F - wE$ for ten weights $w$, with the same initial plans, operators and total number of evaluations.
 
 \section{Experimental Setup}
