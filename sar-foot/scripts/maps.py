@@ -511,8 +511,10 @@ def altitude(base, m):
     below, above = (lim < 0).sum(), (lim > 0).sum()
     colours = [*plt.get_cmap("BrBG")(np.linspace(.91, .55, below)), *plt.get_cmap("BrBG")(np.linspace(.42, .10, above))]  # reversed: brown is high
     colours = [tuple(.5 * np.array(to_rgb(c)) + .5) for c in colours]  # faint: the features show on it
-    fig, ax, p, taken = sheet(base, 3, "Altitude from the IPP", f"The height of the ground above or below the IPP ({h0:.0f} m).\nBlue-green is lower, brown is higher.",
-                              paint(np.clip(np.digitize(dh, lim), 1, len(colours)), colours, base.up), show=())
+    blue = tuple(.5 * np.array(to_rgb(COLORS["water"])) + .5)
+    img = paint(np.clip(np.digitize(dh, lim), 1, len(colours)), colours, base.up)
+    img[big(t.category == prior.CATEGORIES.index("water"), base.up)] = blue  # the water of the model, as on sheet 1
+    fig, ax, p, taken = sheet(base, 3, "Altitude from the IPP", f"The height of the ground above or below the IPP ({h0:.0f} m).\nBlue-green is lower, brown is higher.", img, show=())
     d = np.where(base.inside, dh, np.nan)
     tens = np.arange(lim[0], lim[-1] + 1, 10)
     contour(ax, base, d, levels=tens[tens % 100 != 0], colors=INK, linewidths=.15, linestyles="-", alpha=.6, zorder=3)
@@ -538,7 +540,7 @@ def altitude(base, m):
     y = heading(p, y - 10, "Places to check")
     legend(p, y, places, 3, 7.2)
     y = heading(p, y - 10, "The features themselves (OpenStreetMap), in the circle")
-    legend(p, y, items, 3, 7.2)
+    legend(p, y, [Patch(fc=blue, label="water, marsh, 15 m around"), *items], 3, 7.2)
     return fig
 
 
