@@ -2,8 +2,16 @@
 
 ![Four plans for the same four teams, from only on the trails to 3.1 hours off them, with the find of each plan](img/planners.png)
 
-*What do the planners give to the coordinator? A choice: more find, or less time off the trails. Val Gardena, four teams, four hours, sheet 7 of the
-[map book](Commands.md#scriptsmapspy-the-map-book). Plan 1 is CC, only on the trails: it finds the person with a chance of 35 %. Plans 2 to 4 are NSGA-II: up to 38 %, with 3 team-hours off the trails.*
+*Four options for the same four teams and four hours in Val Gardena (sheet 7 of the [map book](Commands.md#scriptsmapspy-the-map-book)). One colour per team, dashed: off the trails.*
+
+**What it is for**: the coordinator chooses how much risk the teams take.
+
+- **Plan 1** is CC, only on the trails. **Plans 2 to 4** are NSGA-II, with more and more time off them.
+- **The curve** is the best find for each amount of time off the trails. In the grey area, a plan finds less than plan 1.
+- **Here: stay on the trails.** Plan 1 has 93 % of the find of plan 4 (34.9 % against 37.6 %), with 3 team-hours less off the trails.
+- **With few trails it is different**: in the Carpathians (dataset 25), the find goes from 10 % to 20 %, for 11 team-hours off the trails.
+
+It is one run with 1500 evaluations: read the trend, not the decimals. It does not say which planner is the best: see [Results](Results.md).
 
 Code: `sarfoot/algos/`. Every planner is a function `f(problem, rng, evals, **params) -> hub sequences` (one per
 team). `ALGOS` in `sarfoot/algos/__init__.py` lists them.
