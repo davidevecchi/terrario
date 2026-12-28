@@ -100,7 +100,7 @@ task to each team for each 2–5 h cycle (the national CNSAS 2010 guidelines and
    and have its value. A thin strip beside a line can join a zone first. A pocket between impassable ground that the watershed cannot reach is a
    piece of its own. So each free cell in the reach is in exactly one Z or L task, before the best 300 are kept.
    This is an **area search** by one small team, with a POD below 1 (CNSAS: "ricerca veloce di area"). Koester's
-   segment gives 5–32 ha per hour; the zones of dataset 21 longer than 30 min get 7–24 (10–90 %, median 19; median of all zones 14 ha, because
+   segment gives 5–32 ha per hour; the zones of dataset 21 longer than 30 min get 10–21 (10–90 %, median 17; median of all zones 14 ha, because
    the trails cut the segments again). It is not CNSAS's sweep line ("battuta"):
    10–12 people in line, 5–7 ha in 3–5 h, and it must find the person. The planner does not model that one.
 4. **L**: a walk along a trail (`"L"`), or along a stream or power line (`"L:line"`), from one end to the other: CNSAS's
@@ -133,8 +133,8 @@ least. The cap (`hubs`) comes after this test. There is no partial task: with a 
 stretch or zone is left out, also if a team could do a part of it.
 
 The `tourism`, `amenity`, `place`, `historic`, `military` and `leisure` keys come from two more OSM fetches (the walk layers do not fetch them). If
-one fails, the plan has no points from its keys and a warning is logged. Dataset 21 (Val Gardena) has 144 point tasks, beside its best 300 zones and
-walks (104 zones, 196 trails, streams and power lines; 20 m cells).
+one fails, the plan has no points from its keys and a warning is logged. Dataset 21 (Val Gardena) has 142 point tasks, beside its best 300 zones and
+walks (80 zones, 220 trails, streams and power lines; 20 m cells).
 
 **Not in the list**: a plain `building=yes`. Val Gardena has 668 of them, and most are houses in a village. A check of the isolated ones (no building within 100 m: 156 more points) did not raise the find: 0.399, against 0.403 without them (`climb` with the fill, 600 evaluations, two seeds; before the present walk model). The CNSAS guidelines name only "malga, casera, ricovero, etc.", not all
 buildings. 
