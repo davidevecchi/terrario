@@ -183,7 +183,7 @@ def fig_map(p, plans, path):
     def tasks(ax, ids, lw, fill):
         zones = [i for i in ids if p.kind[i] == "Z"]
         if zones:
-            _, fine, rings = zone_shapes(p, zones)
+            fine, rings = zone_shapes(p, zones)
             ax.imshow(np.ma.masked_equal(fine > 0, 0), cmap=LinearSegmentedColormap.from_list("z", [ZONE, ZONE]), alpha=fill, origin="lower",
                       extent=(-.5, W - .5, -.5, H - .5), interpolation="nearest", zorder=2)
             ax.add_collection(LineCollection(rings, colors=ZONE, linewidths=.6, zorder=2.5))

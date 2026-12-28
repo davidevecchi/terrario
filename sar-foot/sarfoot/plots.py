@@ -6,10 +6,13 @@ import tempfile
 
 import numpy as np
 from mapengine import walk
+from matplotlib.colors import LinearSegmentedColormap
 from scipy import ndimage
 
 from . import prior
-from .cmap import SUNSET
+
+SUNSET = LinearSegmentedColormap.from_list("sunset", [  # the colour map of every prior: Paul Tol's "sunset" (blue, pale yellow, red)
+    "#364B9A", "#4A7BB7", "#6EA6CD", "#98CAE1", "#C2E4EF", "#EAECCC", "#FEDA8B", "#FDB366", "#F67E4B", "#DD3D2D", "#A50026"])
 
 
 def save(figs, path, dpi=200, **kw):
@@ -32,7 +35,7 @@ def save(figs, path, dpi=200, **kw):
 
 
 def zone_shapes(p, zones, up=5):
-    """The zones of a Problem (task ids, the first is number 1) for a map: (lab: the zone number per cell, 0: none; fine: the same
+    """The zones of a Problem (task ids, the first is number 1) for a map: (fine: the zone number, 0: none,
     with up x up pixels per cell and smooth borders; rings: the outlines, (x, y) in cells)."""
     from skimage.measure import find_contours
     H, W = p.shape
@@ -57,7 +60,7 @@ def zone_shapes(p, zones, up=5):
         if hole.sum() * (p.terrain.cell / up) ** 2 < 5000 and len(around) == 1:
             fine[w][hole] = around[0]
     rings = [(q[:, ::-1] - 1 + .5) / up - .5 for n in range(1, len(zones) + 1) for q in find_contours(np.pad(fine == n, 1).astype(float), .5)]
-    return lab, fine, [q for q in rings if len(q) > 6 * up]
+    return fine, [q for q in rings if len(q) > 6 * up]
 
 
 def _outline(ax, maps):
@@ -94,7 +97,7 @@ def sarenv_parts(terrain, mpb=30.0):
     return np.divide(heat, dist, out=np.zeros_like(dist), where=(dist > 0) & (d > 0.1)), dist, heat
 
 
-def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=True, agents=False, elapsed=None, search=None,
+def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=True, elapsed=None, search=None,
          plan=None, plan_name="GA"):
     """2 x 3. Top: Koester's category of each cell (mapengine.sar.COLORS), the elevation (10 m contours) and the slope
     (the victim's slope limit as a line). Bottom, from model()'s parts: the category factor per cell (prior.pden: Jacobs'
@@ -162,7 +165,7 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     # (row, col, map, title): every map in times more likely than average
     panels = [(1 + sarenv, 0, dens(pf), "Features: category factor" + (" x relief" * relief)),
               (1 + sarenv, 1, dens(radial), "Distance: walking rings"),
-              (1 + sarenv, 2, dens(cb), "Product: agent end points" if agents else "Product: prior")]
+              (1 + sarenv, 2, dens(cb), "Product: prior")]
     if sarenv:  # SAREnv's own maps (sarenv_parts), times one constant each
         feat, dist, heat = sarenv_parts(terrain)
         panels += [(1, 0, dens(feat, True), "SAREnv features"),

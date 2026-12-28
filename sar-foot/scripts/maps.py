@@ -356,7 +356,7 @@ def imagery(t, dpi, scale):
     return out[:, ::-1].transpose(1, 2, 0)
 
 
-def satellite(base, m, row):
+def satellite(base, row):
     t = base.t
     fig, ax, p, taken = sheet(base, 2, "Satellite image", "Esri World Imagery (Clarity): the ground as it looks from above.", imagery(t, base.up * base.scale * .0254 / t.cell, base.scale), photo=True)
     names(base, ax, taken)
@@ -610,7 +610,7 @@ def drawing(p, plan):
     teams = []
     for ids, (c, _) in zip(p.feasible(plan), p.expand(plan)):
         zones = [i for i in ids if p.kind[i] == "Z"]
-        teams.append((xy(p.node_cell[c]), off[c[1:]], [m_(q) for q in zone_shapes(p, zones)[2]] if zones else [],
+        teams.append((xy(p.node_cell[c]), off[c[1:]], [m_(q) for q in zone_shapes(p, zones)[1]] if zones else [],
                       [(xy(p.hubs[[i]])[0], p.kind[i][2:]) for i in ids if p.kind[i].startswith("P:")]))
     return teams
 
@@ -734,7 +734,7 @@ def plans(base, m, tiers, front):
     return fig
 
 
-def partitions(base, pr, m):
+def partitions(base, pr):
     """The sheet of the search tasks."""
     t, (x0, y0, *_), W = base.t, base.b, base.t.elev.shape[1]
     kind = np.array(pr.kind)[np.unique(pr.task)]
@@ -837,7 +837,7 @@ if __name__ == "__main__":
     m /= m.sum()
     base = Base(t)
     pr = Problem(replace(t, prob=m), a.teams, a.hours, plan=False)
-    pages = [features(base, m), satellite(base, m, parts["row"]), altitude(base, m), fastest(base, m), poa(base, m, parts["t"][:m.size].reshape(m.shape) / 60, np.asarray(pr.blocked).reshape(m.shape).astype(bool)),
-             partitions(base, pr, m), plans(base, m, *options(replace(t, prob=m), a.teams, a.hours))]
+    pages = [features(base, m), satellite(base, parts["row"]), altitude(base, m), fastest(base, m), poa(base, m, parts["t"][:m.size].reshape(m.shape) / 60, np.asarray(pr.blocked).reshape(m.shape).astype(bool)),
+             partitions(base, pr), plans(base, m, *options(replace(t, prob=m), a.teams, a.hours))]
     save(pages, out / "maps.pdf", 200)
     print(f"wrote {out}/maps.pdf")
