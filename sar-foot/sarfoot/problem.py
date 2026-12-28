@@ -49,27 +49,22 @@ SIGHT = {
     "way": 0.83,
 }
 
+HUB_M = 150.0  # m: the square of a hub: its prize, and the spacing of the hubs
+
 
 class Problem:
-    def __init__(self, terrain, teams=4, hours=4.0, hubs=300, hub_m=150.0, starts=None, base=None, victims=None,
-                 profile="hiker", search_kmh=2.0, sight=None, plan=True, prize_legs=False, disk_prize=False,
-                 nodes="tasks", late=1.0):
+    def __init__(self, terrain, teams=4, hours=4.0, hubs=300, starts=None, base=None, profile="hiker",
+                 search_kmh=2.0, sight=None, plan=True, nodes="tasks", late=1.0):
         """terrain: a Terrain. starts: one (row, col) per team, default the trail cell with the least walk from the IPP, for
         all (a team comes by road or trail; none that a team can walk to the IPP and back from in the budget: the IPP). base: one (row, col) per team,
         where the team must be back by the end of the budget; default its start (at a shift change: the base, while
-        starts are where the teams are now). victims: flat cell indices.
+        starts are where the teams are now).
         profile: the rescuers' walk profile (mapengine.walk: "hiker" or "climber").
         search_kmh: the speed cap off the trails, where a team searches (Koester's worked example: 2 km/h). On a trail
         the team walks at Tobler's speed (a hasty search). None: no cap.
         sight: {cover class: (R m, POD)} to change rows of SIGHT (e.g. night: Koester 2020 gives W x 0.34), and
         "way": the POD floor on trails and roads (night: 0.43, his low-visibility clue on the trail).
         plan: False stops before the hub trees (GBs on a 10 m grid): the maps, the hubs and bound() only, for figures.
-        prize_legs: a leg between two hubs takes the path of least time / (1 + rate / price), not of least time: rate is
-        the gain per second of walking into a cell, price the bound's gain per second of the last pass (the shadow
-        price of search time). A leg then bends through rich ground when that pays. Off by default: no gain on
-        dataset 21 (wiki Results).
-        disk_prize: a hub's prize is the detectable prior within its sight range R (what the team sees there);
-        False: within the hub_m square. hub_m sets the spacing of the hubs in both cases.
         nodes: "tasks" (zones, trail stretches and points, as CNSAS and the TAS cell cut an area: _tasks) or "hubs" (peaks
         of the prior: the benchmark); hubs caps their number, by value (every point in the reach stays). A node has an
         entry, an exit and a service walk between them. A task with a service walk is two nodes, one per direction: task[i]
@@ -83,7 +78,7 @@ class Problem:
         self._paths, self._seen = {}, {}
         H, W = self.shape = terrain.prob.shape
         self.prob = terrain.prob.ravel()
-        self.victims = np.asarray([] if victims is None else victims, int)
+        self.victims = np.zeros(0, int)  # flat cell indices of sampled lost persons, for "found" (score()): set by sarfoot.run
 
         sight = {**SIGHT, **(sight or {})}
         R, P = np.array([sight[c] for c in walk.COVER], float).T
@@ -145,19 +140,16 @@ class Problem:
         self.trip = d_out + d_back  # per node: the walk out to it and back (s)
         self.reach = self.trip <= self.budget
 
-        # Hubs: local maxima (over hub_m) of the detectable prior that a team sees there, reachable, best first; the
+        # Hubs: local maxima (over HUB_M) of the detectable prior that a team sees there, reachable, best first; the
         # starts and bases first
-        s = max(3, round(hub_m / terrain.cell) | 1)
+        s = max(3, round(HUB_M / terrain.cell) | 1)
         det = (self.prob * self.pod).reshape(H, W)
         none = (np.zeros(0, int), np.zeros(0))
         self.area = None  # tasks: the cells of each task (a zone's, a walk's with the strips that only it sees, a point's), for figures
         if nodes == "tasks":
             node, exit_, serv, val, area, kind = self._tasks(det)
         else:
-            if disk_prize:
-                prize = self._per_R(lambda fp: ndimage.convolve(det, fp.astype(float), mode="constant")).reshape(H, W)
-            else:
-                prize = ndimage.uniform_filter(det, s) * s * s
+            prize = ndimage.uniform_filter(det, s) * s * s
             peak = (prize == ndimage.maximum_filter(prize, s)) & self.reach[:H * W].reshape(H, W) & (prize > 0)
             peak.flat[ends] = False
             r, c = np.nonzero(peak)
@@ -205,18 +197,11 @@ class Problem:
 
         # Each hub's tree of legs, and the walking time along it, on the reach only (ids: its nodes): a leg through any other
         # node is over the budget. So is a leg longer than the time left when a team can first leave the hub
-        cost = G
-        if prize_legs:
-            t = self._pass_time()
-            gain = np.divide(self.prob * self.pod, np.where(t > 0, t, t[t > 0].min()))  # per second; 0 where t = inf
-            rate = self._per_R(lambda fp: ndimage.convolve(gain.reshape(H, W), fp / fp.sum(), mode="constant"))
-            cost = G.copy()
-            cost.data = G.data / (1 + rate[self.node_cell[cost.indices]] / self.bound(t)["price"])
         self.reach[ends] = True
         self.ids = np.flatnonzero(self.reach)
         self.at = np.full(G.shape[0], -1)
         self.at[self.ids] = np.arange(len(self.ids))
-        cost, sub, roots = cost[self.ids][:, self.ids], G[self.ids][:, self.ids], self.at[self.exit]
+        sub, roots = G[self.ids][:, self.ids], self.at[self.exit]
         left = np.maximum(self.budget - d_out[self.hubs] - self.serv_t, 0)
         # ponytail: M x N float32 + int32 (500 nodes on a 10 m 'medium' grid: ~1.1 GB); trees on demand if it hurts
         shape = M, len(self.ids)
@@ -225,9 +210,7 @@ class Problem:
 
         def trees(w, jobs):
             for i in range(w, M, jobs):
-                d, p = dijkstra(cost, indices=roots[i], return_predecessors=True, limit=left[i])
-                self.dist[i] = self._tree_time(sub, p[None], roots[i:i + 1])[0] if prize_legs else d
-                self.pred[i] = p
+                self.dist[i], self.pred[i] = dijkstra(sub, indices=roots[i], return_predecessors=True, limit=left[i])
 
         # scipy's dijkstra holds the GIL: processes, not threads. On a small grid they cost more than they save
         big = M * shape[1] > 5e7 and "fork" in mp.get_all_start_methods() and not mp.current_process().daemon
@@ -518,23 +501,6 @@ class Problem:
             t[on] = np.where(step > 0, step, t[on])  # 0: no edge
         return np.cumsum(np.r_[0, t])
 
-    @staticmethod
-    def _tree_time(G, pred, roots):
-        """The walking time (s) from each root along its own tree (dijkstra's predecessors; inf: not reached).
-        Pointer doubling: each pass adds the time of the next stretch toward the root, twice as long each time."""
-        B = len(roots)
-        acc = np.zeros(pred.shape)
-        r, v = np.nonzero(pred >= 0)
-        acc[r, v] = np.asarray(G[pred[r, v], v]).ravel()  # the step into each node
-        p, rows = pred.astype(np.int64), np.arange(B)[:, None]
-        while (p >= 0).any():
-            ok = p >= 0
-            q = np.where(ok, p, 0)
-            acc, p = acc + np.where(ok, acc[rows, q], 0), np.where(ok, p[rows, q], -1)
-        acc[pred < 0] = np.inf
-        acc[np.arange(B), roots] = 0
-        return acc
-
     def _disk(self, R):
         """The cells within R (m) of the centre, as a boolean footprint."""
         n = int(R / self.terrain.cell)
@@ -727,7 +693,7 @@ class Problem:
 
     # ---- the upper bound ----
 
-    def bound(self, t=None):
+    def bound(self):
         """Upper bounds on pos and disc: search theory's optimal allocation (Koopman; Stone 1975). It drops the path:
         no transit, no overlap, no return. Each pass over a cell costs the shortest time in which any route can see it,
         1 / (kappa(R) v): kappa(R) is the most new cells that one metre of a step reveals, v the fastest step into a
@@ -735,7 +701,7 @@ class Problem:
         The cells near a start are free (seen at time 0). Exact where R is the same everywhere; at an edge between
         covers (out of a wood into a meadow) a route sees a wider disk at once, which the bound does not count."""
         H, W = self.shape
-        t = self._pass_time() if t is None else t
+        t = self._pass_time()
         pod = np.where(self.inspect, 1.0, self.pod)  # a check finds the person
         g = (self.prob * pod * (1 - pod) ** np.arange(self.teams)[:, None]).ravel()  # pass k of each cell
         c = np.broadcast_to(t, (self.teams, t.size)).ravel()
@@ -746,8 +712,7 @@ class Problem:
         t0 = (np.cumsum(c) - c) / self.teams  # the teams search in parallel
         use = t0 < self.budget  # the last pass counts whole: still a bound
         return {"pos": g[use].sum(), "disc": (g[use] * self.lam ** (t0[use] / 3600)).sum(),
-                "passes": np.bincount(o[use] % (H * W), minlength=H * W),  # the bound's effort: passes per cell
-                "price": g[use][-1] / c[use][-1]}  # the gain per second of the last pass: the shadow price of time
+                "passes": np.bincount(o[use] % (H * W), minlength=H * W)}  # the bound's effort: passes per cell
 
     def _pass_time(self):
         """Per cell: the shortest time (s) in which a route can see it once, 1 / (kappa(R) v) (bound()); 0 near a

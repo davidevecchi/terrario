@@ -112,7 +112,5 @@ def climb(p, rng=None, evals=1500, fill=0.0):
 from .aco import aco  # last: they import greedy and population from here
 from .cc import cc
 from .ga import ga
-from .hgs import hgs
 
-ALGOS = {"random": random, "greedy": greedy, "aco": aco, "ga": ga, "cc": cc,
-         "hgs": hgs, "climb": climb}  # levy: the field rule
+ALGOS = {"random": random, "greedy": greedy, "aco": aco, "ga": ga, "cc": cc, "climb": climb}

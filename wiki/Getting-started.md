@@ -51,7 +51,7 @@ python scripts/maps.py --dataset ../SAREnv/sarenv_dataset/21   # the map book, s
   - A SAREnv bin is a little more than 30 m: the master box over the master shape (Chegul: 11 600 m / 386 = 30.052 m).
     SAREnv's loader crops with 30 m, but `from_sarenv` places the bins at their true size. With 30 m the map moved up
     to 20 m, and the heatmap over its log-normal pdf was wrong by up to 11 % near the IPP.
-- **A point without a dataset**: `--point lon,lat` (`sarfoot.run`, `sarfoot.poa`, `sarfoot.agents`). The code builds the prior from OSM and ESA WorldCover.
+- **A point without a dataset**: `--point lon,lat` (`sarfoot.run`, `sarfoot.poa`). The code builds the prior from OSM and ESA WorldCover.
 - **OSM**: a local Geofabrik extract is faster and stable: `python -m mapengine.osm download <region>`.
 - **Elevation**: Mapterhorn through the engine (z13–14), downloaded on demand into `~/.cache/mapengine`.
 

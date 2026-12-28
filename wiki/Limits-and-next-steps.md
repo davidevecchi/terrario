@@ -2,7 +2,7 @@
 
 - **A static person.** The prior does not move. The predator–prey model in the strict sense (a mobile person) needs a
   prior that diffuses with time. The SAREnv paper names it as future work. Then the gain of a sighting depends on its
-  time: `prob[t_index, cell]` in `Problem.sightings`. The agent model (a map at hour h) is the first step.
+  time: `prob[t_index, cell]` in `Problem.sightings`.
   Koester finds no clear link between the time missing and the distance (pp. 50–51).
 - **No direction of travel.** Koester's dispersion angle (p. 80; hiker median 23°) narrows the prior around the
   line to an intended destination. It needs that destination, so the prior does not use it.
@@ -33,9 +33,7 @@
   −1.3 (Chegul) and −0.3 points (Povo; one run each), and 1–7 % of the prior dropped out of reach: search that ground with climbers or a drone. A 20 m cell can hide a short steep part.
 - **Memory.** The hub trees need more than 1 GB on a 10 m grid (refer to [Search problem](Search-problem.md#memory)).
 - **Wetlands** are passable (factor 0.3), and their category is Koester's "water".
-- **Not calibrated.** The walk factors are start values from the literature. The agent parameters were tuned at one
-  point (Povo), and Koester's tables do not tell the mix of strategies (refer to
-  [Results](Results-archive.md#scenarios-from-plausible-behaviours---fit)).
+- **Not calibrated.** The walk factors are start values from the literature.
 - **Free parameters of the prior.** `EPS` (`prior.py`) has no source. How much a plan loses when `EPS` and the find model are wrong: refer to
   [Results](Results-archive.md#competitive-coevolution-prototype). The
   feature PDENs outside the foot group (climber, dementia, despondent, children) come from their Koester shares over the hikers' US area, and

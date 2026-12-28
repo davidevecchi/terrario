@@ -45,6 +45,6 @@ The words that you meet in the code and in this wiki, in plain English.
 | **GA** | Genetic algorithm: cross and mutate whole plans. "Memetic": with a local search |
 | **CC** | Cooperative coevolution: one population per team, and the teams evolve together. **Our choice** |
 | **ACO** | Ant colony optimization: ants build plans and mark the good steps |
-| **HGS** | Hybrid genetic search, from vehicle routing |
+| **HGS** | Hybrid genetic search, from vehicle routing. Only in the [Results archive](Results-archive.md) |
 | **NSGA-II** | A GA for two objectives. It gives a set of trade-offs, not one plan |
 | **Evaluation** | One simulation of a plan. We compare all planners with the same number of evaluations |

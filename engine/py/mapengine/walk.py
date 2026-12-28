@@ -27,7 +27,7 @@ TOBLER = TABLES["tobler"]
 COVER = list(TABLES["cover"])  # name -> code is the index; "default" is 0
 COVER_FACTOR = np.array([TABLES["cover"][c] for c in COVER], np.float32)  # per cover code
 GRADE_FACTOR = np.array([0.0] + [TABLES["grade_factor"][str(g)] for g in range(1, 7)], np.float32)
-VICTIMS = TABLES["victims"]  # Koester's subject categories: walk profile and lost-person agents' parameters (_victims_doc)
+VICTIMS = TABLES["victims"]  # Koester's subject categories: the walk profile of each
 
 # 8 neighbours plus the knight moves: the direction bias drops from ~8 % to ~3 %
 NEIGHBOURS = [(dr, dc) for dr in range(-2, 3) for dc in range(-2, 3) if (dr, dc) != (0, 0) and abs(dr) + abs(dc) < 4

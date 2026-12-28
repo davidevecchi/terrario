@@ -55,8 +55,8 @@ RELIEF = ((0.2, (1.9, 3.5)), (0.9, (1.6, 2.1)))  # (rank below, PDENs), (rank ab
 # km: distance from the IPP (quartiles, 95 %). find: find location (%), from n cases. elev: % uphill, % downhill, % same
 # (Koester's sizes of the change are left out: they cover all finds, the circle only the near ones, and fitting both
 # piled the road share on the few mid-height roads below a peak). status: % uninjured, injured, dead (wilderness;
-# "no trace" left out). mobility: hours moving (quartiles, 95 %; sarfoot.agents). mobility_dry: the dry domain's (hiker, hunter). The book also has it
-# for ages 1-15, which have no agents, and only a median for dementia and despondent: they keep the temperate one.
+# "no trace" left out). mobility: hours moving (quartiles, 95 %; not used by the prior). mobility_dry: the dry domain's (hiker, hunter). The book also has it
+# for ages 1-15, and only a median for dementia and despondent: they keep the temperate one.
 # profile: the walk profile, from the engine's victims table (mapengine.walk.VICTIMS). SAREnv's tables are the hiker's.
 # The find and elevation tables of the four child groups are one table (ages 1-12).
 _CHILD = dict(n=197, find=dict(structure=29, road=15, linear=14, drainage=9, water=10, brush=1, scrub=2, woodland=13, field=6, rock=1),

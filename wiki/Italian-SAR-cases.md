@@ -291,8 +291,8 @@ sarfoot, all the route optimizers reach only 46–64 % of the bound ([Results](R
 
 ### 1. Clues as an inverse problem
 
-**Done**: `sarfoot.clues` ([model](Lost-person-prior.md#clues-sarfootclues), [test](Results-archive.md#clues-reweighting-against-evolution)). Steps 1 to 4 are in the code. In the
-test, the evolution did not beat the reweighting, so it is an option. The text below is the proposal.
+**Tested, then removed** ([test](Results-archive.md#clues-reweighting-against-evolution); code: commit `74893a3`, `sarfoot/clues.py`). The evolution did not beat the
+reweighting. The text below is the proposal; `agents` is the lost-person model of that commit.
 
 To multiply the prior near a clue ignores the time and the
 order of the clues. The right question is: **which walks explain the car, the 15:00 cell and the signature together?**
@@ -310,7 +310,7 @@ probability on the true cell and the time to the find, with and without step 2.
 
 ### 2. A set of different scenarios
 
-A quality-diversity search gives many good explanations that differ, not one. `agents.plausible` already does this for the mix of strategies. Use other boxes: how the person stopped (lost, hurt in
+A quality-diversity search gives many good explanations that differ, not one. `agents.plausible` (removed, commit `74893a3`) did this for the mix of strategies. Use other boxes: how the person stopped (lost, hurt in
 a fall, at a shelter, not in the area) × the valley or the side of the ridge.
 
 - **The fall scenario is missing in the prior.** Problem 4 needs a map of its own: from each path cell with a steep drop, follow the fall line for 50–200 m. The
@@ -324,7 +324,7 @@ fades when the person can move or when the snow melts. The TAS procedure does th
 
 - For the probability, **Bayes is better**: use `Problem.searched` with one POD for each sensor.
 - Stigmergy adds the second part: the teams without a radio link choose their next task from the marks that they can read, with no
-  central plan. Compare it with the `levy` rule.
+  central plan. Compare it with the Lévy rule of [Field operations](Field-operations.md#2-during-the-shift).
 
 ### 4. Drones that look for a phone
 
@@ -346,7 +346,7 @@ The planner gives routes to equal foot teams. A search leader decides something 
 
 ### 6. Stress test with bad clues
 
-`scripts/robust.py` already evolves plans against priors ([Results](Results-archive.md#competitive-coevolution-prototype)). Give the opponent the clues: it chooses a false witness, a cell on the wrong side, a late car. It must stay plausible, so limit it to the
+`scripts/robust.py` (removed, commit `74893a3`) evolved plans against priors ([Results](Results-archive.md#competitive-coevolution-prototype)). Give the opponent the clues: it chooses a false witness, a cell on the wrong side, a late car. It must stay plausible, so limit it to the
 error types of the table above. The result is a rule for how much to trust a clue, and a test for proposal 1.
 
 ### 7–9. Later, or not
@@ -358,10 +358,10 @@ error types of the table above. The result is a rule for how much to trust a clu
 
 ### Order of work
 
-1. Done (`sarfoot.clues`): the likelihood of each clue type and the reweighting of the agents (the baseline of proposal 1).
+1. Tested, then removed: the likelihood of each clue type and the reweighting of the agents (the baseline of proposal 1).
 2. The fall scenario from the DEM and the paths.
-3. Done (`scripts/clues.py`), on Chegul and 21: the simulated test with the clue rates of this page. Next: more areas, and the time to the find with a plan.
-4. Done: evolution with niches. The weights collapse with precise clues, but the evolution does not give a better map.
+3. Tested, then removed, on Chegul and 21: the simulated test with the clue rates of this page. Next: more areas, and the time to the find with a plan.
+4. Tested, then removed: evolution with niches. The weights collapse with precise clues, but the evolution does not give a better map.
 5. In parallel: ask CNSAS and the VVF for the "STATISTICA SAR" records.
 
 ## Sources

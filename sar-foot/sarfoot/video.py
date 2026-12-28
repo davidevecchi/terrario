@@ -18,7 +18,7 @@ from matplotlib.patheffects import withStroke
 from . import ALGOS, Problem, from_sarenv
 
 NAMES = {"greedy": "Greedy", "climb": "Climb: hill climbing", "ga": "GA: genetic algorithm", "cc": "CC: cooperative coevolution", "aco": "ACO: ant colony",
-         "hgs": "HGS: hybrid genetic search", "random": "Random"}  # in the bars: the part before the colon
+         "random": "Random"}  # in the bars: the part before the colon
 TEAM = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263")  # and a number: the colours alone are too near
 BACK, INK, SOFT = "#191919", "#efefef", "#9c9c9c"
 PRIOR = LinearSegmentedColormap.from_list("prior", ["#191919", "#4a3f7a", "#8573d6"])

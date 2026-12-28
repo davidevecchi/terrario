@@ -54,18 +54,6 @@ def report(terrain, base, mod, victim="hiker", parts=None):
         f"  {name} " + "/".join(f"{x:.0%}" for x in prior.elevation_split(terrain, m)) for name, m in (("baseline", ma), ("model", mb))))
 
 
-def cross(terrain, a, b, rescuer, teams, hours, evals, seed):
-    """Plan on each prior, score each plan on both: the share of the prior found, time-discounted (disc)."""
-    pa, pb = (Problem(replace(terrain, prob=x / x.sum()), teams, hours, profile=rescuer, nodes="hubs") for x in (a, b))  # hubs: half the memory at 10 m
-    print(f"{'planner':8} {'plan on baseline':>30}   {'plan on model':>30}\n{'':8} {'scored baseline':>15} {'scored model':>15}   {'scored baseline':>15} {'scored model':>15}")
-    for name, algo in ALGOS.items():
-        row = []
-        for p in (pa, pb):
-            routes = p.expand(algo(p, rng=np.random.default_rng(seed), evals=evals))
-            row += [q.score(routes)["disc"] for q in (pa, pb)]
-        print(f"{name:8} {row[0]:15.2%} {row[1]:15.2%}   {row[2]:15.2%} {row[3]:15.2%}")
-
-
 def main():
     ap = argparse.ArgumentParser()
     where = ap.add_mutually_exclusive_group()  # neither: the Chegul dataset
@@ -79,10 +67,6 @@ def main():
     ap.add_argument("--relief", action=argparse.BooleanOptionalAction, default=True,
                     help="times Jacobs' relief factor: low and high points (elevation rank in 2 km), mixed by the status (hiker x2.25, x1.71; default on)")
     ap.add_argument("--eps", type=float, default=prior.EPS, help="share spread evenly over the reachable cells")
-    ap.add_argument("--model", default="raked", choices=["agents", "raked"],
-                    help="the walking-distance prior (right of the baseline): Monte Carlo agents (route, random, direction) or the raked fit")
-    ap.add_argument("--pace", type=float, help="agents: share of the walking speed (default: fitted to Koester's median distance)")
-    ap.add_argument("--cross", action="store_true", help="also plan on each prior and score each plan on both (slow)")
     ap.add_argument("--rescuer", default="hiker", choices=["hiker", "climber"])
     ap.add_argument("--teams", type=int, default=4)
     ap.add_argument("--hours", type=float, default=4.0)
@@ -100,11 +84,7 @@ def main():
         terrain = from_point(lon, lat, a.size, a.env, a.climate, a.victim, f=1)
         base = prior.composite(prior.model(terrain, a.victim, False, a.eps, a.relief)[0])  # the straight distance
     maps, parts = prior.model(terrain, a.victim, True, a.eps, a.relief)  # its parts: the factor panels in both modes
-    if a.model == "agents":  # the agents' map in the product panel only, not in the baseline
-        from . import agents
-        none = np.full(terrain.prob.shape, np.nan)
-        maps = {-1: none, 0: agents.simulate(terrain, a.victim, 60000, a.pace, [None], seed=a.seed)[0], 1: none}
-    report(terrain, base, prior.composite(maps), a.victim, parts if a.model == "raked" else None)
+    report(terrain, base, prior.composite(maps), a.victim, parts)
     if a.elapsed:
         far = parts["t"] > a.elapsed * 3600
         print(f"a walker can be at most at the {a.elapsed:g} h isochrone; {parts['p'][far].sum():.0%} of the prior is past it"
@@ -115,11 +95,9 @@ def main():
     search = Problem(replace(terrain, prob=model / model.sum()), a.teams, a.hours, profile=a.rescuer)
     plan = ALGOS["cc"](search, np.random.default_rng(a.seed), evals=a.evals)  # the default planner (wiki Planners)
     plot(terrain, base, maps, parts, out / "poa.pdf", a.victim, sarenv=bool(a.dataset), relief=a.relief,
-         elapsed=a.elapsed, agents=a.model == "agents", search=search, plan=plan, plan_name="CC")
+         elapsed=a.elapsed, search=search, plan=plan, plan_name="CC")
     plot_easiest(terrain, out / "easiest.pdf", a.victim)
     print(f"wrote {out}/poa.pdf, easiest.pdf")
-    if a.cross:
-        cross(terrain, base, model, a.rescuer, a.teams, a.hours, a.evals, a.seed)
 
 
 if __name__ == "__main__":

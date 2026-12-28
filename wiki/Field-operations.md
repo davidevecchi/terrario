@@ -29,7 +29,7 @@ For hikers, CNSAS gives containment the **highest** priority (2010, p. 33), and 
 ## 2. During the shift
 
 - The teams follow their routes.
-- If a team loses the link, it uses the Lévy rule (`levy`): go to a near, rich segment; sometimes move far.
+- If a team loses the link, it uses the Lévy rule: go to a near, rich segment; sometimes move far.
 
 ## 3. At each shift change (receding horizon)
 
@@ -48,17 +48,13 @@ keep the status by hand.
 
 ## 4. Clues
 
-`sarfoot.clues` gives a new map from all the clues together, with their times ([commands](Commands.md#sarfootclues-the-map-after-the-clues)).
-The clue map does not know the searches that you did before. So put them on it again, or the plan sends the teams to ground that they
-already searched:
+The code has no clue model. By hand: multiply the prior near the clue and normalise it again. The new map does not know the searches that
+you did before. So put them on it again, or the plan sends the teams to ground that they already searched:
 
-1. `t = replace(terrain, prob=map, row=row)`: `terrain` is the one before any search. `map` and `row` are of `clues.posterior`
-   (or `out/clues.npy`, and the share outside the circle that the command prints). The grid must be the same.
+1. `t = replace(terrain, prob=map)`: `terrain` is the one before any search. The grid must be the same.
 2. `t = Problem(t, ..., plan=False).searched(routes)`, with all the routes until now.
 3. `Problem(t, ...)`, and plan again.
 
-The model is in
-[Lost-person prior](Lost-person-prior.md#clues-sarfootclues). For a quick estimate, multiply the prior near the clue and normalise again.
 How often each clue appears: [Italian SAR cases](Italian-SAR-cases.md#clues).
 
 ## Settings from the teams

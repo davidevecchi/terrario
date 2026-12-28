@@ -76,10 +76,10 @@ class Terrain:
         return Transformer.from_crs(self.crs, "EPSG:4326", always_xy=True).transform(x, y)
 
 
-# SAREnv feature type -> engine cover class; painted in this order, the last one wins (linear features: none)
 # the circles: Koester's 25/50/75 % distances. No "xlarge" (95 %): our SAREnv datasets end at "large", by choice
 SIZES = ("small", "medium", "large")
 
+# SAREnv feature type -> engine cover class; painted in this order, the last one wins (linear features: none)
 SAR_COVER = {"field": "meadow", "woodland": "wood", "brush": "scrub", "scrub": "scrub", "rock": "rock",
              "structure": "built", "water": "water"}
 

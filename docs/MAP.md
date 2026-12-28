@@ -23,22 +23,16 @@ flowchart TB
     subgraph sarfoot["sar-foot/sarfoot"]
         terrain --> prior
         prior --> problem
-        prior --> agents
-        agents --> population
-        population --> clues
-        prior --> clues
         problem --> poa
         problem --> video
         problem --> algos
         algos --> run
         prior --> poa
-        agents --> poa
     end
     SAREnv["SAREnv/sarenv<br/>(datasets, Koester tables)"] --> terrain
     SAREnv --> prior
     walk --> prior
     walk --> problem
-    walk --> agents
     ways --> terrain
     sar --> terrain
     osm --> spot["apps/spotlines/backend"]
@@ -70,7 +64,7 @@ Run these suites one at a time: refer to "Memory" in [CLAUDE.md](../CLAUDE.md).
 |---|---|---|
 | Engine: layout, Python package, routes | [engine/README.md](../engine/README.md) | `engine/` |
 | Terrain layers and walk model | [Terrain and walk model](../wiki/Terrain-and-walk-model.md) | `mapengine/walk.py`, `ways.py`, `sarfoot/terrain.py` |
-| Lost-person prior | [Lost-person prior](../wiki/Lost-person-prior.md) | `sarfoot/prior.py`, `poa.py`, `agents.py` |
+| Lost-person prior | [Lost-person prior](../wiki/Lost-person-prior.md) | `sarfoot/prior.py`, `poa.py` |
 | Search problem, sight range, metrics | [Search problem](../wiki/Search-problem.md) | `sarfoot/problem.py` |
 | Planners | [Planners](../wiki/Planners.md) | `sarfoot/algos/` |
 | Commands and options | [Commands](../wiki/Commands.md) | `sarfoot/`, `sar-foot/scripts/` |

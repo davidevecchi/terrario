@@ -7,7 +7,7 @@
 **In short**: Koester says how far from the last known point people are found, Jacobs says near what. We put the distances on the walking time, not on a straight line.
 The rest of this page has the details and the sources.
 
-Code: `sarfoot/prior.py`, `sarfoot/poa.py`, `sarfoot/agents.py`. The categories on a raster: `mapengine/sar.py`
+Code: `sarfoot/prior.py`, `sarfoot/poa.py`. The categories on a raster: `mapengine/sar.py`
 (shared with the engine's "SAREnv" overlay).
 
 ## Koester's tables
@@ -53,7 +53,7 @@ the book splits them. `--victim` selects the category:
   | `youth` | 0.6 / 1.3 / 3.2 / 10.0 | 2.4 / 3.2 / 4.8 / 11.9 | none |
 
   Where Koester has no table, the code stops with an error.
-  Only the distances (and the agents' mobility) change with the terrain. The find shares and the status stay temperate.
+  Only the distances change with the terrain. The find shares and the status stay temperate.
 - The find shares are Koester's printed ones, not shrunk or averaged. For a blank,
   refer to step 3.
 - The status is his "wilderness" survivability; "no trace" is left out.
@@ -93,7 +93,7 @@ They are shares of finds, not values per cell. Jacobs (2015) gives the missing p
 The prior uses Koester's distance and his find shares, and Jacobs' PDENs. His track offsets are not used: Jacobs
 found the same density 100–400 m and more than 400 m from a road, trail or stream.
 
-## The raked prior (`--model raked`, the default)
+## The raked prior
 
 1. **One category per cell** ([map](img/features.png)), by Koester's definitions (*Lost Person Behavior*, p. 85). The cover class (SAREnv
    features, OSM, WorldCover) gives the category first:
@@ -258,84 +258,7 @@ The prior says where people are found. It does not change with the time since th
 (pp. 50–51) finds "no obvious relationship" between the time missing and the distance. `sarfoot.poa --elapsed H` draws how far a
 walker can be H hours after the person was last seen (a red line: the H hour isochrone). It is for the containment (p. 78,
 the theoretical zone). It does not change the prior; the report prints the share of the prior past the line. His mobility is biased short:
-most people are found early (p. 80). The agent model gives a map at hour h.
-
-## The agent model (`--model agents`, `sarfoot.agents`)
-
-A Monte Carlo of Koester's way-finding strategies (ch. 5) on the walking graph. Koester's distance, elevation and
-find-location tables are not inputs: `report` compares them with the result, and `tune` fits the parameters.
-
-Each agent:
-
-1. draws its time in motion from Koester's mobility quartiles (a quarter of the hikers stay put);
-2. draws one strategy from the category's mix:
-   - **random**: the path of least resistance, with some persistence;
-   - **route**: follows trails (up to the profile's `max_grade`: 4 for a hiker, as in the walk model), does not reverse, goes random where there is no trail;
-   - **direction**: a fixed bearing, cross-country;
-3. walks the profile's graph at `pace` × the walking speed until its time is up.
-
-Hashimoto et al. (2022) fit the same strategies (plus staying put, view enhancing and backtracking) to 65 ISRID
-hikers: random 5.5 %, route 37.7 %, direction 55.9 %, the rest under 1 %. The mix tuned at Povo below is random 50 %,
-route 23 %, direction 27 %: our agents walk on the walking graph with a time budget, theirs on a grid for 100 h with the
-closest point to the find; the two mixes are not directly comparable.
-
-The map is where the agents stop (or are at hour h). The parameters (one table with the engine: `victims` in `engine/py/mapengine/data/walk_tables.json`; `agents.PARAMS` reads it) were tuned at Povo
-(IPP 11.150, 46.065, 30 m cells, 90 evaluations of 3000 agents). The climber keeps the start values: Koester's table
-has 11 finds.
-
-```bash
-python -m sarfoot.agents --point 11.150,46.065 --victim hiker [--tune 90]
-python -m sarfoot.poa --point 11.150,46.065 --model agents
-```
-
-## A population of different people (`sarfoot.population`)
-
-A prototype. `sarfoot.poa` and the planners do not use it.
-
-The agents above share one parameter set. Here, each person has own **genes**: the weights of one rule for each step
-(`speed`, `persist`, `bearing`, `trail`, `uphill`), the `pace`, `pull` and `before`. The random, route, direction and view-enhancing
-strategies are points of this rule. The founders start in the shares of Hashimoto et al. (2022): random 5.5 %, route 37.7 %,
-direction 55.9 %, view enhancing 0.6 %. These are chances per time step in that paper, so they are only a start.
-
-**Before getting lost.** The IPP is where the person was last known, not where the person got lost or hurt. So each person first
-hikes `before` hours along the trails from the IPP. Only then the time moving starts: Koester's 0 hours is a stop at that place, not at the
-IPP. No source gives the length of the hike. The founders have 0–2 h, and the evolution fits it to the distances.
-
-**Stop model.** Each person draws the time moving from Koester's mobility quartiles. An hour on a cell uses
-PDEN^`pull` hours of this time (`prior.pden`). So people stop more at trails, huts and water. `pull` = 0 has no effect of the place. The cost is scaled in each run, so
-that the total time moving stays Koester's.
-
-**Evolution.** Each generation, every person lives on each training area. A person's fitness is the share of the **target**
-where the person stopped, divided by the population's share there, for the distance, the elevation and the category. The
-target is the usual Koester prior of the area (`population.target`). So rare outcomes reproduce. The
-next generation comes from fitness-proportionate selection and Gaussian mutation. The time moving is not a gene.
-
-## Clues (`sarfoot.clues`)
-
-Which walks explain all the clues together? A person is all the chance of one walk: the strategy and the genes of the
-[population](#a-population-of-different-people-sarfootpopulation) (its founders), the time moving, the bearing and the random number of each step.
-
-**Likelihood.** Each clue has a kernel k from 0 to 1: a Gaussian around the point (`sigma`), or a sector with soft edges. A clue with a time uses the
-place of the person at that hour. A clue without a time uses the best k of the walk. The likelihood is (1 − f) k + f, where f is
-the chance that the clue is false. So one false clue does not remove the true hypothesis. The values of `sigma` and f (`clues.KINDS`) are **assumptions**: no source gives them.
-
-**Koester correction.** The walks stop too often on slow ground: a steep ridge at Chegul got 8.2 % of them, Koester's prior gives it 1.1 %. So each walk also has the weight
-Koester's prior / share of the walks, at its stop (Jeffrey's rule). With no clue, the map is then nearly Koester's, and so is the chance outside the circle.
-The paths do not change, only how much each walk counts. `--no-koester` gives the plain walks.
-
-**Reweighting (the default).** Draw 20,000 persons, and give each one the product of its likelihoods and the correction as its weight. The map is the weighted stops. This is a
-particle filter.
-
-**Evolution (`--evolve`).** With several precise clues, almost no random walk explains all of them. Then the walks evolve:
-
-1. Selection goes in steps from no clue to all the clues. Each step keeps half of the walks effective.
-2. The walks that stop within 500 m are a niche, at most 6. A niche gets places with the root of its weight, so a small hypothesis stays.
-3. A mutation changes the genes a little, or the person leaves the path at a random step and walks on from there.
-4. A Metropolis test accepts each mutation, and the walks keep the weights that the selection changed. So the result is the posterior, not only a set of good walks (a
-   sequential Monte Carlo sampler, Del Moral et al. 2006).
-
-The evolution of the genes alone did not help: the collapse is in the steps of the walk. The tests are in
-[Results](Results-archive.md#clues-reweighting-against-evolution).
+most people are found early (p. 80).
 
 ## Outputs of `sarfoot.poa`
 
@@ -366,6 +289,5 @@ The evolution of the genes alone did not help: the collapse is in the steps of t
 - It writes `easiest.pdf`: the easy directions to walk (the "Easiest step" model of the engine).
 - It prints the mass per category, the ROW, the distance quantiles (straight and
   equal-area) and the elevation change (Koester, baseline, model).
-- `--cross` also plans on each prior and scores each plan on both.
 
 Next: [Search problem and metrics](Search-problem.md).

@@ -21,8 +21,7 @@ import numpy as np
 
 from . import ALGOS, Problem, from_point, from_sarenv, synthetic
 from . import prior as koester
-from .cmap import SUNSET
-from .plots import save
+from .plots import SUNSET, save
 from .terrain import GRID_M, PLAN_F, SIZES
 
 

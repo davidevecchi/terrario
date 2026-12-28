@@ -521,15 +521,12 @@ def test_easiest_has_no_seams():
 
 
 def test_victims_table():
-    """One victims table (walk_tables.json): each names a walk profile that exists; the agents' parameters are
-    complete where present; the overlay takes any of them."""
+    """One victims table (walk_tables.json): each names a walk profile that exists;
+    the overlay takes any of them."""
     from mapengine import walk
     assert {"hiker", "dementia", "climber"} <= walk.VICTIMS.keys()
     for v in walk.VICTIMS.values():
         assert v["profile"] in walk.TABLES["profiles"]
-        if "agents" in v:
-            assert v["agents"].keys() == {"mix", "persist", "focus", "uphill", "min_h", "pace"}
-            assert abs(sum(v["agents"]["mix"]) - 1) < 1e-6
 
 
 def test_category_buffers():

@@ -16,8 +16,6 @@ python -m sarfoot.run --dataset ../SAREnv/sarenv_dataset/21 --size medium --team
 python -m sarfoot.run --point 11.150,46.065 --victim gatherer   # any point, no dataset
 python -m sarfoot.poa --point 11.150,46.065                                                        # Koester prior, no dataset
 python -m sarfoot.poa                                                                              # prior vs. SAREnv, Chegul dataset
-python -m sarfoot.agents --point 11.150,46.065 --victim hiker                                      # lost-person agents
-python -m sarfoot.clues --point 11.150,46.065 --clue message,11.158,46.071,h=2                     # the map after clues
 python -m tests.test_sarfoot              # the self-check (or pytest)
 ```
 

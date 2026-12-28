@@ -14,7 +14,6 @@ for the anchors and lines of a view.
 from __future__ import annotations
 import gzip
 import io
-import json
 import math
 import os
 import pickle
@@ -414,7 +413,7 @@ def _sector(ok):
     if ok.all():
         return 0, n
     i0 = int(np.argmin(ok))  # a failing direction: runs can't wrap past it
-    best, start, run_s, run = (0, 0), None, 0, 0
+    best, run_s, run = (0, 0), 0, 0
     for j in range(1, n + 1):
         k = (i0 + j) % n
         if ok[k]:
@@ -1210,7 +1209,6 @@ def find_pairs(grid: Grid, z, found, lengths=(15.0, 50.0), angles=(0.0, 90.0), s
         o = np.lexsort((mid, np.repeat(np.arange(len(nc)), nc)))  # each line's samples sorted, in place
         h_q[kc] = mid[o][first + np.round(H_PCT * (nc - 1)).astype(np.int64)]  # nearest rank
         if std:
-            f = t / L[kk]
             fail2 = ~(mid >= 2 * (ISA_LEASH_M + hamp[kk] / SAG_K))  # no data: fails
             sa2[kc] = np.maximum.reduceat(np.where(fail2 & (t < half), np.minimum(t + 1, half), 0), first)
             sb2[kc] = np.maximum.reduceat(np.where(fail2 & (t >= half), L[kk] - np.maximum(t - 1, half), 0), first)
@@ -1645,7 +1643,7 @@ def tile_heat(key, k_: Core, fall: Fall):
 
 def _tile_eval(k_, fall, thin_r, heat_only=False, ellipsoid=False):
     found, heat = evaluate(k_, fall, thin_r=thin_r, heat_only=heat_only, ellipsoid=ellipsoid)
-    g, (cx0, cy0, cx1, cy1) = k_.grid, k_.inner
+    g, (cx0, _, _, cy1) = k_.grid, k_.inner
     r0, c0 = int(g.ytop - cy1), int(cx0 - g.x0)
     h = heat[r0:r0 + TILE_M, c0:c0 + TILE_M]
     return found, h.reshape(TILE_M // 2, 2, TILE_M // 2, 2).max(axis=(1, 3)).astype(np.float16)

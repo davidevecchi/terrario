@@ -247,7 +247,7 @@ Worst regret over the scenarios (5000 evaluations, 5 seeds, mean ± sd), and the
 ## A population of lost persons (prototype)
 
 `scripts/people.py`: 3000 people, 40 generations, 3 seeds. The population evolves on three areas, and the table scores it on the
-fourth ([the model](Lost-person-prior.md#a-population-of-different-people-sarfootpopulation)). **Gap**: the sum of the total variation
+fourth (the model (removed: [Reproduce](#reproduce))). **Gap**: the sum of the total variation
 distances to the usual prior's shares per distance, elevation and category (0 is the best).
 
 | Model | 21 | 20 | 16 | 23 | mean gap | Koester's raw tables | map | within 300 m of the IPP | time |
@@ -271,7 +271,7 @@ within 300 m of the IPP.
 
 ## Clues: reweighting against evolution
 
-`scripts/clues.py`: simulate a person, hide the place, give the clues ([the model](Lost-person-prior.md#clues-sarfootclues)). 4000 walks, real areas. The persons
+`scripts/clues.py`: simulate a person, hide the place, give the clues (the model (removed: [Reproduce](#reproduce))). 4000 walks, real areas. The persons
 follow Koester's prior. **Same cost**: reweighting with as many walks as the evolution simulated. **Uncorrected**: reweighting
 without the Koester correction. The table gives the mean probability on the true place (3 × 3 cells), all cases.
 
@@ -324,6 +324,10 @@ The last column is the geometric mean over the cases, ± 1 standard error.
   base, a speed cap on the trails too, GWO in the set).
 
 ## Reproduce
+
+The prototypes (agents, population, clues, MAP-Elites, `coev`, GP, HGS, Lévy, `prize_legs`, `disk_prize`) are not in the code any more. For the lines with
+`hgs` or one of `scripts/bio_protos.py`, `elites.py`, `robust.py`, `people.py` and `clues.py`, use the last commit that has them: `git worktree add ../terrario-old 74893a3`.
+The page of the model of that time is there too (`wiki/Lost-person-prior.md`).
 
 ```bash
 cd sar-foot

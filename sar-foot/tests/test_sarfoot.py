@@ -3,7 +3,6 @@ import numpy as np
 from scipy.sparse.csgraph import dijkstra
 
 from sarfoot import ALGOS, Problem, synthetic
-from sarfoot.algos.levy import levy
 
 
 def gentle(n=50):
@@ -13,30 +12,13 @@ def gentle(n=50):
     return t
 
 
-def test_agents():
-    from sarfoot import agents
-    t = synthetic(n=50, seed=1)
-    for victim in ("hiker", "hunter", "dementia", "climber"):
-        m0, m1, m4 = agents.simulate(t, victim, n=300, pace=0.5, hours=(0.5, 1, 4))
-        for m in (m0, m1, m4):
-            assert np.isclose(m.sum(), 1) and (m >= 0).all()
-    d = t.distance_km()
-    assert (m0 * d).sum() <= (m4 * d).sum() + 1e-9  # they spread with time
-    try:
-        agents.simulate(t, "gatherer", n=10)  # Koester has no mobility table for it: no borrowed one
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("gatherer")
-
-
 def test_all():
     t = synthetic(n=50, seed=1)
     p = Problem(t, teams=3, hours=1.5, hubs=80, nodes="hubs")
     W = t.prob.shape[1]
     ub = p.bound()
     fit = {}
-    for name, algo in {**ALGOS, "levy": levy}.items():  # levy: the field rule, not compared, but valid routes
+    for name, algo in ALGOS.items():
         seqs = algo(p, rng=np.random.default_rng(0), evals=200)
         routes = p.expand(seqs)
         for cells, times in p.ground(routes):
@@ -48,7 +30,7 @@ def test_all():
         fit[name] = p.fitness(seqs)
         m = p.score(routes)
         assert m["pos"] <= ub["pos"] and m["disc"] <= ub["disc"], (name, m, ub)  # one cover: the bound is exact
-    for name in ("aco", "ga", "cc", "hgs", "climb"):  # seeded with greedy: never worse
+    for name in ("aco", "ga", "cc", "climb"):  # seeded with greedy: never worse
         assert fit[name] >= fit["greedy"] - 1e-12, (name, fit)
     assert fit["aco"] > fit["random"], fit
 
@@ -114,21 +96,6 @@ def test_sight():
     assert np.isclose(p.miss(ids, pd)[7], 0.1)
 
 
-def test_prize_legs():
-    """Legs that bend through rich ground: each tree's time is the sum of the steps along its own path, the routes
-    stay valid and under the bound."""
-    t = gentle()
-    p = Problem(t, teams=2, hours=1.0, hubs=30, nodes="hubs", prize_legs=True, disk_prize=True)
-    j = int(np.argmax(np.isfinite(p.T[0]) & (p.T[0] > 600)))  # a leg of more than 10 min
-    cells, times = p.path(0, j)
-    steps = np.r_[p.hubs[0], cells]
-    assert np.isclose(np.asarray(p.G[steps[:-1], steps[1:]]).sum(), times[-1], rtol=1e-5)
-    routes = p.expand(ALGOS["greedy"](p))
-    for cells, times in routes:
-        assert np.all(np.diff(times) > 0) and times[-1] <= p.budget and cells[-1] == cells[0]
-    assert p.score(routes)["disc"] <= p.bound()["disc"]
-
-
 def test_start_and_late():
     """The teams start on the trail cell with the least walk from the IPP, not on a cut-off one. late=1: the fitness is pos; late < 1: lower, by the discount."""
     from dataclasses import replace
@@ -183,13 +150,8 @@ def test_careful():
 
 def test_tasks_and_bio():
     """Search tasks: zones have a service walk, every route ends at its base within the budget; coevolution never
-    falls below its greedy seed; the NSGA-II front is non-dominated; each MAP-Elites plan is in its box; the GP rule is never below greedy on training."""
-    from dataclasses import replace
-
+    falls below its greedy seed; the NSGA-II front is non-dominated."""
     from sarfoot.algos import neighbour
-    from sarfoot.algos.coev import against, coev, values
-    from sarfoot.algos.gp import GREEDY, gp, plan
-    from sarfoot.algos.mapelites import STEP, features, mapelites, move
     from sarfoot.algos.nsga2 import nsga2
     p = Problem(synthetic(n=50, seed=1), teams=2, hours=1.5, hubs=60, nodes="tasks")
     assert (p.serv_t > 0).any() and (p.serv_t == 0).any()  # zones and trail stretches
@@ -212,34 +174,10 @@ def test_tasks_and_bio():
     other = next(j for j in range(p.n_ends, len(p.hubs)) if p.task[j] != p.task[h] and p.feasible([[j], []])[0])
     swaps = [neighbour(p, [[other], [h]], 0, "replace", 0, n) for n in range(30)]
     assert p.feasible([[h], [other]]) in swaps
-    # HGS: a clone has distance 0 and loses to an equally good plan that is different
-    from sarfoot.algos.hgs import biased, legs
-    assert legs(p, seqs) == legs(p, seqs[::-1]) != legs(p, [[], []])  # the same base: the teams' order does not count
-    b = biased([1.0, 0.9, 0.9, 0.8], np.array([[0, 0, 1, 1], [0, 0, 1, 1], [1, 1, 0, 1], [1, 1, 1, 0]], float), 1, 1)
-    assert b[2] < b[1]
     one, two = [ALGOS["climb"](p, evals=400) for _ in range(2)]  # deterministic
     assert one == two and p.fitness(one) >= p.fitness(ALGOS["greedy"](p))
     F = np.array([(-d, h) for _, d, h in nsga2(p, rng, evals=120, pop=12)])
     assert not any((F[i] <= F[j]).all() and (F[i] < F[j]).any() for i in range(len(F)) for j in range(len(F)))
-    grid = mapelites(p, rng, evals=120, pop=12)
-    assert len(grid) > 1 and max(e[1] for e in grid.values()) >= p.fitness(ALGOS["greedy"](p)) - 1e-12
-    for box, (s, *f) in grid.items():  # each plan is in its own box, with its own scores
-        assert np.allclose(f, features(p, s)) and box == (int(f[1] / STEP[0]), int(f[2] / STEP[1]))
-    q = Problem(replace(p.terrain, prob=p.terrain.prob[::-1] / p.terrain.prob.sum()), teams=2, hours=1.5, hubs=60)
-    assert move(p, p, one) == one
-    ends = lambda r, plan: [[(r.hubs[i], r.exit[i]) for i in s] for s in plan]
-    assert all(set(b) <= set(a) for a, b in zip(ends(p, one), ends(q, move(p, q, one))))
-    # coevolution against priors: the disc of each prior from one simulation; no worse than greedy, its first host
-    S = np.column_stack([p.prob, q.prob, (p.prob + q.prob) / 2])
-    v = values(p, S, one)
-    assert np.isclose(v[0], p.fitness(one)) and np.isclose(v[2], v[:2].mean())  # disc is linear in the prior
-    ref = np.maximum(v, values(p, S, ALGOS["greedy"](p)))
-    robust, y = coev(p, S, ref, rng, evals=120, pop=10)
-    worst = against(p, S, ref).fitness
-    assert worst(robust) >= worst(ALGOS["greedy"](p)) - 1e-12 and np.isclose(y.sum(), 1)
-    assert p.feasible(robust) == robust
-    tree, f = gp([p], rng, evals=60, pop=10)
-    assert f >= 1 - 1e-9 and p.fitness(plan(p, tree)) >= p.fitness(plan(p, GREEDY)) - 1e-12
 
 
 def test_stretches():
@@ -388,56 +326,6 @@ def test_hasty():
     assert kmh[~on].max() <= 2.0 + 1e-4 and kmh[on].max() > 4.0
 
 
-def test_plausible():
-    """The archive of behaviours: each explains the tables at least as well as the start, one per box of the mix."""
-    from sarfoot import agents
-    from sarfoot.algos.coev import scenarios
-    start = agents.PARAMS["hiker"]
-    v = agents._vec(start)
-    assert np.allclose(agents._vec(agents._par(v)), v)
-    f = lambda par: abs(par["pace"] - 0.5)  # says nothing about the mix: many boxes
-    found = agents.plausible(f, start, np.random.default_rng(0), evals=240)
-    assert len(found) > 5 and all(fv <= f(start) and f(par) == fv for par, fv in found)
-    assert len({tuple((np.array(par["mix"][1:]) / 0.2).astype(int)) for par, _ in found}) == len(found)
-    t = synthetic(n=50, seed=1)
-    t.category = np.zeros(t.prob.shape, np.uint8)
-    t.koester["radius_km"] = 0.7
-    S = scenarios(t, ("hiker",), (0.05,), n=300, behaviours=[par for par, _ in found[:3]])
-    assert len(S) == 4 and all(np.isclose(q.sum(), 1) for q in S.values())
-    assert len(scenarios(t, n=300)) == 16  # (4 raked maps, the straight one, 3 strategies) x 2 even shares
-
-
-def test_population():
-    """The evolving population: the genes stay in their bounds, a higher pull stops more people on high-PDEN ground, and the
-    evolved generation is no further from the target than the founders."""
-    from sarfoot import agents, population, prior
-    t = synthetic(n=50, seed=1)
-    rng = np.random.default_rng(0)
-    if t.category is None:
-        t.category = rng.integers(len(prior.CATEGORIES), size=t.prob.shape).astype(np.uint8)
-    x = population.founders(500, rng)
-    assert x.shape == (500, len(agents.GENES)) and (x >= population.G_LO).all() and (x <= population.G_HI).all()
-    best, log = population.evolve([t], rng, n=500, gens=6)
-    assert (best >= population.G_LO).all() and (best <= population.G_HI).all() and min(log) <= log[0]
-    pden = prior.pden("hiker")[t.category.ravel()]
-
-    def mean_pden(pull):
-        x[:, list(agents.GENES).index("pull")] = pull
-        (pos,), cell, gone, hours = agents._run(t, "hiker", 500, (None,), "temperate", 0, x)
-        assert np.isfinite(hours).all()
-        return pden[cell[pos[~gone]]].mean()
-
-    assert mean_pden(2.0) > mean_pden(0.0)
-    # the time moving starts when the person is lost, not at the IPP: who hikes 1 h first does not stop there
-    d = t.distance_km().ravel()
-    x[:, list(agents.GENES).index("before")] = 0
-    (p0,), cell, _, _ = agents._run(t, "hiker", 500, (None,), "temperate", 0, x)
-    x[:, list(agents.GENES).index("before")] = 1
-    (p1,), _, _, h1 = agents._run(t, "hiker", 500, (None,), "temperate", 0, x)
-    still = h1[:, 1] <= agents.PARAMS["hiker"]["min_h"] + 1e-9
-    assert still.any() and np.median(d[cell[p1[still]]]) > np.median(d[cell[p0[still]]])
-
-
 def test_bridge_and_tunnel():
     t = synthetic(n=50, seed=1)
     n = t.prob.shape[0]
@@ -507,23 +395,6 @@ def test_steep_ground():
     t.trail[:] = 0
     q = Problem(t, teams=1, hours=1.0, plan=False, starts=[(30, 10)])
     assert not steep[q.hubs[q.start_hub[0]]]
-
-
-def test_bridge_end():
-    """An agent with a bearing does not jump for ever between the two nodes (ground, bridge) at a bridge end: here every
-    other way out is behind it (it goes east, the ground ends there and the bridge goes back west)."""
-    from sarfoot import agents
-    t = synthetic(n=50, seed=1)
-    n = t.prob.shape[0]
-    t.elev[:] = 500.0
-    t.passable[:] = False
-    t.passable[25, :26] = True
-    t.trail[:] = 0
-    t.trail[25, :26] = 1
-    t.levels = [{"cells": np.arange(25 * n + 20, 25 * n + 26), "level": 1, "grade": 1}]
-    t.start = (25, 25)
-    par = {**agents.PARAMS["hiker"], "mix": (0, 0, 1)}
-    assert np.isclose(agents.simulate(t, "hiker", n=300, par=par)[0].sum(), 1)
 
 
 def test_rake():
@@ -783,51 +654,6 @@ def test_report_and_plots(tmp_path=None):
     poa.plot(t, t.prob, maps, parts, out / "poa.pdf", search=sp, plan=ALGOS["greedy"](sp), plan_name="greedy")
     poa.plot_easiest(t, out / "easiest.pdf")
     assert all((out / f).read_bytes()[:4] == b"%PDF" for f in ("poa.pdf", "easiest.pdf"))
-
-
-def test_clues():
-    from sarfoot import clues
-    t = synthetic(n=50, seed=1)
-    app = [clues.clue("app", (25, 36), 0.3), clues.clue("app", (25, 39), 0.8)]  # on the trail, east of the IPP
-    none = clues.posterior(t, [], n=1000)
-    assert not none["evolved"] and none["ess"] > 100 and np.isclose(none["map"].sum(), 1)
-    # the correction: with no clue, the map is Koester's
-    goal = clues._koester(t, "hiker", 90.0)[0]
-    far = [np.abs(clues.posterior(t, [], n=5000, koester=k)["map"] - goal).sum() / 2 for k in (True, False)]
-    assert far[0] < 0.2 and far[0] < far[1] / 2, far
-    one = clues.posterior(t, app[:1], n=2000, evolve=False)
-    assert one["map"][:, 30:].sum() > none["map"][:, 30:].sum() and one["ess"] < 2000
-    # the evolution samples the same posterior as many reweighted walks
-    ref, evo = clues.posterior(t, app, n=20000, evolve=False), clues.posterior(t, app, n=8000, evolve=True)
-    assert np.isclose(evo["w"].sum(), 1) and np.abs(ref["map"] - evo["map"]).sum() / 2 < 0.15
-    hyp = clues.hypotheses(ref, t.cell)
-    assert hyp[0][0] == np.unravel_index(ref["map"].argmax(), ref["map"].shape) and sum(p for _, p in hyp) <= 1 + 1e-9
-    # a precise, rare place: more walks that explain it than reweighting has
-    rare = [clues.clue("app", (12, 32), 1.0, sigma=20, false=1e-6)]
-    base, evo = (clues.posterior(t, rare, n=2000, evolve=e) for e in (False, True))
-    assert evo["support"] > 2 * base["support"], (base["support"], evo["support"])
-    # a certainly false clue says nothing
-    assert np.isclose(clues.posterior(t, [{**rare[0], "false": 1.0}], n=1000)["ess"], none["ess"])
-    north = clues.clue("voice", (10, 10), bearing=0.0)
-    assert clues.log_kernel(north, 20 * 50 + 10, 50, 30) > -0.01 and clues.log_kernel(north, 10 * 50 + 20, 50, 30) < -5
-
-
-def test_clue_text():
-    """--clue: a good text gives the cell; a bad one, or a place outside the area, stops with a message."""
-    from sarfoot import clues
-    t = synthetic(n=50, seed=1)
-    t.crs, t.bounds = "EPSG:32632", (660000.0, 5100000.0, 661500.0, 5101500.0)
-    lon, lat = (float(x) for x in t.to_wgs84(20, 30))
-    c = clues.parse(f"message,{lon},{lat},h=2,sigma=80", t)
-    assert c["at"] == (20, 30) and c["hours"] == 2 and c["sigma"] == 80
-    assert clues.parse(f"cell,{lon + 1},{lat}", t)["width"] == 180  # a mast can be outside
-    for bad in ("message", "message,x,46", f"message,{lon},{lat},h", f"message,{lon},{lat},h=x", f"message,{lon + 1},{lat}", f"ufo,{lon},{lat}",
-                f"message,{lon},{lat},sigma=0", f"message,{lon},{lat},false=0", f"voice,{lon},{lat}", f"message,{lon},{lat},h=-1"):
-        try:
-            clues.parse(bad, t)
-        except SystemExit:
-            continue
-        raise AssertionError(bad)
 
 
 if __name__ == "__main__":

@@ -30,9 +30,8 @@ Code: `sarfoot/problem.py`. One simulator scores every planner. So the compariso
    sighting is p · POD · Π(1 − POD of the earlier sightings of the cell) (Bayesian search, Stone 1975).
 
 ```python
-Problem(terrain, teams=4, hours=4.0, hubs=300, hub_m=150.0, starts=None, base=None, victims=None,
-        profile="hiker", search_kmh=2.0, sight=None, plan=True, prize_legs=False, disk_prize=False,
-        nodes="tasks", late=1.0)
+Problem(terrain, teams=4, hours=4.0, hubs=300, starts=None, base=None, profile="hiker",
+        search_kmh=2.0, sight=None, plan=True, nodes="tasks", late=1.0)
 ```
 
 - `starts`: one (row, col) per team. Default: the trail or road cell (of a grade that the profile can walk) with the least walk from the IPP, for all (a team comes by road or trail). If a team cannot walk
@@ -40,19 +39,10 @@ Problem(terrain, teams=4, hours=4.0, hubs=300, hub_m=150.0, starts=None, base=No
 - `late`: the worth of a find at the end of the budget, relative to a find now. Default: 1 (refer to [Metrics](#metrics)).
 - `base`: one (row, col) per team, where the team must be at the end of the budget. Default: its start. At a shift
   change, `starts` are the teams' positions and `base` is the base.
-- `victims`: flat cell indices, for the "found" metric.
 - `profile`: the rescuers' walk profile.
 - `search_kmh`: the speed cap off the trails. `None`: no cap.
 - `sight`: rows that replace rows of `SIGHT`, for example `{"wood": (30, 0.55)}` for a low-visibility subject. `"way"` is the POD floor on the trails.
 - `plan=False`: stop before the hub trees (GBs on a 10 m grid). The maps, the hubs and `bound()` stay.
-- `prize_legs=True`: a leg takes the path of least time / (1 + rate / price), not of least time. The rate is the gain
-  per second of walking into a cell (the bound's gain per second, averaged over the sight disk). The price is the
-  bound's gain per second of its last pass: the shadow price of search time. So the leg bends through rich ground
-  only where that pays, and the scale has no free parameter. The walking time along each tree comes from pointer
-  doubling (`_tree_time`).
-- `disk_prize=True`: a hub's prize is the detectable prior within its sight range R, not within the `hub_m` square.
-  `hub_m` still sets the spacing of the hubs.
-- Both are off by default: no gain on dataset 21 (refer to [Results](Results-archive.md#legs-and-hub-prize-older-code)).
 - `nodes="tasks"` (default): plan over search tasks (next section). `nodes="hubs"`: plan over hubs, the benchmark. `hubs` caps their number, by value. Every
   point task in the reach stays.
 
