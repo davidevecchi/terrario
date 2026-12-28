@@ -26,7 +26,7 @@ python -m tests.test_sarfoot              # the self-check (or pytest)
 
 - A foot team is slow, and cliffs and water stop it. So the budget never covers the area, and the search is a
   **team orienteering problem**: collect the most probability in the time.
-  [Foot search vs. UAV search](../wiki/Foot-search-vs-UAV.md)
+  [Why a foot search is different](../wiki/Search-problem.md#why-a-foot-search-is-different)
 - The terrain is a directed walking-time graph: Tobler × trail grade or cover, slope limits, bridges and tunnels. The
   model is in the engine (`mapengine.walk`), shared with the map. [Terrain and walk model](../wiki/Terrain-and-walk-model.md)
 - The prior is Koester's distance rings on the **walking-time** isochrones, times Jacobs' find density per category

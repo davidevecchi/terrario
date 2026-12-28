@@ -77,7 +77,6 @@ Run these suites one at a time: refer to "Memory" in [CLAUDE.md](../CLAUDE.md).
 | The words | [Glossary](../wiki/Glossary.md) | |
 | Italian cases | [Italian SAR cases](../wiki/Italian-SAR-cases.md) | `sar-foot/scripts/cases.py` |
 | Field use | [Field operations](../wiki/Field-operations.md) | |
-| Engine and sar-foot together | [Engine integration](../wiki/Engine-integration.md) | |
 | sar-foot code layout and tests | [Development](../wiki/Development.md) | `sar-foot/` |
 | Paper summaries | [sar-foot/docs/README.md](../sar-foot/docs/README.md) | |
 | Spotlines | [CLAUDE.md](../apps/spotlines/CLAUDE.md), [README](../apps/spotlines/README.md) | `apps/spotlines/` |

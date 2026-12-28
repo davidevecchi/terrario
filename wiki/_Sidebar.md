@@ -11,7 +11,6 @@
 
 **How it works**
 
-- [Foot search vs. UAV search](Foot-search-vs-UAV.md)
 - [Terrain and walk model](Terrain-and-walk-model.md)
 - [Lost-person prior](Lost-person-prior.md)
 - [Search problem and metrics](Search-problem.md)
@@ -27,6 +26,4 @@
 **Reference**
 
 - [Development](Development.md)
-- [Engine integration](Engine-integration.md)
-- [Trentino-Alto Adige](Trentino-Alto-Adige.md)
 - [References](References.md)

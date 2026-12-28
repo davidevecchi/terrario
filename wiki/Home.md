@@ -38,13 +38,13 @@ flowchart LR
 |---|---|
 | run it now | [Getting started](Getting-started.md) |
 | understand a word (IPP, POD, ROW…) | [Glossary](Glossary.md) |
-| understand the whole model | the five pages of "How it works", in the order of the sidebar: [start here](Foot-search-vs-UAV.md) |
+| understand the whole model | the four pages of "How it works", in the order of the sidebar: [start here](Terrain-and-walk-model.md) |
 | change the code or add a planner | [Development](Development.md), then [Planners](Planners.md#add-a-planner) |
 | edit the course report | [Commands: the course report](Commands.md#scriptsfinalpy-and-scriptsreportpy-the-course-report) |
 | find an idea for the next experiment | [Limits and next steps](Limits-and-next-steps.md), [Italian SAR cases](Italian-SAR-cases.md#where-bio-inspired-methods-fit) |
 | check that we did not try it already | [Results archive](Results-archive.md) |
 
-All the other pages: [Commands](Commands.md), [Field operations](Field-operations.md), [Engine integration](Engine-integration.md), [Trentino-Alto Adige](Trentino-Alto-Adige.md), [References](References.md).
+All the other pages: [Commands](Commands.md), [Field operations](Field-operations.md), [References](References.md).
 
 ## Where the code is
 

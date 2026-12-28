@@ -57,6 +57,9 @@ The tests use the synthetic scenario. They need no network and no dataset. They 
   rasterio: row 0 at the north edge. `terrain.py` flips between them.
 - The factors of the ground go in `engine/py/mapengine/data/walk_tables.json`, not in the code. What only a search team has (its pace, the sight range, the
   time of a check) is at the top of `sarfoot/problem.py`, with the source.
+- When the colours or the categories of the engine's SAREnv overlay change, bump `?v=` in `engine/js/catalog.js`:
+  browsers keep a tile for a day.
+- `mapengine.sar.CATEGORIES` follows the order of SAREnv's `FEATURE_PROBABILITIES`: sar-foot indexes its find tables with it.
 - Write the docs in simple, short sentences (ASD-STE100, about 70 % strict).
 - Results in the README and the wiki must come from a command that is written next to them.
 - A new word goes in the [Glossary](Glossary.md), a new option in [Commands](Commands.md).

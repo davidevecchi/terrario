@@ -61,4 +61,10 @@ How often each clue appears: [Italian SAR cases](Italian-SAR-cases.md#clues).
 
 Set `teams` from the real teams. The sight range R and the POD come from the cover (`SIGHT`, refer to
 [Search problem](Search-problem.md#sight-range-and-pod)). Change them with `sight=` for a subject that is hard to see. The team leaders can measure the AMDR in the field (Koester
-et al. 2004) and put it in as R. Refer to [Trentino-Alto Adige](Trentino-Alto-Adige.md).
+et al. 2004) and put it in as R. In Trentino, the teams are of the Soccorso Alpino e Speleologico Trentino
+(CNSAS); in Alto Adige, of CNSAS and the Bergrettungsdienst (BRD). Dense dwarf pine (mugo) and the Vaia windthrow are
+denser than any measured site: give them a lower R and POD with `sight=`.
+
+**Who coordinates** is not in this wiki. We found no official text of the provincial plan for missing persons. The notes in
+[sar-foot/docs](../sar-foot/docs/README.md#67-trentino-command-chain-ai-text-unverified) are unverified AI text: ask the
+provincial authorities before you use them.

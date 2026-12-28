@@ -52,8 +52,19 @@ python scripts/maps.py --dataset ../SAREnv/sarenv_dataset/21   # the map book, s
     SAREnv's loader crops with 30 m, but `from_sarenv` places the bins at their true size. With 30 m the map moved up
     to 20 m, and the heatmap over its log-normal pdf was wrong by up to 11 % near the IPP.
 - **A point without a dataset**: `--point lon,lat` (`sarfoot.run`, `sarfoot.poa`). The code builds the prior from OSM and ESA WorldCover.
-- **OSM**: a local Geofabrik extract is faster and stable: `python -m mapengine.osm download <region>`.
-- **Elevation**: Mapterhorn through the engine (z13–14), downloaded on demand into `~/.cache/mapengine`.
+- **OSM**: a local Geofabrik extract is faster and stable: `python -m mapengine.osm download <region>`. For a new SAREnv dataset, use
+  `scripts/make_dataset.py` with a local extract ([how](../SAREnv/README.md#local-osm-extract)): Overpass refuses SAREnv's
+  parallel queries in practice.
+- **Elevation**: Mapterhorn through the engine (z13–14), downloaded on demand into `~/.cache/mapengine`. The model needs 10–30 m
+  only, so it does not use the Trentino (PAT) or Bolzano LiDAR.
+
+## Test points
+
+| Name | lon, lat | Use |
+|---|---|---|
+| Povo (University of Trento) | 11.150, 46.065 | The default test point. The agent parameters were tuned here. |
+| Chegul peak (`chegul`) | 11.1861, 46.0501 | The default dataset of `sarfoot.poa` |
+| Val Gardena (SAREnv 21) | 11.63, 46.53 | The Alto Adige benchmark |
 
 ## Next
 
