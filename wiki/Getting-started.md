@@ -6,7 +6,7 @@ From zero to your first search plan. If a word is new, look in the [Glossary](Gl
 
 ```bash
 git lfs install      # once, before the clone: the SAREnv datasets are LFS files (~550 MB)
-git clone --recurse-submodules https://github.com/davidevecchi/terrario.git
+git clone -b bio-ai --recurse-submodules https://github.com/davidevecchi/terrario.git
 cd terrario
 ```
 

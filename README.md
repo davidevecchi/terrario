@@ -72,7 +72,7 @@ Disk: the SAREnv datasets that sar-foot uses take about 550 MB (all 60: 2.7 GB).
 
 ```bash
 git lfs install                          # once, before the clone: the SAREnv datasets are LFS files (~550 MB)
-git clone --recurse-submodules https://github.com/davidevecchi/terrario.git
+git clone -b bio-ai --recurse-submodules https://github.com/davidevecchi/terrario.git
 cd terrario
 python3.14 -m venv venv                  # any Python 3.11–3.14; check with: python3 --version
 source venv/bin/activate
