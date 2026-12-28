@@ -11,8 +11,6 @@ Notes for the target area.
   ([how](../SAREnv/README.md#local-osm-extract)): Overpass refuses SAREnv's parallel queries in practice.
 - **Lost-person types**: `--victim` (hiker, gatherer, hunter, climber, dementia, despondent, children, youth; refer to
   [Lost-person prior](Lost-person-prior.md)). Koester's and Jacobs' data are from the US. Jacobs' PDENs take out the share of each feature on the US terrain.
-- **Season**: in winter, set `max_slope=0.58` (30°) to keep teams out of avalanche terrain, and lower the hours for the
-  daylight.
 - **Teams**: in Trentino, the Soccorso Alpino e Speleologico Trentino (CNSAS); in Alto Adige, CNSAS and the
   Bergrettungsdienst (BRD). Set `teams` from their real teams. The sight range and the POD come from the cover; dense
   dwarf pine (mugo) and the Vaia windthrow are denser than any measured site, so give them a lower R and POD with

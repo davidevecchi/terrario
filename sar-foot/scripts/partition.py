@@ -1,6 +1,6 @@
 """The search tasks on a map: zones (Z), lines (L) and points (P), numbered by priority as CNSAS asks (1: the most probable).
 
-    python scripts/partition.py [--dataset DIR] [--cell 10] [--victim hiker] [--teams 4] [--hours 4]      # default: Chegul
+    python scripts/partition.py [--dataset DIR] [--victim hiker] [--teams 4] [--hours 4]      # default: Chegul
 
 The colour of a zone or line: the detectable prior per hour of search. Red circles: Koester's distances from the IPP (the
 quartiles inside the map). No planner runs. Writes OUT/partition.pdf (the lines are vectors: zoom in).
@@ -26,7 +26,6 @@ from sarfoot.poa import DEFAULT_DATASET
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--dataset", default=str(DEFAULT_DATASET))
-ap.add_argument("--cell", type=float, default=10.0)
 ap.add_argument("--victim", default="hiker", type=prior.victim_arg)
 ap.add_argument("--teams", type=int, default=4)
 ap.add_argument("--hours", type=float, default=4.0)
@@ -34,8 +33,8 @@ ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "out"
 args = ap.parse_args()
 victim, out = args.victim, Path(args.out)
 out.mkdir(parents=True, exist_ok=True)
-t = from_sarenv(args.dataset, "medium", cell=args.cell)
-m = prior.composite(prior.model(t, victim, True, prior.EPS, prior.HUB_POD, True)[0])  # as sarfoot.poa
+t = from_sarenv(args.dataset, "medium", f=1)
+m = prior.composite(prior.model(t, victim)[0])  # as sarfoot.poa
 p = Problem(replace(t, prob=m / m.sum()), args.teams, args.hours, plan=False)
 
 

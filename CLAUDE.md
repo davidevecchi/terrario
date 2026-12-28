@@ -58,4 +58,7 @@ DEM tiles, the SAREnv and walking overlays, `/cache/usage` and the folder's stat
 - sar-foot figures are optimized PDF by default: always write them with `sarfoot.plots.save(fig, out / "name.pdf", dpi)` (Ghostscript makes them
   small, if installed), not with `savefig`, no PNG copy. They go to `sar-foot/out/` (`--out`; not in git).
   Draw maps with `imshow`, which stays an image in the PDF; thousands of vector marks make the file slow. To look at one: `pdftoppm -png -r 80`.
+- The images of the wiki are the exception: PNG in `wiki/img/`, only from `scripts/wiki_images.py`.
+- Course report: the text is `sar-foot/report/report.tex` (IEEEtran, formal, for the professor); numbers only as `\N{key}` from `scripts/report.py`. The
+  wiki is informal, for the project group. Recommend `cc`. Only daylight and normal weather are in scope.
 - Do not edit upstream SAREnv code without need; when you do, add the change to the table at the top of `SAREnv/README.md`.

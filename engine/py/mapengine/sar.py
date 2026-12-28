@@ -231,9 +231,9 @@ BLOCK = 4  # walk cells a block (walk.step_speeds)
 MARGIN = 1  # blocks around the tile: the graph's knight moves reach 2 cells, so a block's steps see past the edge
 FAN = 0.45  # a fan's full radius, in blocks
 P_FULL = 3.0  # p (walk.step_fans) of a full-length fan: 3 x as likely as average
-# km/h -> viridis, up to Tobler's top speed (6 km/h at -5 %): a good trail or road, or an easy downhill, is the top
+# km/h -> YlGnBu (reversed), up to Tobler's top speed (6 km/h at -5 %): a good trail or road, or an easy downhill, is the top
 # (engine/js/catalog.js easiestOverlay: the same legend, a test checks it; sar-foot's plot uses it too)
-SPEED_STOPS = [(0, "#440154"), (1.5, "#3e4989"), (3, "#1f9e89"), (4.5, "#6ece58"), (6, "#fde725")]
+SPEED_STOPS = [(0, "#081d58"), (1.5, "#225ea8"), (3, "#41b6c4"), (4.5, "#c7e9b4"), (6, "#ffffd9")]  # YlGnBu reversed: slow dark
 
 
 def easiest_field(layers, cell, victim="hiker", k=BLOCK):

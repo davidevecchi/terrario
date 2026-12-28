@@ -2,7 +2,7 @@
 
 `sar-foot/docs/` holds the PDFs of Grøntved et al. (2025), Hashimoto et al. (2022, open access) and Jacobs (2015).
 [docs/README.md](../sar-foot/docs/README.md) summarises each document and says what sar-foot uses from it.
-`papers.md` has our reading notes on more papers. Koester's book (2008) and his 2023 slides are copyrighted, thus they
+`papers.md` has our reading notes on more papers. Koester's book (2008) and his 2023 slides are copyrighted, so they
 are not in git: put your own copies in `sar-foot/docs/` (git ignores `*Koester*.pdf`).
 
 - Grøntved, K. A. R. et al. (2025). SAREnv: An open-source dataset and benchmark tool for informed wilderness search
@@ -12,6 +12,8 @@ are not in git: put your own copies in `sar-foot/docs/` (git ignores `*Koester*.
 - Jacobs, M. (2015). Terrain based probability models for SAR. Mountain Rescue Association.
   https://mra.org/wp-content/uploads/2016/05/TerrainProbabilityModelsReport.pdf
 - Koester, R. J. (2008). *Lost Person Behavior*. dbS Productions.
+- Del Moral, P., Doucet, A., Jasra, A. (2006). Sequential Monte Carlo samplers. *Journal of the Royal Statistical
+  Society B* 68(3), 411–436. doi:10.1111/j.1467-9868.2006.00553.x
 - Tobler, W. (1993). Three presentations on geographical analysis and modeling. NCGIA Technical Report 93-1.
 - Stone, L. D. (1975). *Theory of Optimal Search*. Academic Press.
 - Berger, J. O. (1985). *Statistical Decision Theory and Bayesian Analysis*, 2nd ed. Springer (ε-contamination
@@ -41,7 +43,9 @@ are not in git: put your own copies in `sar-foot/docs/` (git ignores `*Koester*.
 - Koza, J. R. (1992). *Genetic Programming*. MIT Press.
 - Burke, E. K. et al. (2013). Hyper-heuristics: a survey of the state of the art. *Journal of the Operational Research
   Society* 64(12).
-- CNSAS (2010). Linee guida ricerca e soccorso persone disperse. Notiziario CNSAS n. 47.
+- Law 21 March 2001, no. 74, art. 1 (text in force from 14 October 2020): the CNSAS searches for missing persons in the mountains, and it directs the operation when several
+  bodies work together. https://www.normattiva.it/eli/id/2001/03/29/001G0129/CONSOLIDATED/20201014
+- CNSAS (2010). Linee guida ricerca e soccorso persone disperse. Insert to *Notizie del CNSAS* n. 1 (47), April 2010.
   https://www.cnsas.it/wp-content/uploads/2017/05/linee-guida-n.-47-pdf.pdf (cycles of 2–5 h; a dog unit searches
   5–7 ha in 2–3 h, a sweep line in 3–5 h; zone size and borders: p. 17; cut lines: Annex C)
 - Corpo Nazionale dei Vigili del Fuoco (2021). Procedura operativa TAS: ricerca persona. (Zones, paths and points;

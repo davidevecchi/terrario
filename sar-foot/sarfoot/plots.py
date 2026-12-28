@@ -99,7 +99,7 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     """2 x 3. Top: Koester's category of each cell (mapengine.sar.COLORS), the elevation (10 m contours) and the slope
     (the victim's slope limit as a line). Bottom, from model()'s parts: the category factor per cell (prior.pden: Jacobs'
     PDEN fitted to Koester's find shares; no distance or time, before the raking), Koester's ring mass on the equal-area walking distance
-    (prior.ring_mass), and the product: the prior (after the hub search with --hub-pod), as the sum of the three levels (a bridge
+    (prior.ring_mass), and the product: the prior, as the sum of the three levels (a bridge
     outlined in white, a tunnel in black). sarenv (base is SAREnv's heatmap): the second row, before the model's: SAREnv's own output in the
     same order: its feature map, its log-normal f(d) on each cell (the straight distance) and its heatmap.
     Every map is in times more likely than average (its density over its mean in the circle: 1 = average); the SAREnv row is SAREnv's own maps (sarenv_parts)
@@ -109,9 +109,9 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     from mapengine.sar import COLORS
     from matplotlib.cm import ScalarMappable
     from matplotlib.colors import (
+        FuncNorm,
         LightSource,
         ListedColormap,
-        FuncNorm,
         Normalize,
     )
     from matplotlib.patches import Circle, Patch
@@ -153,7 +153,6 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
     H, W = category.shape
     own = ax[1 + sarenv]  # the model's row: after SAREnv's
     radial = parts["radial"][:H * W].reshape(H, W)  # the ground nodes: the cells
-    searched = bool((parts["hub"] < 1).any())  # --hub-pod: the distance and the product after it
     pf = parts["factor"][:H * W].reshape(H, W)  # the plain category factor (pden()): it has no distance or time
 
     def dens(y, nodata=False):  # times more likely than average: the map over its mean in the circle (1 = average); nodata: 0 in the circle is NaN (no data)
@@ -162,10 +161,8 @@ def plot(terrain, base, mod, parts, path, victim="hiker", sarenv=False, relief=T
 
     # (row, col, map, title): every map in times more likely than average
     panels = [(1 + sarenv, 0, dens(pf), "Features: category factor" + (" x relief" * relief)),
-              (1 + sarenv, 1, dens(radial * parts["hub"][:H * W].reshape(H, W)),
-               "Distance: walking rings" + (", after hub search" * searched)),
-              (1 + sarenv, 2, dens(cb), "Product: agent end points" if agents else
-               f"Product: prior{', after hub search' * searched}")]
+              (1 + sarenv, 1, dens(radial), "Distance: walking rings"),
+              (1 + sarenv, 2, dens(cb), "Product: agent end points" if agents else "Product: prior")]
     if sarenv:  # SAREnv's own maps (sarenv_parts), times one constant each
         feat, dist, heat = sarenv_parts(terrain)
         panels += [(1, 0, dens(feat, True), "SAREnv features"),

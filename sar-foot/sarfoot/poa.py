@@ -2,9 +2,9 @@
 
 Baseline: SAREnv's heatmap (--dataset), or the same Koester prior on the straight distance (--point).
 
-python -m sarfoot.poa --cell 10                  # the default dataset: Chegul (make_dataset.py chegul 11.1861 46.0501)
-python -m sarfoot.poa --dataset ../SAREnv/sarenv_dataset/povo --cell 10
-python -m sarfoot.poa --point 11.150,46.065 --cell 10 --victim gatherer
+python -m sarfoot.poa                            # the default dataset: Chegul (make_dataset.py chegul 11.1861 46.0501)
+python -m sarfoot.poa --dataset ../SAREnv/sarenv_dataset/povo
+python -m sarfoot.poa --point 11.150,46.065 --victim gatherer
 """
 import argparse
 from dataclasses import replace
@@ -25,7 +25,7 @@ def wquantile(x, w, qs):
     return np.interp(qs, cum / cum[-1], x.ravel()[o])
 
 
-def report(terrain, base, mod, victim="hiker", parts=None, hub_pod=prior.HUB_POD):
+def report(terrain, base, mod, victim="hiker", parts=None):
     """The mass per category (Koester, baseline, model), the distances, and how far the two maps are apart."""
     ma, mb = base / base.sum(), mod / mod.sum()
     sh = prior.shares(victim)
@@ -44,9 +44,6 @@ def report(terrain, base, mod, victim="hiker", parts=None, hub_pod=prior.HUB_POD
           f"   model mass where the baseline has none {mb[ma == 0].sum():.1%}")
     print(f"the circle ({k['radius_km']:g} km) holds {held:.0%} of Koester's finds: the rest of the world (ROW) is {1 - held:.0%}"
           " (pp. 77, 313); every share below is of the circle")
-    if hub_pod and parts:
-        print(f"hub (soft, R {min(prior.quantiles(*env)[0], prior.HUB_KM):g} km) searched with POD {hub_pod:g} at the IPP:"
-              f" the prior is after it (p. 318), and the ROW is {parts['row']:.0%}")
     print(f"distance quantiles (km) 25/50/75/95: Koester in the circle {np.round(prior.ppf(qs * held, *env), 2)}"
           f"  straight: baseline {np.round(wquantile(d, ma, qs), 2)}  model {np.round(wquantile(d, mb, qs), 2)}"
           + (f"  equal-area: model {np.round(wquantile(parts['r'][parts['inside']], parts['p'][parts['inside']], qs), 2)}"
@@ -77,14 +74,11 @@ def main():
     ap.add_argument("--size", default="medium", choices=SIZES)
     ap.add_argument("--env", default="mountainous", choices=["mountainous", "flat"], help="with --point")
     ap.add_argument("--climate", default="temperate", choices=["temperate", "dry"], help="with --point")
-    ap.add_argument("--cell", type=float, default=10.0)
     ap.add_argument("--victim", default="hiker", type=prior.victim_arg, help="Koester's category, or a blend: hunter:0.5,despondent:0.5")
     ap.add_argument("--elapsed", type=float, metavar="H", help="hours since the person was last seen: draws how far a walker can be (for the containment, p. 78)")
     ap.add_argument("--relief", action=argparse.BooleanOptionalAction, default=True,
                     help="times Jacobs' relief factor: low and high points (elevation rank in 2 km), mixed by the status (hiker x2.25, x1.71; default on)")
     ap.add_argument("--eps", type=float, default=prior.EPS, help="share spread evenly over the reachable cells")
-    ap.add_argument("--hub-pod", type=float, default=prior.HUB_POD,
-                    help="POD at the IPP of the reflex hub search before the planners (0: none, the prior before any search)")
     ap.add_argument("--model", default="raked", choices=["agents", "raked"],
                     help="the walking-distance prior (right of the baseline): Monte Carlo agents (route, random, direction) or the raked fit")
     ap.add_argument("--pace", type=float, help="agents: share of the walking speed (default: fitted to Koester's median distance)")
@@ -99,18 +93,18 @@ def main():
     if not (a.dataset or a.point):
         a.dataset = str(DEFAULT_DATASET)
     if a.dataset:
-        terrain = from_sarenv(a.dataset, a.size, cell=a.cell)
+        terrain = from_sarenv(a.dataset, a.size, f=1)
         base = terrain.prob  # SAREnv's heatmap
     else:
         lon, lat = map(float, a.point.split(","))
-        terrain = from_point(lon, lat, a.size, a.cell, a.env, a.climate, victim=a.victim)
-        base = prior.composite(prior.model(terrain, a.victim, False, a.eps, a.hub_pod, a.relief)[0])  # the straight distance
-    maps, parts = prior.model(terrain, a.victim, True, a.eps, a.hub_pod, a.relief)  # its parts: the factor panels in both modes
+        terrain = from_point(lon, lat, a.size, a.env, a.climate, a.victim, f=1)
+        base = prior.composite(prior.model(terrain, a.victim, False, a.eps, a.relief)[0])  # the straight distance
+    maps, parts = prior.model(terrain, a.victim, True, a.eps, a.relief)  # its parts: the factor panels in both modes
     if a.model == "agents":  # the agents' map in the product panel only, not in the baseline
         from . import agents
         none = np.full(terrain.prob.shape, np.nan)
         maps = {-1: none, 0: agents.simulate(terrain, a.victim, 60000, a.pace, [None], seed=a.seed)[0], 1: none}
-    report(terrain, base, prior.composite(maps), a.victim, parts if a.model == "raked" else None, a.hub_pod)
+    report(terrain, base, prior.composite(maps), a.victim, parts if a.model == "raked" else None)
     if a.elapsed:
         far = parts["t"] > a.elapsed * 3600
         print(f"a walker can be at most at the {a.elapsed:g} h isochrone; {parts['p'][far].sum():.0%} of the prior is past it"
@@ -119,13 +113,13 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     model = prior.composite(maps)
     search = Problem(replace(terrain, prob=model / model.sum()), a.teams, a.hours, profile=a.rescuer)
-    plan = ALGOS["climb"](search, np.random.default_rng(a.seed), evals=a.evals)  # the default planner (wiki Planners)
+    plan = ALGOS["cc"](search, np.random.default_rng(a.seed), evals=a.evals)  # the default planner (wiki Planners)
     plot(terrain, base, maps, parts, out / "poa.pdf", a.victim, sarenv=bool(a.dataset), relief=a.relief,
-         elapsed=a.elapsed, agents=a.model == "agents", search=search, plan=plan, plan_name="hill climbing")
+         elapsed=a.elapsed, agents=a.model == "agents", search=search, plan=plan, plan_name="CC")
     plot_easiest(terrain, out / "easiest.pdf", a.victim)
     print(f"wrote {out}/poa.pdf, easiest.pdf")
     if a.cross:
-        cross(terrain, base, np.nan_to_num(maps[0]), a.rescuer, a.teams, a.hours, a.evals, a.seed)
+        cross(terrain, base, model, a.rescuer, a.teams, a.hours, a.evals, a.seed)
 
 
 if __name__ == "__main__":

@@ -51,16 +51,21 @@ def _net(terrain, profile):
         H, W = terrain.prob.shape
         cell = np.concatenate([np.arange(H * W), terrain.level_nodes()[0]])
         rc = np.column_stack(np.divmod(cell, W)).astype(np.float32)
-        trail = np.concatenate([terrain.trail.ravel() > 0, np.ones(len(cell) - H * W, bool)])  # bridges and tunnels: ways
+        grade = terrain.trail.ravel()
+        way = (grade > 0) & (grade <= walk.Profile.get(profile).max_grade)  # a harder trail is off-trail ground, as in walk.graph
+        trail = np.concatenate([way, np.ones(len(cell) - H * W, bool)])  # bridges and tunnels: ways
         _NET.clear()  # one terrain at a time
         _NET[key] = nbr, tm, cell, rc, trail, terrain.elev.ravel()[cell].astype(np.float32)
     return _NET[key]
 
 
-def _run(terrain, victim, n, hours, climate, seed, par, pace=None, track=None):
+def _run(terrain, victim, n, hours, climate, seed, par, pace=None, track=None, life=None):
     """(node of each agent at the end, or at each of hours), node -> cell, who left the circle, and per agent (the hours moved once
     lost, the time moving that was drawn).
-    par: one dict for all (PARAMS), or a row of GENES per agent. track: a list that gets each step (agents, nodes, times s)."""
+    par: one dict for all (PARAMS), or a row of GENES per agent. track: a list that gets each step (agents, nodes, times s).
+    life: None: all chance is drawn from seed. Else the chance of each agent: "u" (quantile of the time moving), "bearing" (rad
+    from north), and optional "noise" (n, steps; uniform; the steps after them are drawn) and "ratio" (fixes sums[0] / sums[1],
+    thus a walk does not depend on the other agents). It gets "sums"."""
     v = prior.VICTIMS.get(victim, {"mobility": None})  # a blend has no agents
     mob = (climate == "dry" and v.get("mobility_dry")) or v["mobility"]
     if mob is None or victim not in PARAMS:
@@ -72,13 +77,14 @@ def _run(terrain, victim, n, hours, climate, seed, par, pace=None, track=None):
     rng = np.random.default_rng(seed)
     W = terrain.prob.shape[1]
     nbr, tm, cell, rc, trail, z = _net(terrain, v["profile"])
-    T = np.interp(rng.random(n), [0, *prior.Q, 1], [0, *mob, 1.5 * mob[-1]]) * 3600  # ponytail: tail past the 95 % is a guess
+    u = rng.random(n) if life is None else life["u"]
+    T = np.interp(u, [0, *prior.Q, 1], [0, *mob, 1.5 * mob[-1]]) * 3600  # ponytail: tail past the 95 % is a guess
     T = np.maximum(T, (PARAMS[victim] if genes is not None else par)["min_h"] * 3600)
     if genes is None:
         kind = rng.choice(3, n, p=par["mix"])
     pden = np.ones(len(cell)) if genes is None or terrain.category is None else \
         np.maximum(prior.pden(victim)[terrain.category.ravel()[cell]], 0.1)  # not 0: nobody walks for ever
-    th = rng.uniform(0, 2 * np.pi, n)
+    th = rng.uniform(0, 2 * np.pi, n) if life is None else life["bearing"]
     goal = np.column_stack([np.sin(th), np.cos(th)]).astype(np.float32)
     pos = np.full(n, terrain.start[0] * W + terrain.start[1])
     far = np.hypot(*(rc - rc[pos[0]]).T) * terrain.cell / 1000 > terrain.koester["radius_km"]  # per node
@@ -87,8 +93,10 @@ def _run(terrain, victim, n, hours, climate, seed, par, pace=None, track=None):
     lost, sums = np.zeros(n), np.zeros(2)  # lost: s moved once lost; sums: of it, of used (their ratio keeps Koester's time moving)
     hop = np.zeros(n, bool)  # the last step was onto or off a bridge or tunnel, in one cell (it takes no time)
     snaps = [pos.copy() for _ in hours]
-    alive = np.arange(n)
+    alive, step_no = np.arange(n), -1
+    noise, ratio = (None, None) if life is None else (life.get("noise"), life.get("ratio"))
     while alive.size:
+        step_no += 1
         p, nb = pos[alive], nbr[pos[alive]]
         here = cell[nb] == cell[p][:, None]
         early = t[alive] < lead[alive]
@@ -115,12 +123,13 @@ def _run(terrain, victim, n, hours, climate, seed, par, pace=None, track=None):
             w = np.where(speed > 0, w, -np.inf)
             w = np.exp(w - np.maximum(w.max(1, keepdims=True), -1e9))  # all 0: no way on
         cum = np.cumsum(w, 1)
-        j = np.minimum((cum < (rng.random(alive.size) * cum[:, -1])[:, None]).sum(1), nb.shape[1] - 1)
+        dice = rng.random(alive.size) if noise is None or step_no >= noise.shape[1] else noise[alive, step_no]
+        j = np.minimum((cum < (dice * cum[:, -1])[:, None]).sum(1), nb.shape[1] - 1)
         a = np.arange(alive.size)
         t_new = t[alive] + dt[a, j]
         step = np.where(early, 0, dt[a, j])
         cost = step if genes is None else step * pden[p] ** genes[alive, 6]
-        spent = used[alive] + cost * (sums[0] / sums[1] if sums[1] > 0 else 1)
+        spent = used[alive] + cost * (ratio or (sums[0] / sums[1] if sums[1] > 0 else 1))
         ok = (cum[:, -1] > 0) & (spent <= T[alive])  # the others stop where they are
         idx = alive[ok]
         pos[idx], t[idx], used[idx], hop[idx] = nb[a, j][ok], t_new[ok], spent[ok], here[a, j][ok]
@@ -138,6 +147,8 @@ def _run(terrain, victim, n, hours, climate, seed, par, pace=None, track=None):
                 m = idx[t[idx] <= h * 3600]
                 s[m] = pos[m]
         alive = idx
+    if life is not None:
+        life["sums"] = sums
     return [pos if h is None else s for s, h in zip(snaps, hours)], cell, gone, np.column_stack([lost, T]) / 3600
 
 
@@ -253,13 +264,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--point", required=True, help="lon,lat of the IPP")
     ap.add_argument("--victim", default="hiker", choices=list(PARAMS))
-    ap.add_argument("--cell", type=float, default=30.0)
     ap.add_argument("--size", default="large", choices=SIZES,
                     help="the area: Koester's distance quartile or 95 pct as the radius")
     ap.add_argument("--n", type=int, default=20000)
     ap.add_argument("--tune", type=int, default=0, metavar="EVALS", help="fit the parameters first (about 3 s each)")
     a = ap.parse_args()
-    terr = from_point(*map(float, a.point.split(",")), size=a.size, cell=a.cell, victim=a.victim)
+    terr = from_point(*map(float, a.point.split(",")), size=a.size, victim=a.victim)
     par = PARAMS[a.victim]
     if a.tune:
         par, fb = tune(terr, a.victim, a.tune)

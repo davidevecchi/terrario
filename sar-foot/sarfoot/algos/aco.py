@@ -1,7 +1,8 @@
 """MAX-MIN Ant System (Stutzle & Hoos 2000) for the team orienteering problem.
 
-Why it fits a foot search best: the search space is a graph (trails, passes, valleys) and a route is a
-sequence of choices on it, which is what ants build. The pheromone tau[i, j] learns which hub-to-hub
+The search space is a graph (trails, passes, valleys) and a route is a sequence of choices on it, which is what ants
+build. On the search tasks it is still behind the GA and CC, and slower (wiki Results): an ant chooses among all the
+tasks that it can reach, about 500. The pheromone tau[i, j] learns which hub-to-hub
 legs good plans share; the heuristic eta (prize per hour, discounted at arrival) keeps each choice
 sensible; the teams share one 'taken' set, so the ants of one colony split the area between the teams.
 ls: the iteration best improves itself with local search (as many evaluations as the ants) before it deposits:

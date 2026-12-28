@@ -1,0 +1,261 @@
+% The course report. Official IEEE class (IEEEtran, conference mode). Edit the text here.
+% The numbers are not in this file: \N{key} reads numbers.tex, which scripts/report.py writes together with tab_pos.tex,
+% tab_front.tex and the figures. Build: python scripts/report.py, or upload the folder out/final to Overleaf.
+\documentclass[conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[T1]{fontenc}
+\usepackage{cite,amsmath,amssymb,graphicx,booktabs,multirow,xcolor,url}
+\usepackage{algorithm,algpseudocode}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+\newcommand{\N}[1]{\ifcsname N@#1\endcsname\csname N@#1\endcsname\else\errmessage{numbers.tex has no key #1}\fi}
+\newcommand{\pct}{\,\%}
+\input{numbers}
+\graphicspath{{./}}
+
+\begin{document}
+
+\title{Evolving the Routes of Foot Teams\\that Search for a Lost Hiker\N{draft}}
+\author{\IEEEauthorblockN{\todo{Name Surname, Name Surname, Name Surname}}
+\IEEEauthorblockA{\textit{Bio-Inspired Artificial Intelligence}, University of Trento\\
+\todo{name.surname}@studenti.unitn.it}}
+\maketitle
+
+\begin{abstract}
+When a hiker is lost in the mountains, a few foot teams have a few hours to search a large area. We model this task as a team
+orienteering problem on real Alpine terrain, with a probability map of the lost person. We compare a genetic algorithm (GA), cooperative
+co-evolution (CC) and an ant colony (ACO) with a greedy planner and with hill climbing (HC), under the same number of fitness evaluations, on
+\N{areas} areas. CC has the best mean probability of success, \N{cc-gain}\pct{} above greedy. However, most of its gain over plain HC comes from one
+operator, a greedy fill of the time left. Against HC with the same operator, CC keeps a lead of \N{cc-lead} points, which is not statistically significant, and
+the GA has no advantage. In a second experiment, NSGA-II trades the probability of success against the time that the rescuers spend off the trails. Its fronts
+are better than those of a weighted HC on \N{hv-better} of \N{areas} areas: with a quarter of the off-trail time of the CC plans, it keeps \N{keep-quarter}\pct{} of their
+probability of success.
+\end{abstract}
+
+\begin{IEEEkeywords}
+search and rescue, team orienteering problem, cooperative co-evolution, genetic algorithm, ant colony optimization, NSGA-II
+\end{IEEEkeywords}
+
+\section{Introduction}
+The coordinator of a mountain search must decide where each foot team goes, and in which order. We chose this scenario for two reasons: it is a real
+task in Trentino-Alto Adige, and a better plan needs no new equipment.
+
+SAREnv \cite{sarenv} is an open benchmark for this search with drones. A foot team is different. It is slow, cliffs and water stop it, it walks fast
+only on trails, and it must return to its base. The task is therefore a \emph{team orienteering problem} \cite{top}: visit the places that give the most
+value within a time limit. The problem is NP-hard, a plan is a set of sequences, and the value of a place depends on what the other teams already
+searched. There is no gradient. These properties suit evolutionary and swarm methods, but a simple method can also be sufficient. We study two questions:
+\begin{enumerate}
+\item With the same number of fitness evaluations, do the population methods find better plans than a greedy planner and than HC with the same operators?
+\item Can NSGA-II offer the coordinator a useful trade-off between the probability of success and the exposure of the rescuers?
+\end{enumerate}
+
+\section{Related Work}
+% To write: 4 to 6 sentences. Read each source before you cite it. Candidates (the first two have notes in sar-foot/docs):
+% - Ant colony optimization for path planning in search and rescue operations, EJOR 2022 (notes: docs/README.md, 6.1): a moving target, visibility
+% - Hashimoto et al. 2022, Scientific Reports 12, 5873: an agent-based model of lost persons (docs/README.md, 4)
+% - Ke, Archetti, Feng 2008, Computers & Industrial Engineering 54(3): ants for the team orienteering problem
+% - Vidal et al. 2012, Operations Research 60(3): hybrid genetic search for vehicle routing
+% End with what is new here: foot teams, real terrain, the tasks of the Italian guidelines, and a baseline with the same operators.
+\todo{To write: path planning for search and rescue (ACO with visibility, UAV planners), metaheuristics for the team orienteering problem, models of lost
+persons, and the difference to this work. The source file lists the candidates.}
+
+\section{Problem Formulation}
+\textbf{Terrain.} Each area is a grid of \N{cell}\,m cells with elevation, land cover, cliffs, water, and the trails and roads of OpenStreetMap. A
+team walks at Tobler's speed \cite{tobler}, slower on hard trails. Off the trails it searches at 2\,km/h or less, and never on slopes above 40$^\circ$.
+
+\textbf{Probability map.} Koester's statistics \cite{koester} give the distance of lost hikers from the last known point, and Jacobs \cite{jacobs} gives the
+terrain features near which they are found. We apply the distances to the walking times. The map covers the circle that contains half of the cases.
+
+\textbf{Tasks.} As the guidelines of the Italian mountain rescue (CNSAS) prescribe \cite{cnsas}, we divide each area into three types of tasks (Fig.~\ref{fig:map}a):
+\emph{zones} (Z) between trails, ridges and streams, which a team sweeps in lanes in at most 2 hours; \emph{lines} (L), stretches of a trail, stream or power
+line; and \emph{points} (P) to check, such as huts. We keep 300 tasks per area: all P in reach, and the Z and L with the most value. A \emph{plan} $S$ gives each
+of the 4 teams a sequence of tasks. Each task has one owner, and each team returns within 4 hours. A repair step removes the tasks that violate these rules.
+
+\textbf{Probability of success (POS).} A searcher sees a person in cell $c$ from up to 82\,m in the open and 30\,m in a wood, and then detects the person with
+probability $d_c$ between 0.55 and 0.83, from field experiments \cite{sweep,pod}. At a point that a team checks, $d_c = 1$. If $m_c$ teams see cell $c$, the first objective is
+\begin{equation}
+F(S) = \sum_c p_c \left[ 1 - (1 - d_c)^{m_c} \right],
+\end{equation}
+where $p_c$ is the probability that the person is in the cell. We report $F$ as a share of an upper bound from search theory \cite{stone}, which ignores the walks
+between places, so no plan can reach 100\pct{}. The bound itself is \N{bound}\pct{} of the probability in the circle.
+
+\textbf{Exposure.} The second objective, $E(S)$, is the number of team-hours off the trails, a proxy of the risk for the rescuers. It is not a full risk
+model: a meadow counts as much as a steep wood.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{map}
+\caption{Tasks and plans in the centre of Val Gardena (area 21), for 4 teams and 4 hours. (a) The tasks; in brackets, their number in the whole area. (b) A CC plan:
+\N{plan-cc}. (c) A plan of the NSGA-II front with at most 1 hour off the trails: \N{plan-low}; it keeps \N{low-pos}\pct{} of the POS of (b) with \N{low-off}\pct{} of its
+exposure. Bottom: the activity of each team over time. Violet: the probability map. Map data \textcopyright{} OpenStreetMap contributors.}
+\label{fig:map}
+\end{figure*}
+
+\section{Methods}
+All methods share the tasks, the simulator, the greedy initial plan and four moves: \emph{drop}, \emph{insert}, \emph{replace} and \emph{reverse}. Insert and
+replace can take a task from another team. \emph{Greedy} gives each team in turn the task with the most value per hour. Table~\ref{tab:methods} lists the settings.
+
+\begin{table}[t]
+\caption{Methods and Settings}
+\label{tab:methods}
+\centering\footnotesize
+\begin{tabular}{@{}lp{0.74\columnwidth}@{}}
+\toprule
+Method & Settings \\
+\midrule
+HC & (1+1) scheme: one random move per evaluation, kept if the plan improves \\
+HC + fill & The same, with the greedy fill after each move \\
+GA & Memetic; 30 plans, 2 elites, tournament of 3, one-point crossover per team, one move as mutation, greedy fill \\
+CC & One population of 10 routes per team, greedy fill \\
+ACO & MAX--MIN Ant System; 20 ants, $\alpha = 1$, $\beta = 2$, $\rho = 0.1$, local search on the best ant \\
+NSGA-II & 30 plans, the operators of the GA, crowding distance \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{GA.} An individual is a complete plan. After crossover and mutation, the greedy rule fills the time left. In each generation, the best plan also improves by
+local search, which makes the GA memetic \cite{memetic}. Plain HC does not have the fill. We therefore add \emph{HC + fill} and use it as the
+reference of all tests: only then can a difference be attributed to the population.
+
+\textbf{CC} \cite{cc}. The problem decomposes naturally, with one population per team. A route is evaluated inside the \emph{context}, the best plan so far: it takes
+its tasks from the other teams, and the greedy fill gives them new ones (Algorithm~\ref{alg:cc}).
+
+\begin{algorithm}[t]
+\caption{Cooperative co-evolution of the routes}
+\label{alg:cc}
+\footnotesize
+\begin{algorithmic}[1]
+\State $\mathit{context} \gets$ the greedy plan
+\State $X_k \gets$ routes of team $k$ in the greedy plan and in 9 random plans
+\While{evaluations are left}
+  \ForAll{teams $k$}
+    \For{$i = 1, \dots, 9$}
+      \State $r_i \gets$ crossover of two tournament winners of $X_k$
+      \State $S_i \gets \mathit{context}$ with $r_i$ for team $k$, one random move, fill
+      \State fitness of $r_i \gets F(S_i)$
+    \EndFor
+    \State $\mathit{context} \gets$ the best plan so far
+    \State $X_k \gets$ the route of the $\mathit{context}$ and the 9 new routes
+  \EndFor
+  \State $\mathit{context} \gets$ 10 steps of HC from the $\mathit{context}$
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{ACO} \cite{mmas}. Each ant builds a plan task by task, guided by the pheromone between two tasks and by the value per hour. Only the best ant deposits pheromone, within fixed limits.
+
+\textbf{NSGA-II} \cite{nsga2} maximizes $F$ and minimizes $E$. The fill applies to only half of the children, and seven \emph{careful greedy} plans join the initial population: in
+six of them each team spends at most $2, 1, \dots, 1/16$ hours off the trails, and the last one never leaves the trails. The baseline, \emph{weighted HC}, maximizes $F - wE$ for ten
+weights $w$, with the same initial plans, fill and total number of evaluations.
+
+\section{Experimental Setup}
+\textbf{Areas.} We chose the methods and their settings on four Alpine areas of SAREnv (21, 20, 16, 23). Six more areas are \emph{unseen}: two places
+near Trento (Chegul, Povo) and the first four random points in Trentino-Alto Adige with a trail within 300\,m (R1--R4). For NSGA-II the unseen areas are not a clean test, because we evaluated its first
+version on all areas.
+
+\textbf{Runs and tests.} Each run has \N{evals} fitness evaluations, with \N{seeds} seeds per area. Within an area, we compare the seeds of two methods with the Mann--Whitney test. Over
+the areas, we compare the means with the Wilcoxon signed-rank test. All $p$ values have Holm's correction, and the significance level is 0.05. We compare the
+fronts by hypervolume: the best $F$ within $E$ hours, averaged from $E = 0$ to the exposure of the greedy plan.
+
+\section{Results}
+\subsection{Validation of the Simulator}
+An independent program computes $F$ from the distances between the routes and all cells, and agrees with the simulator on all areas (difference below $10^{-9}$). On ten small instances
+(7 places, 2 teams, 2 hours) we enumerated all plans. With 1000 evaluations, HC reaches \N{opt-climb}\pct{} of the optimum on average, HC + fill
+\N{opt-fill}\pct{}, the GA \N{opt-ga}\pct{}, CC \N{opt-cc}\pct{}, ACO \N{opt-aco}\pct{} and greedy \N{opt-greedy}\pct{}.
+
+\subsection{Single Objective: Probability of Success}\label{sec:pos}
+\begin{table}[t]
+\caption{Probability of Success, in \% of the Upper Bound}
+\label{tab:pos}
+\centering\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\input{tab_pos}
+
+\vspace{2pt}
+\parbox{\columnwidth}{Mean $\pm$ standard deviation of \N{seeds} seeds. Bold: the best mean. $^{+}$, $^{-}$: significantly better or worse than HC + fill. $p$: the same comparison
+over the areas. Below the first line: the unseen areas.}
+\end{table}
+
+The methods differ (Table~\ref{tab:pos}; Friedman test, $p$ \N{friedman}). CC has the highest mean on \N{cc-first} of \N{areas} areas, and its POS is \N{cc-gain}\pct{} higher than that of greedy.
+
+\textbf{The fill explains most of the gain.} CC is \N{cc-plain} points better than plain HC, but the fill alone gives \N{fill-gain} of these points ($p = \N{p-climb}$). Against HC + fill, CC keeps a lead of \N{cc-lead} points, which is
+not significant on any area nor over the areas ($p = \N{p-cc}$). The lead is similar on the unseen areas (\N{lead-new}) and on the other four (\N{lead-old}). The GA is level with HC + fill (\N{ga-diff}
+points, $p = \N{p-ga}$). ACO is significantly worse on \N{aco-worse} areas, never better, and the slowest method: \N{s-aco}\,s per run, against \N{s-cc}\,s for CC. Fig.~\ref{fig:curves} shows that CC and HC + fill are level up to about 2000 evaluations; then HC, which holds a single plan, stagnates slightly earlier.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{curves}
+\caption{POS of the best plan so far: the mean over all areas and seeds. All methods start from the greedy plan.}
+\label{fig:curves}
+\end{figure}
+
+\textbf{Effect of a time discount.} SAREnv discounts each detection by its time: after four hours it is worth 5\pct{} of an immediate one. With this fitness, the population
+methods lose their advantage: CC is level with HC + fill (\N{late-cc} points, $p = \N{late-p-cc}$), and the GA (\N{late-ga}, $p = \N{late-p-ga}$) and ACO (\N{late-aco}, $p = \N{late-p-aco}$) are worse. A probable reason is that mostly the first tasks
+count, and greedy already chooses them well. We know no data that support such a strong discount, so our main fitness has none.
+
+\subsection{Two Objectives: Success and Exposure}
+\begin{table}[t]
+\caption{Hypervolume of the Fronts (Mean of \N{seeds} Seeds)}
+\label{tab:front}
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\input{tab_front}
+
+\vspace{2pt}
+1: the upper bound with no exposure. Bold: the best.
+\end{table}
+
+NSGA-II has a higher hypervolume than weighted HC on \N{hv-better} of \N{areas} areas (Table~\ref{tab:front}). The difference is significant on \N{hv-sig} areas and over the areas ($p = \N{hv-p}$), but small:
+\N{hv-diff} on average. With a quarter of the exposure of the CC plans, NSGA-II keeps \N{keep-quarter}\pct{} of their POS (\N{keep-quarter-range}\pct{}), and with half of it \N{keep-half}\pct{} (Fig.~\ref{fig:fronts}). Without a limit on the
+exposure, CC is the better choice: the best POS of NSGA-II is \N{nsga-below}\pct{} lower.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fronts}
+\caption{Best POS within a given exposure. Left: area 21, median of the seeds; band: all seeds of NSGA-II. Right: NSGA-II on each area, relative to CC. White circles: CC restricted to the trails. Squares: CC.}
+\label{fig:fronts}
+\end{figure}
+
+\textbf{Plans restricted to the trails.} We also ran CC with no route off the trails. These plans keep \N{trails}\pct{} of the POS of the unrestricted CC plans (\N{trails-range}\pct{}) with no exposure. At zero exposure NSGA-II keeps only
+\N{keep-zero}\pct{}. The cause is a limit of our encoding: between two tasks a team always takes the fastest walk, which often leaves the trail.
+
+\section{Difficulties and Solutions}
+\begin{enumerate}
+\item \textbf{A weak baseline.} Our first HC did not have the fill. Against it, CC was significantly better on \N{old-better} of \N{areas} areas, and we concluded that evolution was the better method. After we gave HC the same operator, most of the gain disappeared.
+\item \textbf{A first NSGA-II below its baseline.} It was worse than weighted HC on \N{first-worse} areas (``first'' in Table~\ref{tab:front}), because the fill adds off-trail zones to every child. We now fill half of the children and add the careful plans to the initial population. With a tenth of the exposure of the CC plans, it now
+keeps \N{tenth-now}\pct{} of their POS, against \N{tenth-first}\pct{} before.
+\item \textbf{A fitness that hides the differences.} We started with SAREnv's discount, and all methods were level. We removed the discount for the reason in Section~\ref{sec:pos}, but after we saw this result. For this reason we report both.
+\end{enumerate}
+
+\section{Discussion}
+\textbf{Use in a real search.} The model follows the CNSAS guidelines \cite{cnsas} for the borders and the size of the zones and for the search of paths and huts. It differs in three points. It does not plan the \emph{containment}, the watch on the roads and trails
+by which the hiker can leave the area. It maximizes the total POS, but the guidelines ask to cover all primary zones first: the CC plans see \N{primary}\pct{} of the most probable half of the map. And a team gets \N{tasks} tasks at once, not one. A plan is therefore a proposal to the coordinator.
+
+\textbf{Limitations.} The check of a hut takes no time, a sweep has no turns, and there is no walk from the road; these points make $F$ optimistic. The person does not move, and the map does not use clues such as a phone position. The map contains half of
+the cases, so the probability to find the person in one shift is \N{chance}\pct{}. We have no data of real searches to validate this value.
+
+\textbf{Lessons learned.} First, a fair baseline needs the same operators, not only the same evaluations; otherwise an operator can look like an algorithm. Second, the fitness function is a decision about the problem, and it can hide or show the value of a method. Third, an operator that helps one objective can
+harm another. Fourth, unseen areas do not reveal a weak baseline: the gain of CC was the same there.
+
+\section{Conclusions}
+For a single objective, the operators matter more than the population: CC has the best mean, but HC with the same greedy fill is only \N{cc-lead} points behind, and our tests cannot separate them. For two objectives, NSGA-II offers a set of trade-offs and is slightly better than weighted HC. A plan
+restricted to the trails is a strong alternative, with \N{trails}\pct{} of the POS of CC and no exposure. The next steps are a choice between the fastest walk and the trail walk inside NSGA-II, the containment, the clues, and a second shift that starts from the result of the first one.
+
+\section*{Contributions}
+\todo{To complete: the name of each member, and what each member did.}
+
+\begin{thebibliography}{10}
+\bibitem{sarenv} K. A. R. Gr\o ntved \emph{et al.}, ``SAREnv: An open-source dataset and benchmark tool for informed wilderness search and rescue using UAVs,'' \emph{Drones}, vol. 9, no. 9, art. 628, 2025.
+\bibitem{top} I-M. Chao, B. L. Golden, and E. A. Wasil, ``The team orienteering problem,'' \emph{Eur. J. Oper. Res.}, vol. 88, no. 3, 1996.
+\bibitem{tobler} W. Tobler, ``Three presentations on geographical analysis and modeling,'' NCGIA, Tech. Rep. 93-1, 1993.
+\bibitem{koester} R. J. Koester, \emph{Lost Person Behavior}. dbS Productions, 2008.
+\bibitem{jacobs} M. Jacobs, ``Terrain based probability models for SAR,'' Mountain Rescue Association, 2015.
+\bibitem{cnsas} CNSAS, ``Linee guida ricerca e soccorso persone disperse,'' insert to \emph{Notizie del CNSAS}, no. 1 (47), Apr. 2010.
+\bibitem{sweep} R. J. Koester, D. C. Cooper, J. R. Frost, and R. Q. Robe, \emph{Sweep Width Estimation for Ground Search and Rescue}. US Coast Guard, 2004.
+\bibitem{pod} R. J. Koester, ``Land search and rescue probability of detection: New sweep width values, correction factors, models, and detection model validation,'' \emph{J. Search Rescue}, vol. 4, no. 1, 2020.
+\bibitem{stone} L. D. Stone, \emph{Theory of Optimal Search}. Academic Press, 1975.
+\bibitem{memetic} P. Moscato, ``On evolution, search, optimization, genetic algorithms and martial arts,'' Caltech, C3P Rep. 826, 1989.
+\bibitem{cc} M. A. Potter and K. A. De Jong, ``A cooperative coevolutionary approach to function optimization,'' in \emph{PPSN III}, LNCS 866, 1994.
+\bibitem{mmas} T. St\"utzle and H. H. Hoos, ``MAX--MIN Ant System,'' \emph{Future Gener. Comput. Syst.}, vol. 16, no. 8, 2000.
+\bibitem{nsga2} K. Deb, A. Pratap, S. Agarwal, and T. Meyarivan, ``A fast and elitist multiobjective genetic algorithm: NSGA-II,'' \emph{IEEE Trans. Evol. Comput.}, vol. 6, no. 2, 2002.
+\end{thebibliography}
+\end{document}

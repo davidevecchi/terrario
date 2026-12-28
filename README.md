@@ -3,8 +3,16 @@
 terrario is a monorepo for outdoor maps. It holds a shared map engine, two web apps that use it, and the
 search-and-rescue (SAR) research of the **resq** project.
 
-The main contribution of resq is **sar-foot**: route planners for foot search teams in mountain terrain. The
-[wiki](wiki/Home.md) tells how it works.
+The main contribution of resq is **sar-foot**: it plans the routes of foot teams that search for a lost person in the mountains.
+
+![The search tasks, and two plans for four teams, in Val Gardena](wiki/img/plan.png)
+
+| You are here for… | Go to |
+|---|---|
+| the search-and-rescue project | the [wiki](wiki/Home.md), then [Getting started](wiki/Getting-started.md) |
+| the map engine | [Run the terrario engine](#run-the-terrario-engine), [engine/README.md](engine/README.md) |
+| the web apps | [apps/README.md](apps/README.md) |
+| the code: what depends on what | [docs/MAP.md](docs/MAP.md) |
 
 ## Repository structure
 
@@ -53,6 +61,7 @@ Each app has a symlink `engine -> ../../engine`. Thus an app loads the engine's 
 | `git-lfs` | any | the SAREnv datasets (`SAREnv/sarenv_dataset/*/features.geojson`); install it before the clone |
 | `ffmpeg` | any | `python -m sarfoot.video` only |
 | Node.js | 20 or later | the engine JS tests only |
+| `tectonic` or `latexmk` | any | the PDF of the course report only (or use Overleaf) |
 
 On Fedora: `sudo dnf install osmium-tool git-lfs ffmpeg nodejs`. On Debian/Ubuntu: `sudo apt install osmium-tool
 git-lfs ffmpeg nodejs`.
@@ -118,7 +127,7 @@ All apps need the engine server.
 cd sar-foot
 python -m sarfoot.run                                            # synthetic scenario, no data needed
 python -m sarfoot.run --dataset ../SAREnv/sarenv_dataset/21      # Val Gardena (Alto Adige)
-python -m sarfoot.poa --point 11.150,46.065 --cell 10            # Koester prior around Povo, no dataset
+python -m sarfoot.poa --point 11.150,46.065                      # Koester prior around Povo, no dataset
 ```
 
 Refer to [sar-foot/README.md](sar-foot/README.md) and the [wiki](wiki/Home.md).

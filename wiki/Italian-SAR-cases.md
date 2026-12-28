@@ -77,13 +77,13 @@ Reproduce all the tables: `python scripts/cases.py` from `sar-foot/`.
 
 ### Limits: read them before you use a number
 
-- **The sample is not random.** The press writes more about long and fatal cases. Thus the share of the dead (44 %) is **much too high**. Do not put it in the prior.
+- **The sample is not random.** The press writes more about long and fatal cases. So the share of the dead (44 %) is **much too high**. Do not put it in the prior.
   Even the best archive is partial: we have 30 Veneto cases for 2025, and CNSAS Veneto counts 71 searches in that year [5].
 - **The regions are not equal.** The archives have very different sizes ([cases by region](#cases-by-region)). The number of cases says nothing about the risk in a region.
-- **A clue that the text does not name can exist.** Thus the clue rates are lower bounds. Many news texts are short: 40 % of the cases name no clue. The long releases of CNSAS Veneto name
+- **A clue that the text does not name can exist.** So the clue rates are lower bounds. Many news texts are short: 40 % of the cases name no clue. The long releases of CNSAS Veneto name
   more (vehicle 41 %, phone 41 %), so the true rates are probably nearer to those.
-- `area` in `led` is also the code when the text says only that the teams found the person. Thus its share is an upper bound.
-- A long case has a long text, thus more clues. Do not read "more clues, more deaths" as a cause.
+- `area` in `led` is also the code when the text says only that the teams found the person. So its share is an upper bound.
+- A long case has a long text, so more clues. Do not read "more clues, more deaths" as a cause.
 - `led` and `category` are the judgement of one coder. Nobody coded the cases a second time.
 - The intervals are Wilson's 95 % intervals. They hold the sampling error only, not the errors above.
 
@@ -107,7 +107,7 @@ Reproduce all the tables: `python scripts/cases.py` from `sar-foot/`.
 - The VVF numbers include towns, rivers and lakes. The Commissioner's numbers are mostly persons who left by choice. Neither describes a
   hiker in the mountains.
 - The same search can be in the CNSAS and in the VVF totals. Do not add them.
-- In Veneto, "typically" the family gives the alarm towards the evening [5]. Thus the first shift is often a night shift.
+- In Veneto, "typically" the family gives the alarm towards the evening [5]. So the first shift is often a night shift.
 
 ### VVF open data: the search call-outs by place
 
@@ -129,7 +129,7 @@ The VVF publishes its rescues by month, province and type of place [15]. We adde
 
 - **The season**: 42 % of the call-outs in woods and mountains are in August (12 %), September (14 %) and October (16 %). February has 4 %. This fits the mushroom season.
 - **A call-out is not a search.** One search can have many call-outs: Veneto has 1,420 per year here, and CNSAS Veneto counts 71–85 searches. Use the shares, not the totals.
-- About 18 % of the rows are exact copies of another row. The rows have no number, thus we cannot say if they are errors. We kept them.
+- About 18 % of the rows are exact copies of another row. The rows have no number, so we cannot say if they are errors. We kept them.
 - The totals are higher than the yearbook's in the table above, because the yearbook counts by cause and this set by type of rescue. We left out 2025 and 2026: the files look incomplete.
 - Valle d'Aosta and Trentino-Alto Adige are not in the data.
 
@@ -221,14 +221,14 @@ had already flown over (sn-165156). Two hikers were found well after more than t
 | **Dog indication** | 27 | 6 % | 4–9 % | 5 % | 7 % |
 | **Camera** | 4 | 1 % | 0–2 % | 0 % | 1 % |
 
-- The phone rows overlap, thus they do not add up to 32 %. The phone was off, lost or absent in 31 cases, and it only rang in 12. An IMSI flight had no hit in 8.
+- The phone rows overlap, so they do not add up to 32 %. The phone was off, lost or absent in 31 cases, and it only rang in 12. An IMSI flight had no hit in 8.
 - "Object or trace" includes poles, rucksacks, clothes, a bicycle, slide marks, snowshoe tracks, and the signature in a summit or hut book.
 
 | Types of clue in one case | 0 | 1 | 2 | 3 or more |
 |---|---|---|---|---|
 | Share | 40 % | 40 % | 15 % | 5 % |
 
-**The mix depends on the category.** The hikers (n 181): phone 45 %, vehicle 28 %, object 13 %. The elderly (n 59): vehicle 12 %, witness 12 %, phone 8 %, dog 8 %, object 5 %. Thus a confused person is a search with
+**The mix depends on the category.** The hikers (n 181): phone 45 %, vehicle 28 %, object 13 %. The elderly (n 59): vehicle 12 %, witness 12 %, phone 8 %, dog 8 %, object 5 %. So a confused person is a search with
 dogs, voices and questions to the neighbours, not with a phone.
 
 ### What led to the place
@@ -264,7 +264,7 @@ A vehicle is a common clue, but it is not in this table: it gives the start (the
 | 4 | **The body is below the path**, in a gully or on a ledge | 8061, 8121, 9196, 9576, 9619; fr-34460 | a path cell with POD 0.83 says nothing about the ground 80 m below it |
 | 5 | **Fog, night and snow** stop the helicopter and the drones | 8213, 9206, 9256, 9706 | the plan must change when a window opens |
 | 6 | **Searched ground must be searched again**, on foot or later | 9188, 9256; T4598, T5879; sn-165156, fr-23839 | a memory of who searched, how, and when |
-| 7 | **A confused person does not answer** and hides in brambles or a stream bed near home | 8652, 9360, 9424 | a low POD near the IPP, thus repeated passes |
+| 7 | **A confused person does not answer** and hides in brambles or a stream bed near home | 8652, 9360, 9424 | a low POD near the IPP, so repeated passes |
 | 8 | **Clues conflict, or come late**: witnesses, objects moved by passers-by | 8860, 9449, 9619 | weights for the clues, not yes or no |
 | 9 | **The search stops too early**, or does not know when to stop | 9505 (stopped after some hours without a trace, started again at night) | ROW with scenarios |
 | 10 | **False alarms** | 8851, 9274, 9279, 9734 | "the person is not here" is a real hypothesis |
@@ -275,7 +275,7 @@ Nearly a quarter of the finds with a known time take 24 h or more. These long ca
 ## Where bio-inspired methods fit
 
 The lecture numbers are those of the course (`BioAI/Theory/`). For each proposal we name the simpler method that it must beat. In
-sarfoot, all the route optimizers reach about half of the bound ([Results](Results.md)). Thus a better optimizer is not the first need.
+sarfoot, all the route optimizers reach only 46–64 % of the bound ([Results](Results.md)). So a better optimizer is not the first need.
 
 | | Proposal | Problems | Method (lecture) | Must beat | Value |
 |---|---|---|---|---|---|
@@ -291,7 +291,10 @@ sarfoot, all the route optimizers reach about half of the bound ([Results](Resul
 
 ### 1. Clues as an inverse problem
 
-Today a clue is one line in [Field operations](Field-operations.md#4-clues): multiply the prior near the clue. That ignores the time and the
+**Done**: `sarfoot.clues` ([model](Lost-person-prior.md#clues-sarfootclues), [test](Results-archive.md#clues-reweighting-against-evolution)). Steps 1 to 4 are in the code. In the
+test, the evolution did not beat the reweighting, so it is an option. The text below is the proposal.
+
+To multiply the prior near a clue ignores the time and the
 order of the clues. The right question is: **which walks explain the car, the 15:00 cell and the signature together?**
 
 1. **Start with no evolution.** Run `agents.simulate` and weight each agent by the product of its clue likelihoods. The weighted stops are the
@@ -325,7 +328,7 @@ fades when the person can move or when the snow melts. The TAS procedure does th
 
 ### 4. Drones that look for a phone
 
-This is a continuous problem with a noisy signal, thus it fits PSO much better than routes do. Each drone measures the signal, shares its best place, and moves. The swarm can also hold a relay link in a valley.
+This is a continuous problem with a noisy signal, so it fits PSO much better than routes do. Each drone measures the signal, shares its best place, and moves. The swarm can also hold a relay link in a valley.
 
 - The need is real. An IMSI hit was in 24 of the 427 cases, and the first place was not always exact (9449, 9620).
 - With one drone, a Bayes grid over the source position is simpler and better. The swarm needs at least three.
@@ -343,7 +346,7 @@ The planner gives routes to equal foot teams. A search leader decides something 
 
 ### 6. Stress test with bad clues
 
-`scripts/robust.py` already evolves plans against priors ([Results](Results.md#competitive-coevolution-prototype)). Give the opponent the clues: it chooses a false witness, a cell on the wrong side, a late car. It must stay plausible, thus limit it to the
+`scripts/robust.py` already evolves plans against priors ([Results](Results-archive.md#competitive-coevolution-prototype)). Give the opponent the clues: it chooses a false witness, a cell on the wrong side, a late car. It must stay plausible, so limit it to the
 error types of the table above. The result is a rule for how much to trust a clue, and a test for proposal 1.
 
 ### 7–9. Later, or not
@@ -355,10 +358,10 @@ error types of the table above. The result is a rule for how much to trust a clu
 
 ### Order of work
 
-1. The likelihood of each clue type and the reweighting of the agents (the baseline of proposal 1). No new algorithm.
+1. Done (`sarfoot.clues`): the likelihood of each clue type and the reweighting of the agents (the baseline of proposal 1).
 2. The fall scenario from the DEM and the paths.
-3. The simulated test with the clue rates of this page.
-4. Evolution with niches, **only if** step 3 shows that the weights collapse.
+3. Done (`scripts/clues.py`), on Chegul and 21: the simulated test with the clue rates of this page. Next: more areas, and the time to the find with a plan.
+4. Done: evolution with niches. The weights collapse with precise clues, but the evolution does not give a better map.
 5. In parallel: ask CNSAS and the VVF for the "STATISTICA SAR" records.
 
 ## Sources

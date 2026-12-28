@@ -25,6 +25,10 @@ flowchart TB
         prior --> problem
         prior --> agents
         agents --> population
+        population --> clues
+        prior --> clues
+        problem --> poa
+        problem --> video
         problem --> algos
         algos --> run
         prior --> poa
@@ -69,7 +73,10 @@ Run these suites one at a time: refer to "Memory" in [CLAUDE.md](../CLAUDE.md).
 | Lost-person prior | [Lost-person prior](../wiki/Lost-person-prior.md) | `sarfoot/prior.py`, `poa.py`, `agents.py` |
 | Search problem, sight range, metrics | [Search problem](../wiki/Search-problem.md) | `sarfoot/problem.py` |
 | Planners | [Planners](../wiki/Planners.md) | `sarfoot/algos/` |
-| Results and their commands | [Results](../wiki/Results.md) | `sar-foot/scripts/` |
+| Commands and options | [Commands](../wiki/Commands.md) | `sarfoot/`, `sar-foot/scripts/` |
+| Results (final), and the older ones | [Results](../wiki/Results.md), [Results archive](../wiki/Results-archive.md) | `sar-foot/scripts/` |
+| Course report | [report.tex](../sar-foot/report/report.tex) | `sar-foot/scripts/report.py`, `report_data.py`, `final.py` |
+| The words | [Glossary](../wiki/Glossary.md) | |
 | Italian cases | [Italian SAR cases](../wiki/Italian-SAR-cases.md) | `sar-foot/scripts/cases.py` |
 | Field use | [Field operations](../wiki/Field-operations.md) | |
 | Engine and sar-foot together | [Engine integration](../wiki/Engine-integration.md) | |

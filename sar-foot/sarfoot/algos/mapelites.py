@@ -7,7 +7,6 @@ fills the time left), half from one move on one parent, with no fill: only these
 boxes with few hours off the trails. Returns {box: (plan, disc, off-trail h, first-hour share)}.
 move takes a plan to a new prior (after a clue). There, a climb from the archive's best plan is not better than one from
 greedy (wiki Results)."""
-import numpy as np
 
 from . import population, random_neighbour, splice, vary
 from .nsga2 import off_trail_h

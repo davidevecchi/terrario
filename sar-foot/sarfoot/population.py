@@ -8,21 +8,27 @@ from .agents import GENES, PARAMS
 G_LO, G_HI = np.array([*GENES.values()], float).T
 
 
-def founders(n, rng, victim="hiker"):
-    """n people (rows of GENES): Hill's strategies as Koester gives them, with noise. Their shares: Hashimoto et al. 2022, hikers
+def strategies(victim="hiker"):
+    """(rows of GENES, their shares): Hill's strategies as Koester gives them. The shares: Hashimoto et al. 2022, hikers
     (random .055, route .377, direction .559, view enhancing .006; staying put is Koester's mobility of 0 h)."""
     p = PARAMS[victim]
     x = [[2, p["persist"], 0, 0, p["uphill"]], [2, p["persist"], 0, 8, p["uphill"]], [0, 0, p["focus"], 0, p["uphill"]], [2, 0, 0, 0, 4]]
     x = np.array([[*r, p["pace"], 0.5, 0] for r in x], float)
     share = np.array([.055, .377, .559, .006])
-    x = x[rng.choice(4, n, p=share / share.sum())] + rng.normal(0, 0.1, (n, len(G_LO))) * (G_HI - G_LO)
+    return x, share / share.sum()
+
+
+def founders(n, rng, victim="hiker"):
+    """n people (rows of GENES): strategies() with noise."""
+    x, share = strategies(victim)
+    x = x[rng.choice(4, n, p=share)] + rng.normal(0, 0.1, (n, len(G_LO))) * (G_HI - G_LO)
     x[:, 7] = rng.uniform(0, 2, n)  # before: no source
     return np.clip(x, G_LO, G_HI)
 
 
 def target(terrain, victim="hiker"):
-    """The usual prior before the hub search (prior.model): Koester's tables, adapted to the ground of this area."""
-    m = prior.composite(prior.model(terrain, victim, hub_pod=0)[0])
+    """The usual prior (prior.model): Koester's tables, adapted to the ground of this area."""
+    m = prior.composite(prior.model(terrain, victim)[0])
     return m / m.sum()
 
 

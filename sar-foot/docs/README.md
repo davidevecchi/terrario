@@ -9,9 +9,10 @@ The Koester book has its own report: `koester-lost-person-behavior-report.md`.
 | `2008-Koester_Lost-Person-Behavior.pdf` | Book | 420 | `koester-lost-person-behavior-report.md` |
 | `2023-Koester_LPB-slides.pdf` | Slides | 33 | section 2 |
 | `TerrainProbabilityModelsReport.pdf` | Report (Jacobs, 2015) | 31 | section 3 |
-| `s41598-022-09502-4.pdf` | Paper (Hashimoto et al., 2022) | 12 | section 4 |
+| `2022-Hashimoto_agent‑based-LPB.pdf` | Paper (Hashimoto et al., 2022) | 12 | section 4 |
 | `2025-Grontved_SAREnv.pdf` | Paper (Grøntved et al., 2025) | 18 | section 5 |
 | `papers.md`, `papers.pdf` | Reading notes | 22 (PDF) | section 6 |
+| `../out/report.pdf` (generated) | Our course report (Dec 25, 2026) | 4 | section 7 |
 
 All sources were read in full, except book pages 371–400 (index and end notes).
 Values marked `?` are doubtful (OCR or an unreadable chart).
@@ -317,3 +318,54 @@ so the command post adds drones. The drones see a thermal trace at 07:00 and the
 
 Baselines (lawnmower, spiral, greedy); the heuristic η; synthetic or mined data; WiSARD and the thermal datasets; `inspyred`; the unclear MILP formulation of OSPV;
 two empty headings ("Pheromone updates with restarts", the "marine / drones" list).
+
+## 7. Our course report: *Evolving the Routes of Foot Teams that Search for a Lost Hiker* (2026)
+
+The text is `report/report.tex` (IEEE class). `scripts/final.py` makes the data and `scripts/report.py` the numbers, the figures and the PDF ([how](../../wiki/Commands.md#scriptsfinalpy-and-scriptsreportpy-the-course-report)).
+The result tables are in the wiki: [Final experiments](../../wiki/Results.md#final-experiments). This section has only the argument and the main numbers.
+
+**The numbers are older than the code** (Dec 25: 30 m cells). The PDF says "Draft" in its title until `final.py` runs again. Do not cite a number before that.
+
+**Problem.** A team orienteering problem: 4 teams, 4 hours, 300 tasks per area (zones Z, lines L, points P), and each team comes back to its base. Two questions: do population methods beat a greedy planner and
+a hill climber with the same evaluations, and does NSGA-II give a useful choice between the find and the exposure of the rescuers?
+
+**Method**
+
+- Find (maximize): F(S) = Σ_c p_c · [1 − (1 − d_c)^(m_c)]. p_c: the prior in cell c; d_c: the POD, 0.55–0.83, and 1 at a checked point; m_c: the number of teams that see c. F is a share of Stone's upper bound, which ignores the walks.
+- Exposure (minimize): E(S) = the team-hours off the trails.
+- All methods have the same tasks, simulator, greedy start and four moves (drop, insert, replace, reverse). 5000 evaluations, 10 seeds, 10 areas (4 for tuning, 6 unseen).
+- Tests: Mann–Whitney for one area, Wilcoxon over the areas, Holm's correction, limit 0.05.
+
+```text
+CC:  context = greedy plan;  X[k] = 10 routes of team k
+     repeat: for each team k:
+                 9 times: route = crossover(two tournament winners of X[k])
+                          plan  = fill(move(context with route for k));  fitness(route) = F(plan)
+                 context = best plan so far;  X[k] = context's route + the 9 new routes
+             context = 10 climbing steps from context
+```
+
+**Key numbers**
+
+| Result | Value | Page |
+|---|---|---|
+| Mean F: greedy, climb, climb + fill, GA, CC, ACO (% of the bound) | 50.4, 55.0, 56.5, 56.4, 56.9, 55.6 | 2 |
+| CC against climb + fill | +0.4 points, p = 0.059: not significant | 3 |
+| The greedy fill alone, against the plain climb | +1.5 points, p = 0.008 | 3 |
+| Hypervolume: NSGA-II, weighted climb | 0.526, 0.515 (better on 9 of 10 areas, p = 0.004) | 3 |
+| NSGA-II with a quarter of the exposure of CC | 93 % of the find of CC | 3 |
+| CC only on the trails | 89 % of the find of CC | 3 |
+| The chance to find the person in one shift (CC) | 9–21 % | 4 |
+
+**Lessons** (p. 4): a fair baseline needs the same operators, not only the same evaluations. The fitness can hide or show the value of a method: with SAREnv's discount, CC has no gain. An operator that helps one objective can block
+the other one: the fill adds zones off the trails to the plans of NSGA-II. Unseen areas do not show a weak baseline.
+
+**Limits** (p. 4): the person does not move, the map holds half of the cases, no approach walk, no time for the check of a hut, no turns in a sweep, no containment, dogs or clues, and no data of real searches.
+The exposure is not a full risk model. The six unseen areas are not a clean test for NSGA-II (p. 2). The full list: [Limits and next steps](../../wiki/Limits-and-next-steps.md).
+
+**Use for us**
+
+- By day: the plan only on the trails is a good first choice. `cc`, or `climb` with `fill=1`, is better if the ground off the trails is safe.
+- Code: `sarfoot/algos/` (`cc`, `climb`, `ga`, `aco`; `nsga2.py` with `careful_plans`), `sarfoot/problem.py` (the simulator and the bound), `TRAILS` in `scripts/final.py`.
+- Next steps in the report: a choice between the fastest walk and the trail walk inside NSGA-II (with no exposure it has only 62 % of the find of CC), containment, clues, and a second shift.
+- Open in the report: the names of the authors, the related work and the contributions are still red notes.

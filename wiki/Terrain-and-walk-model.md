@@ -1,6 +1,10 @@
 # Terrain and walk model
 
-The walk model is general, thus it is in the engine: `engine/py/mapengine/walk.py` and `ways.py`. One function,
+![The walking speed around Povo: fast on the valley floor and on the trails, slow in steep forest](img/walking-speed.png)
+
+*How fast can a hiker walk into each cell? Povo, sheet 4 of the [map book](Commands.md#scriptsmapspy-the-map-book).*
+
+The walk model is general, so it is in the engine: `engine/py/mapengine/walk.py` and `ways.py`. One function,
 `mapengine.sar.ground()`, makes the walk layers for the engine's tiles and for sar-foot. `sarfoot/terrain.py` calls it on
 the grid of a SAREnv dataset or of a point, and flips the rows.
 
@@ -10,16 +14,16 @@ Row 0 is the south edge, as in SAREnv (heatmap row i is at miny + i × cell).
 
 | Layer | Contents |
 |---|---|
-| `prob` | `from_sarenv`: SAREnv's heatmap (on a finer grid, `--cell 10`, each cell is split evenly: the mass stays). `from_point`: the Koester prior (`sarfoot.prior`). |
+| `prob` | `from_sarenv`: SAREnv's heatmap with `--prior sarenv` (each bin is split evenly on the 10 m grid: the mass stays), else the Koester prior (`sarfoot.prior`). `from_point`: the Koester prior. |
 | `elev` | The engine's base DEM (Mapterhorn, then Copernicus GLO-30; z14 for cells of 15 m or less, ~6.5 m at 46° N, else z13), averaged onto the grid. No local LiDAR. 0 where there is no DEM. |
 | `trail` | The grade (1 easy .. 6 hard) of the OSM way on the cell, from `sac_scale`, `tracktype`, `surface`, `trail_visibility`, `smoothness`. The worst tag counts. Where ways cross, the easiest wins. |
 | `cover` | A class per cell: meadow, wood, scrub, scree, rock, wetland, built, water. The first value wins: SAREnv features, then OSM `landuse`/`natural`, then ESA WorldCover (10 m). Multipolygon relations are not read. |
 | `levels` | Bridges (+1) and tunnels, adits, mines (−1). Each cell is an extra graph node. |
-| `passable` | False on SAREnv "water", where the DEM is missing, and on OSM cliffs (but not on a trail). |
+| `passable` | False on SAREnv "water", where the DEM is missing, and on OSM cliffs (but not on a trail). On the planners' 20 m grid (`coarsen`), a cell with some water stays open if a passable trail or a short bridge is in it. On its water, only the steps along the trail are possible, and only where the trail is continuous on the 10 m grid (`apart`): two paths on the two banks of a river do not touch. |
 | `category` | Koester's find-location category per cell (`mapengine.sar.categories`): refer to [Lost-person prior](Lost-person-prior.md). |
-| `points` | OSM places to check: `[(flat cell, kind)]`, kind hut, well, cave or lookout. The P tasks: refer to [Search problem](Search-problem.md#search-tasks-nodestasks). |
+| `points` | OSM places to check: `[(flat cell, kind)]`, kind hut, shelter, well, cave or lookout. The P tasks: refer to [Search problem](Search-problem.md#search-tasks-nodestasks). |
 | `cuts` | OSM streams and power lines: extra cut lines of the zones (CNSAS Annex C). |
-| `elev_rank` | The elevation rank of each cell in its 2 km circle (`mapengine.sar.terrain_ranks`), for the relief factor. |
+| `rank` | The elevation rank of each cell in its 2 km circle (`mapengine.sar.terrain_ranks`), for the relief factor. |
 
 OSM comes from a local Geofabrik extract if the region is downloaded, else from Overpass
 (`python -m mapengine.osm download <region>` gets the extract).
@@ -27,21 +31,24 @@ OSM comes from a local Geofabrik extract if the region is downloaded, else from 
 ### Levels
 
 - A way joins the ground at its two end cells.
-- Its height is a straight line between them. Thus a deck ignores the gorge and a tunnel ignores the mountain.
+- Its height is a straight line between them. So a deck ignores the gorge and a tunnel ignores the mountain.
 - A way shorter than 2 cells stays on the ground.
 - Stacked levels are not modelled.
 
 ## The walking-time graph (`Terrain.graph(profile)`)
 
 - Edges go to the 16 neighbours: the 8 neighbours and the knight moves. The direction error is ~3 %, not 8 %.
-- A knight move needs its two side cells free, thus it cannot jump a river one cell wide. A diagonal needs one of
-  its two side cells free, thus it cannot slip between two blocked cells that touch at a corner.
+- A knight move needs its two side cells free, so it cannot jump a river one cell wide. A diagonal needs one of
+  its two side cells free, so it cannot slip between two blocked cells that touch at a corner.
 - The graph is directed: up differs from down.
 - Speed on an edge: **v = Tobler(s) × ground factor × profile scale**. Tobler: 6·e^(−3.5·|s + 0.05|) km/h.
 - On a trail (grade within the profile's limit): the factor is 1.0 … 0.2 by grade.
 - Off the trails: the cover factor (meadow 0.85 … scrub 0.3; water: no edge).
 - Off the trails, there is no edge above the slope limit (hiker 40°), and no edge on an OSM cliff. The climber
   has no slope limit and crosses cliffs.
+- This limit is on the slope **along the step**: a walker can cross a steep side at a level height. That is for the lost person and
+  the map overlays. A **team** is stricter (`Problem`): off the trails it never steps on ground steeper than the limit, in any direction. So
+  the routes agree with the Impassable overlay.
 - A trail has no slope limit. On a 10–30 m DEM, a switchback climbs the fall line (Povo: 0.2–0.3 % of the trail
   edges), and Tobler already makes it slow.
 - The factors are start values from the literature, not calibrated: `engine/py/mapengine/data/walk_tables.json`.
@@ -71,6 +78,6 @@ The profiles and the victim → profile table (`victims`) are in `engine/py/mape
 - Fatigue.
 - The walk is the fastest path. This is a bias toward short paths: Koester's lost people take bad decisions and leave
   the route.
-- A 10–30 m DEM smooths the slope. Thus a cliff smaller than one cell stays passable.
+- A 10–30 m DEM smooths the slope. So a cliff smaller than one cell stays passable.
 
 Next: [Lost-person prior](Lost-person-prior.md).

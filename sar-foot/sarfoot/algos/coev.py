@@ -16,35 +16,32 @@ from .. import agents, prior
 from . import local_search, population, splice, tournament, vary
 
 MUT = 0.01
-# The extremes. No source for EPS_MAX and HUB_MAX (the prior's EPS is 0.05, its HUB_POD 0.6): they set how wide the doubt is
-EPS_MAX, HUB_MAX = 0.2, 0.9
+# The extreme. No source for EPS_MAX (the prior's EPS is 0.05): it sets how wide the doubt is
+EPS_MAX = 0.2
 
 
-def scenarios(terrain, victims=("hiker", "hunter", "gatherer", "despondent"), eps=(0, EPS_MAX), hub_pod=(0, HUB_MAX), n=20000,
-              behaviours=None):
-    """{name: flat prior, sum 1}: each find model x the even share eps x the POD of the hub search. The models: Koester's
+def scenarios(terrain, victims=("hiker", "hunter", "gatherer", "despondent"), eps=(0, EPS_MAX), n=20000, behaviours=None):
+    """{name: flat prior, sum 1}: each find model x the even share eps. The models: Koester's
     raked map of each category, the first one's with straight rings, and its agents with one strategy only.
     behaviours: parameters of agents.plausible: then the models are the raked maps and these agents, nothing else."""
     v = victims[0]
     inside = prior.model(terrain, v)[1]["inside"][:terrain.prob.size]
-    maps = {c: prior.composite(prior.model(terrain, c, eps=0, hub_pod=0)[0]).ravel() for c in victims}
+    maps = {c: prior.composite(prior.model(terrain, c, eps=0)[0]).ravel() for c in victims}
     if behaviours:
         for par in behaviours:
             name = "agents " + "/".join(f"{x:.0%}" for x in par["mix"])
             maps[f"{name} #{len(maps)}"] = agents.simulate(terrain, v, n=n, par=par)[0].ravel()
     else:
-        maps[f"{v} straight"] = prior.composite(prior.model(terrain, v, walk_dist=False, eps=0, hub_pod=0)[0]).ravel()
+        maps[f"{v} straight"] = prior.composite(prior.model(terrain, v, walk_dist=False, eps=0)[0]).ravel()
     if v in agents.PARAMS and not behaviours:
         for i, s in enumerate(("random", "route", "direction")):
             par = {**agents.PARAMS[v], "mix": tuple(np.eye(3)[i])}
             maps[f"agents {s}"] = agents.simulate(terrain, v, n=n, par=par)[0].ravel()
     out = {}
-    for h in hub_pod:
-        hub = prior.model(terrain, v, hub_pod=h)[1]["hub"][:terrain.prob.size]
-        for e in eps:
-            for name, m in maps.items():
-                q = ((1 - e) * m + e * inside / inside.sum()) * hub
-                out[f"{name}, eps {e:g}, hub {h:g}"] = q / q.sum()
+    for e in eps:
+        for name, m in maps.items():
+            q = (1 - e) * m + e * inside / inside.sum()
+            out[f"{name}, eps {e:g}"] = q / q.sum()
     return out
 
 

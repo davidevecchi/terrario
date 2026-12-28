@@ -1,4 +1,4 @@
-"""Cooperative coevolution (Potter & De Jong 1994): one population per team, each evolving that team's task sequence
+"""The planner that we recommend: cooperative coevolution (Potter & De Jong 1994): one population per team, each evolving that team's task sequence
 with the GA's operators. A member is scored in the context plan, the best plan so far: it takes its tasks from the
 other teams there (give), and the greedy fill gives them other tasks for the time they win.
 ls: as the GA (memetic): after each round over the teams, the context plan improves itself with local search."""

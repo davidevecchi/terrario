@@ -1,0 +1,4 @@
+- Add buildings to the points (P), as CNSAS asks
+- NSGA-II: a trade-off per team, not one skill level for all the teams
+- Check the POD and the field of view
+- Check the logic of the off-road segments

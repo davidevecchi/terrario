@@ -25,19 +25,18 @@ sys.path.insert(0, str(OUT_MOD.parent))
 sys.path.insert(0, str(HERE.parent))
 
 if __name__ == "__main__":
+    import _ex06_patched as ex
     import geopandas as gpd
-    from shapely.geometry import LineString, Point
-
     from sarenv.analytics import metrics
     from sarenv.analytics.evaluator import ComparativeEvaluator
+    from shapely.geometry import LineString, Point
 
-    import _ex06_patched as ex
     from sarfoot import ALGOS, Problem, from_sarenv
 
     data_dir, out_dir = sys.argv[1], Path(sys.argv[2])
 
     # 1. Foot routes, on the same grid the evaluator loads (a cell centre is x = minx + (c + .5) dx)
-    terrain = from_sarenv(data_dir, "medium")
+    terrain = from_sarenv(data_dir, "medium", f=3)  # SAREnv's 30 m bins
     p = Problem(terrain, TEAMS, HOURS)
     H, W = p.shape
     minx, miny, maxx, maxy = terrain.bounds

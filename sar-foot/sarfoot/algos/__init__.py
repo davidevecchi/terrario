@@ -75,10 +75,12 @@ def give(p, seqs, k, route):
     return [list(route) if n == k else [j for j in q if p.task[j] not in has] for n, q in enumerate(seqs)]
 
 
-def vary(p, rng, seqs, k):
-    """A child: the plan with one random move on team k, then greedy uses the time left of every team."""
+def vary(p, rng, seqs, k, fill=1.0):
+    """A child: the plan with one random move on team k, then greedy uses the time left of every team (in a share `fill`
+    of the children)."""
     seqs = p.feasible(seqs)
-    return greedy(p, seqs=random_neighbour(p, rng, seqs, k) or seqs)
+    seqs = random_neighbour(p, rng, seqs, k) or seqs
+    return greedy(p, seqs=seqs) if fill >= 1 or rng.random() < fill else seqs
 
 
 def tournament(rng, x, f, n=3):
@@ -86,23 +88,25 @@ def tournament(rng, x, f, n=3):
     return x[i[np.argmax(np.asarray(f)[i])]]
 
 
-def local_search(p, seqs, rng, evals, f=None):
+def local_search(p, seqs, rng, evals, f=None, fill=0.0):
     """Stochastic hill climbing on task sequences, for climb, ACO (MMAS + local search, Stutzle & Hoos 2000), GA
     and CC (memetic, Moscato 1989): one random move (neighbour) per evaluation, and a move that raises the fitness stays.
+    fill: the share of the moves after which greedy uses the time left of every team, as in the children of the GA and CC (vary).
     Returns (the feasible sequences, their fitness)."""
     seqs = p.feasible(seqs)
     f = p.fitness(seqs) if f is None else f
     for _ in range(evals):
-        trial = random_neighbour(p, rng, seqs, int(rng.integers(p.teams)))
-        if trial is not None and (ft := p.fitness(trial)) > f:
+        k = int(rng.integers(p.teams))
+        trial = vary(p, rng, seqs, k, fill) if fill else random_neighbour(p, rng, seqs, k)
+        if trial not in (None, seqs) and (ft := p.fitness(trial)) > f:
             seqs, f = trial, ft
     return seqs, f
 
 
-def climb(p, rng=None, evals=1500):
-    """The default planner: the greedy plan, then local search with every evaluation. No population. Without rng the
-    seed is fixed: the same problem gives the same plan."""
-    return local_search(p, greedy(p), np.random.default_rng(0) if rng is None else rng, evals - 1)[0]
+def climb(p, rng=None, evals=1500, fill=0.0):
+    """Hill climbing, the baseline: the greedy plan, then local search with every evaluation. No population. Without rng the
+    seed is fixed: the same problem gives the same plan. fill=1: with the greedy fill of the GA and CC, the fair baseline for them."""
+    return local_search(p, greedy(p), np.random.default_rng(0) if rng is None else rng, evals - 1, fill=fill)[0]
 
 
 from .aco import aco  # last: they import greedy and population from here

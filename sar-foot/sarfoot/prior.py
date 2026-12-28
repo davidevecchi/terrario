@@ -2,7 +2,7 @@
 
 For each subject category (VICTIMS: hiker, gatherer, hunter, climber, dementia, despondent, children, youth) Koester gives where people are found: the
 straight distance from the IPP, the find-location category and the elevation change from the IPP. They are shares of
-finds, not values per cell. Jacobs (2015, Terrain Based Probability Models for SAR, 1455 ISRID finds) gives the
+finds, not values per cell. Jacobs (2015, Terrain Based Probability Models for SAR, ISRID finds in the US backcountry) gives the
 missing part, the find density per area (PDEN). So:
 1. every cell gets one category: the cover class, then the shore of lakes and rivers ("water": found in or at it),
    then OSM structures, roads, canals and ditches (water), streams and linear features (trails, rails, pipelines, power
@@ -17,7 +17,7 @@ missing part, the find density per area (PDEN). So:
    points, model(relief_on));
 4. each distance bin is scaled back to Koester's share (rake(): 8 bins between two of his quantiles, from cdf(), so no
    step at a quartile): the factors move mass inside a ring, not between rings;
-5. a share eps is spread evenly over the reachable cells, then the hub (HUB_KM) is searched with a POD (model).
+5. a share eps is spread evenly over the reachable cells. No search is assumed before the prior.
 """
 import argparse
 from functools import lru_cache
@@ -30,16 +30,13 @@ from mapengine.sar import (
 )
 from sarenv.utils.lost_person_behavior import FEATURE_PROBABILITIES
 from scipy import ndimage
-from scipy.interpolate import PchipInterpolator
 from scipy.sparse.csgraph import dijkstra
 
 assert CATEGORIES == list(FEATURE_PROBABILITIES)  # Koester's find-location categories, in SAREnv's order
 Q = (0.25, 0.5, 0.75, 0.95)  # the quantiles Koester reports
 SAME_M = 3.048  # 10 ft: Koester: an elevation change of 10 ft or less is "same"
-# the hub (immediate area): his 25 % ring, searched thoroughly when it is under 0.3 km (p. 299), else the 300 m search
-# (p. 298)
-HUB_KM = 0.3
-# Jacobs (2015, Terrain Based Probability Models for SAR, Table 1; 1455 ISRID finds of hikers, hunters and gatherers):
+# Jacobs (2015, Terrain Based Probability Models for SAR, Table 1; 622 ISRID finds of hikers, hunters, gatherers and runners,
+# the "foot" group of his 1455 backcountry incidents, 4.1.2):
 # PDEN (find share / area share in a 2 km circle around the finds), (uninjured, injured or dead), of the features by
 # our categories (mapengine.sar): linear = trails, road = roads, water = lake shores (his streams of Strahler order
 # >= 5: 2 uninjured as lakes, 3.5 injured; our water is mostly lake and river shores: the lakes' value),
@@ -49,7 +46,6 @@ HUB_KM = 0.3
 JACOBS = dict(linear=(5.0, 7.0), road=(3.0, 1.5), water=(2.0, 2.0), drainage=(1.5, 3.0))
 FOOT = ("hiker", "hunter", "gatherer")
 EPS = 0.05  # the share of the prior spread evenly over the reachable cells (model())
-HUB_POD = 0.6  # the POD at the IPP of the reflex hub search (model(); 0: the prior before any search)
 # relief factor (relief()): Jacobs' PDEN by the cell's elevation rank in its 2 km circle (mapengine.sar.rank), on and
 # off the trails, (uninjured, injured): low points (rank < 0.2) 1.9, 3.5; high points (rank > 0.9) 1.6, 2.1. Land cover
 # and the track offset past ~100 m had no effect (thus no offset marginal)
@@ -59,7 +55,8 @@ RELIEF = ((0.2, (1.9, 3.5)), (0.9, (1.6, 2.1)))  # (rank below, PDENs), (rank ab
 # km: distance from the IPP (quartiles, 95 %). find: find location (%), from n cases. elev: % uphill, % downhill, % same
 # (Koester's sizes of the change are left out: they cover all finds, the circle only the near ones, and fitting both
 # piled the road share on the few mid-height roads below a peak). status: % uninjured, injured, dead (wilderness;
-# "no trace" left out). mobility: hours moving (quartiles, 95 %; sarfoot.agents). mobility_dry: the dry domain's, where the book has it (hiker, hunter; else the temperate one).
+# "no trace" left out). mobility: hours moving (quartiles, 95 %; sarfoot.agents). mobility_dry: the dry domain's (hiker, hunter). The book also has it
+# for ages 1-15, which have no agents, and only a median for dementia and despondent: they keep the temperate one.
 # profile: the walk profile, from the engine's victims table (mapengine.walk.VICTIMS). SAREnv's tables are the hiker's.
 # The find and elevation tables of the four child groups are one table (ages 1-12).
 _CHILD = dict(n=197, find=dict(structure=29, road=15, linear=14, drainage=9, water=10, brush=1, scrub=2, woodland=13, field=6, rock=1),
@@ -154,10 +151,33 @@ def main_category(victim):
     return max(mix(victim), key=lambda x: x[1])[0]
 
 
-def _pchip(vals):
-    """Koester's cdf through (0, 0) and his 25/50/75/95 % (vals), monotone cubic (PCHIP): the density has no step at a
-    quartile. Past vals[-1] it is not defined (NaN): the last 5 % has no shape in his tables."""
-    return PchipInterpolator([0, *vals], [0, *Q], extrapolate=False)
+def _cdf(vals):
+    """Koester's cdf through (0, 0) and his 25/50/75/95 % (vals) as a function of distance, with a density per area that
+    never rises: a quadratic spline in u = d^2 (the area) with a shape that stays concave (Schumaker 1983, SIAM J. Numer.
+    Anal. 20:854). His shares per area fall from quartile to quartile, and the spline adds no rise between them: no
+    ring, no step, highest at the IPP but finite (pp. 64-67, 303). Flat past vals[-1]."""
+    u, q = np.r_[0, vals] ** 2, np.r_[0, Q]
+    s = np.diff(q) / np.diff(u)  # the mean density (per u) between two of his points
+    while (up := np.diff(s) > 0).any():  # his shares rise per area: drop that point (youth, mountains, dry: 25 %)
+        i = int(np.argmax(up)) + 1
+        u, q = np.delete(u, i), np.delete(q, i)
+        s = np.diff(q) / np.diff(u)
+    g = 2 * s[:-1] * s[1:] / (s[:-1] + s[1:])  # at a quartile: the harmonic mean of both sides
+    g = np.r_[2 * s[0] - g[0], g, max(2 * s[-1] - g[-1], 0)]
+    # per interval the density goes g[i] -> s[i] -> g[i+1], linear; the break at this fraction holds the share
+    t = (s - g[1:]) / (g[:-1] - g[1:])
+    x = np.r_[np.c_[u[:-1], u[:-1] + t * np.diff(u)].ravel(), u[-1]]
+    y = np.r_[np.c_[g[:-1], s].ravel(), g[-1]]
+    F = np.r_[0, np.cumsum(np.diff(x) * (y[1:] + y[:-1]) / 2)]
+    slope = np.diff(y) / np.diff(x)
+
+    def f(d):
+        v = np.clip(d, 0, vals[-1]) ** 2
+        i = np.clip(np.searchsorted(x, v, "right") - 1, 0, len(slope) - 1)
+        h = v - x[i]
+        return F[i] + y[i] * h + slope[i] * h ** 2 / 2
+
+    return f
 
 
 def _blend(kms, weights):
@@ -168,7 +188,7 @@ def _blend(kms, weights):
 
     def ext(k):
         tail = Q[-1] + (Q[-1] - Q[-2]) / (k[-1] - k[-2]) * (x - k[-1])
-        return np.minimum(np.where(x <= k[-1], np.nan_to_num(_pchip(k)(x)), tail), 1)
+        return np.minimum(np.where(x <= k[-1], _cdf(k)(x), tail), 1)
 
     m = np.average([ext(k) for k in kms], 0, weights)
     return tuple(float(np.interp(q, m, x)) for q in Q)
@@ -192,21 +212,10 @@ def quantiles(victim="hiker", env="mountainous", climate="temperate"):
 
 def cdf(d_km, victim="hiker", env="mountainous", climate="temperate"):
     """Koester's share of finds within d_km of the IPP (his straight distance). Past his 95th percentile: 0.95.
-    His table has no point inside his 25 % distance q1, thus the shape there is a choice. Inside q1 the density per km²
-    is a + b u + c u^2 (u = d^2): it holds his 25 % and meets his curve at q1 in value and slope (no edge on the map).
-    It is highest at the IPP (no donut hole, pp. 64-67, 303) but finite: a straight line through (0, 0) would give 1/d
-    per km², a spike of most of the mass near the IPP. A blend: the weighted mean of the cdfs (p. 315)."""
+    Between his points the shape is our choice (_cdf()). A blend: the weighted mean of the cdfs (p. 315)."""
     if len(mix(victim)) > 1:
         return sum(w * cdf(d_km, v, env, climate) for v, w in mix(victim))
-    km = quantiles(victim, env, climate)
-    f, q1 = _pchip(km), km[0]
-    U, f1, f2 = q1 ** 2, f.derivative()(q1), f.derivative(2)(q1 + 1e-9)  # his slope and curvature just past q1
-    edge, slope = f1 / (2 * np.pi * q1), (f2 * q1 - f1) / (2 * np.pi * U)  # his density per km² at q1 and its d/dd
-    a, b, c = np.linalg.solve([[np.pi * U, np.pi * U ** 2 / 2, np.pi * U ** 3 / 3], [1, U, U ** 2], [0, 2 * q1, 4 * q1 * U]],
-                              [0.25, edge, slope])
-    d = np.clip(d_km, 0, km[-1])
-    u = d ** 2
-    return np.nan_to_num(np.where(d < q1, np.pi * (a * u + b * u ** 2 / 2 + c * u ** 3 / 3), f(d)))
+    return np.nan_to_num(_cdf(quantiles(victim, env, climate))(d_km))
 
 
 def ppf(q, victim="hiker", env="mountainous", climate="temperate"):
@@ -315,14 +324,18 @@ def rest_of_world(row, kept):
     return row / (row + (1 - row) * kept)
 
 
-def rake(base, inside, b, share):
-    """Scale base (a weight >= 0 per node) so that each bin b holds its share; p sums to 1 and is zero outside.
-    A bin with no mass inside (past the circle) is dropped and the others renormalised (SAREnv's circles end at a
-    Koester quantile, so a truncated bin is exact)."""
+def rake(base, inside, r_km, b, share):
+    """Scale base (a weight >= 0 per node) so that each bin b holds about its share; p sums to 1 and is zero outside.
+    The scale of a bin (share / mass) sits at its mean distance and is linear in r_km between the bins: one scale per bin
+    would jump at the bin edges, and a bin rich in features would step the plain ground down. Thus a share holds only
+    approximately. A bin with no mass inside (past the circle) is dropped and the others renormalised (SAREnv's circles
+    end at a Koester quantile, so a truncated bin is exact)."""
     p = np.where(inside, base, 0.0)
     m = inside & (b >= 0)
     s = np.bincount(b[m], p[m], len(share))
-    p[m] *= np.divide(share, s, out=np.zeros_like(s), where=s > 0)[b[m]]
+    full = s > 0
+    centre = np.bincount(b[m], p[m] * r_km[m], len(share))[full] / s[full]
+    p[m] *= np.interp(r_km[m], centre, share[full] / s[full])
     return p / p.sum()
 
 
@@ -367,19 +380,15 @@ def equal_area_km(t, inside, cell, rmax):
     return out
 
 
-def model(terrain, victim="hiker", walk_dist=True, eps=EPS, hub_pod=HUB_POD, relief_on=True):
+def model(terrain, victim="hiker", walk_dist=True, eps=EPS, relief_on=True):
     """(maps, parts): Koester's prior on the terrain.
     maps: {level: (H, W)} for levels -1 (tunnels), 0 (ground), +1 (bridges), NaN where the level has no cell; all of
     them sum to 1. A bridge or tunnel cell is a road cell with its own walking time, through the portals.
     parts, per graph node: t (walking time, s), r (equal-area distance, km; NaN outside), inside, radial (Koester's
-    ring mass, ring_mass), factor (pden(), with relief_on factor(): no distance), raked (before eps and the hub),
-    hub (1 - hub_pod in the hub, else 1), p (the prior); and row: the share of the finds outside the circle (ROW).
+    ring mass, ring_mass), factor (pden(), with relief_on factor(): no distance), raked (before eps), p (the prior); and row: the share of the finds outside the circle (ROW).
     victim: a category or a blend (mix()): the weighted sum of the categories' maps, each with its own share of finds in the
     circle; t, r and walked are the heaviest category's.
     walk_dist: his rings on the walking-time isochrones (else on the straight distance: the baseline).
-    hub_pod: the hub (his 25 % ring, at most HUB_KM: R) is searched first (reflex tasking, pp. 297-300), soft:
-    POD hub_pod at the IPP, the same effort as the disk of radius R, spread as exp(-(r/R)^2);
-    the prior is after it: p (1 - hub_pod) there, renormalised (shifted POA, p. 318). 0: the prior before any search.
     relief_on: with the relief factor (relief(): Jacobs' low and high points; bridges and tunnels: 1).
     The prior is where people are found; it does not change with time (Koester pp. 50-51: the time missing does not
     predict the distance)."""
@@ -405,7 +414,7 @@ def model(terrain, victim="hiker", walk_dist=True, eps=EPS, hub_pod=HUB_POD, rel
         r = equal_area_km(t if walk_dist else d, inside, terrain.cell, k["radius_km"])  # his rings: on the isochrones, or straight
         radial = ring_mass(r, terrain.cell, v, *env)
         f = factor(cat, elev_rank, v)  # no distance, no time: rake() puts Koester's rings back
-        raked = rake(radial * f, inside, *distance_bins(r, v, *env))
+        raked = rake(radial * f, inside, r, *distance_bins(r, v, *env))
         return dict(t=t, r=r, inside=inside, radial=radial, factor=f, raked=raked, walked=walked,
                     p=(1 - eps) * raked + eps * inside / inside.sum())
 
@@ -417,12 +426,7 @@ def model(terrain, victim="hiker", walk_dist=True, eps=EPS, hub_pod=HUB_POD, rel
         parts[key] = sum(w / held * each[v][key] for v, w in weights.items())
     parts["radial"] = sum(w * each[v]["radial"] for v, w in mix(victim))
     parts["inside"] = np.any([x["inside"] for x in each.values()], 0)
-    # what the hub search left: a soft hub, coverage c0 exp(-(r/R)^2) with the effort of the hard disk (c0 pi R^2),
-    # POD 1 - exp(-c) (exponential detection), thus (1 - hub_pod) at the IPP, fading out past R
-    R = min(quantiles(victim, *env)[0], HUB_KM)
-    hub = np.where(parts["inside"], (1 - hub_pod) ** np.exp(-(np.nan_to_num(parts["r"], nan=np.inf) / R) ** 2), 1.0)
-    p = parts["p"] * hub
-    parts.update(hub=hub, p=p / p.sum(), row=rest_of_world(1 - held, p.sum()))
+    parts["row"] = 1 - held
     p = parts["p"]
 
     maps = {}

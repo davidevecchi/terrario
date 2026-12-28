@@ -21,7 +21,6 @@ import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-
 from mapengine.sar import COLORS
 from matplotlib.colors import LightSource, ListedColormap, LogNorm, SymLogNorm
 from matplotlib.patches import Patch

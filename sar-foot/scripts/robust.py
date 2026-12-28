@@ -4,7 +4,7 @@
     python scripts/robust.py --dataset ../SAREnv/sarenv_dataset/21 --fit ../SAREnv/sarenv_dataset/{20,16,23}
 
 --fit: the scenarios are the usual prior and the agent behaviours that explain Koester's tables on these other areas
-(agents.plausible), with the usual even share and hub POD: no range without a source.
+(agents.plausible), with the usual even share: no range without a source.
 
 Planners with the same evaluations: climb on the usual prior (nominal), climb on the mean of the scenarios (mean),
 climb and the GA on the worst regret (minimax, ga minimax), coev with
@@ -77,12 +77,12 @@ if __name__ == "__main__":
             found = agents.plausible(area_loss, agents.PARAMS["hiker"], np.random.default_rng(0), run=ex.map)
         print(f"{len(found)} plausible behaviours (random/route/direction: loss):", ", ".join(
             "/".join(f"{x:.0%}" for x in par["mix"]) + f": {f:.2f}" for par, f in found))
-        sc = scenarios(terrain, ("hiker",), (prior.EPS,), (prior.HUB_POD,), behaviours=[par for par, _ in found])
+        sc = scenarios(terrain, ("hiker",), (prior.EPS,), behaviours=[par for par, _ in found])
     else:
         sc = scenarios(terrain)
     K = np.column_stack(list(sc.values()))
-    new = scenarios(terrain, UNSEEN, eps=(0.05,), hub_pod=(0.6,))
-    ALL = np.column_stack([K, *[new[f"{v}, eps 0.05, hub 0.6"] for v in UNSEEN], terrain.prob.ravel()])
+    new = scenarios(terrain, UNSEEN, eps=(0.05,))
+    ALL = np.column_stack([K, *[new[f"{v}, eps 0.05"] for v in UNSEEN], terrain.prob.ravel()])
     n, names = K.shape[1], list(sc)
     nominal, mean = on(terrain.prob), on(K.mean(1))
     with ProcessPoolExecutor(a.jobs, mp_context=fork) as ex:

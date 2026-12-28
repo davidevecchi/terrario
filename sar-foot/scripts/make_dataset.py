@@ -4,7 +4,12 @@ that import __main__ (Python 3.14 uses forkserver)."""
 import sys
 from pathlib import Path
 
-from sarenv import CLIMATE_TEMPERATE, ENVIRONMENT_TYPE_FLAT, ENVIRONMENT_TYPE_MOUNTAINOUS, DataGenerator
+from sarenv import (
+    CLIMATE_TEMPERATE,
+    ENVIRONMENT_TYPE_FLAT,
+    ENVIRONMENT_TYPE_MOUNTAINOUS,
+    DataGenerator,
+)
 
 if __name__ == "__main__":
     name, lon, lat = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])

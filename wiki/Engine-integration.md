@@ -1,6 +1,6 @@
 # Engine integration
 
-sar-foot shares code with the terrario map engine (`engine/py/mapengine`). Thus the map shows the same model that the
+sar-foot shares code with the terrario map engine (`engine/py/mapengine`). So the map shows the same model that the
 planners use.
 
 | Shared part | Module | sar-foot uses it for | The map uses it for |

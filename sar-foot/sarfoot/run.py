@@ -7,9 +7,11 @@
 
 The prior is Koester's (sarfoot.prior) for --victim; --prior sarenv: the dataset's own heatmap.
 
-Prints one row per planner; writes OUT/routes.geojson (WGS84 lines, for a map) and OUT/compare.pdf.
+Prints one row per planner; writes OUT/routes.geojson (WGS84 lines, for a map), OUT/compare.pdf and OUT/runs.csv (one row
+per planner and seed, for the statistics).
 """
 import argparse
+import csv
 import json
 import time
 from collections import Counter
@@ -21,7 +23,7 @@ from . import ALGOS, Problem, from_point, from_sarenv, synthetic
 from . import prior as koester
 from .cmap import SUNSET
 from .plots import save
-from .terrain import SIZES
+from .terrain import GRID_M, PLAN_F, SIZES
 
 
 def victims_from_prior(terrain, n, rng, uniform=0.1):
@@ -81,12 +83,13 @@ def main():
     ap.add_argument("--env", default="mountainous", choices=["mountainous", "flat"], help="with --point")
     ap.add_argument("--climate", default="temperate", choices=["temperate", "dry"], help="with --point")
     ap.add_argument("--size", default="medium", choices=SIZES)
-    ap.add_argument("--cell", type=float, help="grid cell in m (default: 30; 10 for the fine grid)")
+    ap.add_argument("--coarse", type=int, default=PLAN_F, metavar="F", help=f"cells of F x {GRID_M:g} m (default: %(default)s; 3: a fast trial)")
     ap.add_argument("--rescuer", default="hiker", choices=["hiker", "climber"], help="the teams' walk profile")
     ap.add_argument("--teams", type=int, default=4)
     ap.add_argument("--hours", type=float, default=4.0)
     ap.add_argument("--search-kmh", type=float, default=2.0, help="search speed off the trails (on a trail: Tobler, hasty)")
     ap.add_argument("--nodes", default="tasks", choices=["tasks", "hubs"], help="plan over search tasks, or prior peaks (the benchmark)")
+    ap.add_argument("--late", type=float, default=1.0, help="worth of a find at the end of the shift, of one now (SAREnv: 0.05)")
     ap.add_argument("--evals", type=int, default=1500, help="fitness evaluations per metaheuristic")
     ap.add_argument("--victims", type=int, default=500)
     ap.add_argument("--algos", default=",".join(ALGOS))
@@ -99,12 +102,12 @@ def main():
 
     t0 = time.time()
     if a.dataset:
-        terrain = from_sarenv(a.dataset, a.size, cell=a.cell, victim=a.victim if a.prior == "koester" else None)
+        terrain = from_sarenv(a.dataset, a.size, a.victim if a.prior == "koester" else None, a.coarse)
     elif a.point:
-        terrain = from_point(*map(float, a.point.split(",")), a.size, a.cell or 30.0, a.env, a.climate, a.victim)
+        terrain = from_point(*map(float, a.point.split(",")), a.size, a.env, a.climate, a.victim, a.coarse)
     else:
         terrain = synthetic(seed=a.seed)
-    p = Problem(terrain, a.teams, a.hours, profile=a.rescuer, search_kmh=a.search_kmh, nodes=a.nodes)
+    p = Problem(terrain, a.teams, a.hours, profile=a.rescuer, search_kmh=a.search_kmh, nodes=a.nodes, late=a.late)
     print(f"grid {terrain.prob.shape} x {terrain.cell:.0f} m, prior in grid {terrain.prob.sum():.1%}, "
           f"{len(np.unique(p.task))} {a.nodes} ({', '.join(f'{n} {k}' for k, n in sorted(Counter(x.split(':')[0] for x in np.array(p.kind)[np.unique(p.task)]).items()))}), "
           f"setup {time.time() - t0:.1f} s")
@@ -125,7 +128,7 @@ def main():
     sd = f" (mean, +- 1 sd over {a.seeds} seeds)" if a.seeds > 1 else ""
     print(f"{'algo':8} {'POS':>13} {'disc':>13} {'bound':>6} {'found':>13} {'t_find':>7} {'km':>6} {'s':>6}{sd}")
     for name, r in rows.items():
-        mu, sdv = np.mean(r, 0), np.std(r, 0)
+        mu, sdv = np.mean(r, 0), np.std(r, 0, ddof=1) if len(r) > 1 else np.zeros(len(r[0]))
         print(f"{name:8} {mu[0]:6.2%} ±{sdv[0]:5.2%} {mu[1]:6.2%} ±{sdv[1]:5.2%} {mu[1] * prior / ub['disc']:6.1%} "
               f"{mu[2]:6.1%} ±{sdv[2]:5.1%} {mu[3]:6.2f}h {mu[4]:6.1f} {mu[5]:6.1f}")
     print(f"{'bound':8} {ub['pos'] / prior:6.2%}         {ub['disc'] / prior:6.2%}          (no plan can beat it; "
@@ -134,9 +137,13 @@ def main():
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     plot(terrain, results, out / "compare.pdf")
+    with open(out / "runs.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["algo", "seed", "pos", "disc", "found", "t_find_h", "km", "s", "bound"])
+        w.writerows([n, a.seed + i, *x, x[1] * prior / ub["disc"]] for n, r in rows.items() for i, x in enumerate(r))
     if terrain.crs:
         (out / "routes.geojson").write_text(json.dumps(geojson(terrain, results)))
-    print(f"wrote {out}/compare.pdf, {out}/routes.geojson")
+    print(f"wrote {out}/compare.pdf, {out}/runs.csv, {out}/routes.geojson")
 
 
 if __name__ == "__main__":
