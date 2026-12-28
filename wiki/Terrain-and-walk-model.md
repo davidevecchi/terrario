@@ -1,5 +1,13 @@
 # Terrain and walk model
 
+![The features of Val Gardena: meadows, woods, water, trails, streams, roads and buildings, with the huts, shelters and lookouts](img/features.png)
+
+*What is on the ground? Koester's classes, with the places to check (sheet 1 of the [map book](Commands.md#scriptsmapspy-the-map-book)).*
+
+![The same area from above: green meadows, dark woods on the steep slopes, a few roads](img/satellite.png)
+
+*The same ground on the satellite image (sheet 2). Image: Esri, Vantor, Earthstar Geographics, IGN, and the GIS User Community.*
+
 ![The walking speed in Val Gardena: fast on the meadows and on the trails, slow in steep forest](img/walking-speed.png)
 
 *How fast can a hiker walk into each cell? Val Gardena, sheet 4 of the [map book](Commands.md#scriptsmapspy-the-map-book).*

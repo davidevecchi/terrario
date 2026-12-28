@@ -81,15 +81,7 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
 
 ## The raked prior
 
-![The features of Val Gardena: meadows, woods, water, trails, streams, roads and buildings, with the huts, shelters and lookouts](img/features.png)
-
-*Near what are people found? The ground as Koester classes it, with the places to check (sheet 1 of the [map book](Commands.md#scriptsmapspy-the-map-book)).*
-
-![The same area from above: green meadows, dark woods on the steep slopes, a few roads](img/satellite.png)
-
-*The same ground on the satellite image (sheet 2). Image: Esri, Vantor, Earthstar Geographics, IGN, and the GIS User Community.*
-
-1. **One category per cell**, by Koester's definitions (*Lost Person Behavior*, p. 85). The cover class (SAREnv
+1. **One category per cell** ([map](Terrain-and-walk-model.md)), by Koester's definitions (*Lost Person Behavior*, p. 85). The cover class (SAREnv
    features, OSM, WorldCover) gives the category first:
    - woods, field (meadow, crops, vineyards, grassland), rock (rock, scree, ice), water (water, wetland);
    - shrubland (heath, scrub) is **brush**. Koester: "scrub is a term used for brush and associated with dry domain
