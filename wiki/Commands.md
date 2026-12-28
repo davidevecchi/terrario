@@ -70,7 +70,7 @@ washes out the ground outside the search circle. Every raster has at least 300 d
    value is below the zones and lines that the planner keeps (`hubs`, 300).
 
 7. **Options**: up to four plans of the same shift, from only on the trails to more hours off them, each with its routes, its checks (also those on the way) and its find. Plan 1 is CC
-   on the trails only (its hours off the trails are the checks beside them), the others are NSGA-II's.
+   on the trails only (its hours off the trails are the short walks to the checks beside them), the others are NSGA-II's.
 
 The planners run only for sheet 7.
 

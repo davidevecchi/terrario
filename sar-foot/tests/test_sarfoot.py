@@ -284,6 +284,7 @@ def test_points_and_cuts():
 def test_check_on_the_way():
     """A team checks each place nearer than 30 m to its track, once, also from a trail that it may not leave; it is back in the budget.
     Who only walks past a hut does not find the person inside; at a lookout they do. Every walk of a line or trail is made of edges."""
+    from sarfoot.algos.nsga2 import off_trail, off_trail_h
     from sarfoot.problem import CHECK_S
     t = gentle()
     W = t.prob.shape[1]
@@ -301,6 +302,8 @@ def test_check_on_the_way():
             step = np.asarray(p.G[c[:-1], c[1:]]).ravel()
             assert np.allclose(np.diff(s), np.where(c[1:] == c[:-1], CHECK_S, step), rtol=1e-4) and s[-1] <= p.budget and c[0] == c[-1]
         assert sum((np.diff(c) == 0).sum() for c, _ in routes) == 2  # one check each, not one per team or pass
+        out = sum(np.asarray(p.G[c[:-1], c[1:]]).ravel()[off_trail(p)[c[1:]]].sum() for c, _ in routes) / 3600
+        assert 0 < out < CHECK_S / 3600 and np.isclose(off_trail_h(q, routes), out, rtol=1e-4)  # only the walk to the check is off the trails
         assert q.feasible(q.feasible(plan)) == q.feasible(plan)
     at = {p.hubs[i]: i for i in range(len(p.hubs)) if p.kind[i].startswith("P:")}
     for i in at.values():  # the value of a place is what its own walk finds

@@ -18,8 +18,9 @@ def off_trail(p):
 
 
 def off_trail_h(p, routes):
+    """The team-hours of walking off the trails. The minutes of a check (a repeated node) do not count: a team in a hut is not at risk."""
     off = off_trail(p)
-    return sum(np.diff(t)[off[c[1:]]].sum() for c, t in routes) / 3600
+    return sum(np.diff(t)[off[c[1:]] & (c[1:] != c[:-1])].sum() for c, t in routes) / 3600
 
 
 def starts(p):
