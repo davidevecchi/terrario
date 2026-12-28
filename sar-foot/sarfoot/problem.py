@@ -279,7 +279,7 @@ class Problem:
 
     def at_level(self, level):
         """This problem with a level per team: 0 free, 1 only on the trails (trail walks, and places on a trail; bridges and tunnels
-        are trails). The tasks and the walks are shared, thus it is cheap, and a plan is valid only with its level."""
+        are trails; it leaves them only to check a place nearer than PASS_M). The tasks and the walks are shared, thus it is cheap, and a plan is valid only with its level."""
         level = np.broadcast_to(np.asarray(level, bool), self.teams)
         if (level & ~self.can_stay).any():
             raise ValueError(f"no trail from the start to the base: team {np.flatnonzero(level & ~self.can_stay).tolist()} (from 0)")
@@ -365,23 +365,29 @@ class Problem:
         up = np.gradient(self.terrain.elev.astype(float))  # per row, per column
 
         def joined(a, b):  # cells a and b: neighbours (8), with a step both ways
-            if not len(a):
-                return np.zeros(0, bool)
             (r, c), (y, x) = np.divmod(a, W), np.divmod(b, W)
-            return (np.maximum(abs(r - y), abs(c - x)) == 1) & (np.asarray(self.G[a, b]).ravel() > 0) & (np.asarray(self.G[b, a]).ravel() > 0)
+            out = np.maximum(abs(r - y), abs(c - x)) == 1
+            a, b = a[out], b[out]  # the graph is slow to ask: only for neighbours
+            if len(a):
+                out[out] = (np.asarray(self.G[a, b]).ravel() > 0) & (np.asarray(self.G[b, a]).ravel() > 0)
+            return out
 
-        def along(g, by_fork):  # the cells of a line piece from one end to the other: its longest shortest path (8-neighbours)
-            if len(g) == 1:
-                return g
+        def pieces(g, by_fork):  # the pieces that the steps between the cells g join: [(cells, their distances (m / cell))]
+            if not len(g):
+                return []
             rc = np.column_stack(np.divmod(g, W))
             i, j = cKDTree(rc).query_pairs(1.5, output_type="ndarray").T
             can = joined(g[i], g[j]) & ~(by_fork[g[i]] & by_fork[g[j]])  # two arms of a junction touch at a corner: not one walk
             i, j = i[can], j[can]
-            A = sparse.coo_matrix((np.hypot(*(rc[i] - rc[j]).T), (i, j)), shape=(len(g), len(g)))
-            far = lambda d: int(np.argmax(np.where(np.isfinite(d), d, -1)))  # what no step joins to the rest is a walk of its own
-            end = far(dijkstra(A, directed=False, indices=0))
+            A = sparse.csr_matrix((np.hypot(*(rc[i] - rc[j]).T), (i, j)), shape=(len(g), len(g)))
+            lab = connected_components(A, directed=False)[1]
+            order = np.argsort(lab, kind="stable")
+            return [(g[k], A[k][:, k]) for k in np.split(order, np.cumsum(np.bincount(lab))[:-1])]
+
+        def along(g, A):  # the cells of a line piece from one end to the other: its longest shortest path
+            end = int(np.argmax(dijkstra(A, directed=False, indices=0)))
             dist, pred = dijkstra(A, directed=False, indices=end, return_predecessors=True)
-            k, path = far(dist), []
+            k, path = int(np.argmax(dist)), []
             while k >= 0:
                 path.append(k)
                 k = pred[k]
@@ -402,7 +408,10 @@ class Problem:
                 if time[i] >= small_s:
                     break
                 best = None
-                for j, b in walks.items():
+                r, c = np.divmod(np.array([(q[0], q[-1]) for q in walks.values()]), W)  # the ends of all walks
+                y, x = np.divmod(walks[i][[0, -1]], W)
+                near = (np.maximum(abs(r[..., None] - y), abs(c[..., None] - x)) <= 1).any((1, 2))
+                for j, b in [x for x, n in zip(walks.items(), near) if n]:
                     if j == i or time[i] + time[j] > sweep_s:
                         continue
                     for p in (walks[i], walks[i][::-1]):
@@ -432,10 +441,10 @@ class Problem:
             by_fork = ndimage.binary_dilation(fork, np.ones((3, 3))).ravel()
             rest, least, out = sk & ~fork, 1, []
             while rest.any():  # what is off the path (a branch, half a loop) is a walk of its own, from 3 cells on
-                pcs = [g for g in groups(ndimage.label(rest, np.ones((3, 3)))[0]) if len(g) >= least]
+                pcs = [x for x in pieces(np.flatnonzero(rest), by_fork) if len(x[0]) >= least]
                 rest, least = np.zeros((H, W), bool), 3
-                for g in pcs:
-                    path = along(g, by_fork)
+                for g, A in pcs:
+                    path = along(g, A)
                     out.append(path)
                     rest.flat[np.setdiff1d(g, path)] = True
             walks, own = dict(enumerate(out, 1)), np.zeros((H, W), int)

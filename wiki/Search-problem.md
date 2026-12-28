@@ -14,7 +14,7 @@ Code: `sarfoot/problem.py`. One simulator scores every planner. So the compariso
 2. **Fastest paths**: Dijkstra from every hub on the walking-time graph (`scipy.sparse.csgraph`), only through the
    nodes in the reach, and only as far as the time left when a team can first leave the hub. A longer leg is over the budget.
 3. **A plan**: one hub sequence per team. `expand()` walks the feasible hubs on the fastest paths, then walks back to
-   the base. `feasible()` drops a node that the team cannot reach, or cannot come back from, in the budget,
+   the base. `feasible()` drops a node that the team cannot reach, or cannot come back from, in the budget (with the checks on the way, refer to 5),
    and a task that another team (or the same one) already has: a task has one owner.
    Each team has a **level** (`Problem.at_level`): free, or only on the trails. A team at the second level does only trail walks and
    places on a trail, and it takes the fastest walk on the trails between them. The default is free.
@@ -136,7 +136,7 @@ The `tourism`, `amenity`, `place`, `historic`, `military` and `leisure` keys com
 one fails, the plan has no points from its keys and a warning is logged. Dataset 21 (Val Gardena) has 144 point tasks, beside its best 300 zones and
 walks (104 zones, 196 trails, streams and power lines; 20 m cells).
 
-**Not in the list**: a plain `building=yes`. Val Gardena has 668 of them, and most are houses in a village. A check of the isolated ones (no building within 100 m: 156 more points) did not raise the find: 0.399, against 0.403 without them (`climb` with the fill, 600 evaluations, two seeds). The CNSAS guidelines name only "malga, casera, ricovero, etc.", not all
+**Not in the list**: a plain `building=yes`. Val Gardena has 668 of them, and most are houses in a village. A check of the isolated ones (no building within 100 m: 156 more points) did not raise the find: 0.399, against 0.403 without them (`climb` with the fill, 600 evaluations, two seeds; before the present walk model). The CNSAS guidelines name only "malga, casera, ricovero, etc.", not all
 buildings. 
 **Two directions**: a task with a service walk (Z, L) is two nodes, one per end (`Problem.task`,
 `Problem.twin`). The planner picks the end where the team starts.

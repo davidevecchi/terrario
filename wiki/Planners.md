@@ -74,9 +74,10 @@ They make each planner short:
 - `Problem.construct(choose)`: the teams take turns. Each turn, `choose(k, cur, cand, t)` picks the next hub from the
   free hubs that team k can still reach and come back from. Greedy and each ACO ant are one `choose` rule each.
   `seqs=`: go on from a plan.
-- `Problem.feasible(seqs)`: the tasks that each team really does. A task has one owner: the first team that has it.
+- `Problem.feasible(seqs)`: the tasks that each team really does. A task has one owner: the first team that has it. A place that a team
+  checked on its way is done: its task is dropped.
 - `Problem.at_level(level)`: the same problem with a level per team (0 free, 1 only on the trails). Every planner works on it, for example `cc(p.at_level(1), rng)` for a
-  plan that never leaves the trails.
+  plan that leaves the trails only to check a place within 30 m.
 - `Problem.task`, `Problem.twin`: a sweep is two nodes, one per direction. `task[i]` is the task of node i, and
   `twin[i]` is the same task from the other end.
 - `neighbour(p, seqs, k, move, i, j)` (`sarfoot/algos/__init__.py`): the plan after one move. The candidates of a move

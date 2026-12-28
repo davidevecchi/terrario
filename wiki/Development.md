@@ -9,7 +9,7 @@
 | `sarfoot/poa.py` | The prior on a terrain against a baseline, and its report. CLI. |
 | `sarfoot/plots.py` | The figure of `sarfoot.poa` (`poa.pdf`), and the shared drawing tools: `save` (every PDF, made small), `hillshade`, `outlines` and `zone_polygons` (zones with 45° edges), `SUNSET` (the colour map of every prior) |
 | `sarfoot/cli.py` | The options that `run`, `poa` and `video` share, and the terrain that they choose |
-| `sarfoot/problem.py` | `SIGHT` (sight range and POD per cover); `Problem`: tasks and hubs, fastest paths, `feasible`, `expand`, `construct`, metrics, `posterior`, `bound` |
+| `sarfoot/problem.py` | `SIGHT` (sight range and POD per cover); `Problem`: tasks and hubs, fastest paths, `legs_of` (each leg, with the checks on the way), `feasible`, `expand`, `construct`, metrics, `posterior`, `bound` |
 | `sarfoot/algos/` | The planners, `ALGOS`, the moves (`neighbour`) and `local_search` |
 | `sarfoot/run.py` | Compare the planners. CLI. |
 | `sarfoot/video.py` | GIF or MP4 of the planners side by side. CLI. |
@@ -35,10 +35,11 @@ pytest ../engine/py/tests           # the shared walk model and OSM code
 The tests use the synthetic scenario. They need no network and no dataset. They check:
 
 - the simulator's sums and the routes of every planner in `ALGOS`, back at the base, below the upper bound;
-- the sight rule (min of the two ranges, the target's POD), the gain of repeated sightings, the speed cap off the
-  trails and the return to a base away from the start;
+- the sight rule (min of the two ranges, the target's POD), the gain of repeated sightings, the pace of a team on and off
+  the trails and the return to a base away from the start;
 - the search tasks: one owner per task, sweeps from both ends, transfers and swaps between teams, and the same plan from
   `climb` twice;
+- the check of each place within 30 m of a track, once, also from a trail; the walks along trails and lines, cell by cell and joined at the junctions;
 - bridges and tunnels; short bridges, shore trails and river banks on the 20 m grid; steep ground off the trails;
 - a start or base that is wrong, too far or in a lake, and the start of a plan on the trails only;
 - the raking of the prior to Koester's distance bins;
@@ -54,7 +55,8 @@ The tests use the synthetic scenario. They need no network and no dataset. They 
 - Keep the code short. Use numpy, scipy and the engine before you add a dependency.
 - Every grid in sar-foot has row 0 at the south edge (as SAREnv). The engine's rasters (`mapengine.ways`) follow
   rasterio: row 0 at the north edge. `terrain.py` flips between them.
-- Model factors go in `engine/py/mapengine/data/walk_tables.json`, not in the code.
+- The factors of the ground go in `engine/py/mapengine/data/walk_tables.json`, not in the code. What only a search team has (its pace, the sight range, the
+  time of a check) is at the top of `sarfoot/problem.py`, with the source.
 - Write the docs in simple, short sentences (ASD-STE100, about 70 % strict).
 - Results in the README and the wiki must come from a command that is written next to them.
 - A new word goes in the [Glossary](Glossary.md), a new option in [Commands](Commands.md).

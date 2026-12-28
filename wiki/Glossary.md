@@ -33,6 +33,8 @@ The words that you meet in the code and in this wiki, in plain English.
 | **`disc`** | The POS with a time discount: an early find counts more. By default there is no discount, and `disc` = `pos` |
 | **Exposure** | The hours that the teams spend off the trails. Our simple measure of risk |
 | **Tobler** | A formula for the walking speed on a slope |
+| **Pace** | The largest share of Tobler's speed that a walker takes: a search team has 0.68 on a trail and 0.40 off it |
+| **Check** | A team stays 5 minutes at a place (a hut, a cave…) and looks inside |
 
 ## Algorithms
 

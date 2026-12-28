@@ -41,7 +41,7 @@ Install it in edit mode: `pip install -e engine/py`. It needs Python 3.11 or lat
 | `dem.py` | DTM and DSM sources (Trentino LiDAR, Mapterhorn, Copernicus GLO-30), terrain-RGB tiles, point samples. |
 | `osm.py` | OSM elements for an area: a local Geofabrik extract, else Overpass. CLI: `python -m mapengine.osm download <region>`. |
 | `ways.py` | OSM ways and land cover as rasters: trail grade, cover class, ESA WorldCover, cliffs. |
-| `walk.py` | The walking model: the time to walk between neighbour cells (Tobler × ground factor × profile). |
+| `walk.py` | The walking model: the time to walk between neighbour cells (Tobler × ground factor × profile). A profile can have a pace, the largest share of Tobler's speed on and off the trails: the search teams of sar-foot use it. |
 | `sar.py` | `ground()`: the walk layers (DEM, OSM, cover, trails, levels, cliffs) on any grid, shared with sar-foot. Koester's find-location categories, the "Easiest step" fans and texture, and the walking time from a pin. |
 | `climbing.py` | OSM climbing elements for a bounding box. |
 | `cache.py` | The shared cache: disk use, downloads in progress, trim to the budget. |

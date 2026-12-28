@@ -185,9 +185,9 @@ def fig_map(p, plans, path):
                 ax.add_collection(LineCollection(lines, colors="white", linewidths=lw + 1, zorder=3, capstyle="round"))
                 ax.add_collection(LineCollection(lines, colors=c, linewidths=lw, zorder=4, capstyle="round"))
                 ax.scatter(*np.concatenate([q[[0, -1]] for q in lines]).T, s=3.2 * lw, c="white", edgecolors=c, linewidths=.5, zorder=5)
-        points = [p.hubs[i] for i in ids if p.kind[i].startswith("P")]
-        if points:
-            ax.scatter(*xy(np.array(points)).T, s=17, marker="^", c="#ffd42a", edgecolors=INK, linewidths=.6, zorder=7)
+
+    def places(ax, cells):
+        ax.scatter(*xy(np.array(cells, int)).T, s=17, marker="^", c="#ffd42a", edgecolors=INK, linewidths=.6, zorder=7)
 
     for col, (title, p, plan) in enumerate([("(a) The tasks", p, None), *plans]):
         ax = fig.add_subplot(grid[0, col])
@@ -202,11 +202,13 @@ def fig_map(p, plans, path):
         ax.plot(c, r, "o", ms=6, color="white", mec=INK, mew=1.2, zorder=9)
         if plan is None:
             tasks(ax, every, 1.1, .45)
+            places(ax, [p.hubs[i] for i in every if p.kind[i].startswith("P")])
             km = 500 / t.cell
             ax.plot([x0 + 4, x0 + 4 + km], [y0 + 3, y0 + 3], color=INK, lw=1.6, zorder=8)
             ax.text(x0 + 4 + km / 2, y0 + 4, "500 m", ha="center", va="bottom", fontsize=7.5, zorder=8, path_effects=[withStroke(linewidth=2, foreground="white")])
             continue
         tasks(ax, [i for q in plan for i in q], 2, .5)
+        places(ax, [g for c, _ in p.expand(plan) for g in c[1:][c[1:] == c[:-1]]])  # every check, also those on the way
         bar = fig.add_subplot(grid[1, col])
         far = []
         for k, (seq, (cells, times)) in enumerate(zip(plan, p.expand(plan))):
@@ -218,16 +220,14 @@ def fig_map(p, plans, path):
                     bbox={"boxstyle": "circle,pad=.18", "fc": INK, "ec": "white", "lw": .6})
             h = times / 3600
             bar.add_collection(LineCollection([[(u, k), (v, k)] for u, v in zip(h[:-1], h[1:])], colors=np.where(off[cells[1:]], OFF, ON), linewidths=.9, zorder=2))
+            stay = np.flatnonzero(cells[1:] == cells[:-1])
+            bar.plot((h[stay] + h[stay + 1]) / 2, np.full(len(stay), k), "^", ms=3.4, color="#ffd42a", mec=INK, mew=.4, zorder=5)  # every check
             for at, i, t0, checks in p.legs_of(plan)[0][k]:
-                for _, _, _, s in checks:  # on the way: before the task ends
-                    bar.plot([(t0 + s[-1] / 2) / 3600], [k], "^", ms=3, color="#ffd42a", mec=INK, mew=.4, zorder=5)
-                if i < p.n_ends:
+                if i < p.n_ends or p.kind[i].startswith("P"):
                     continue
-                end = t0 + p.legs[p.level[k]][0][at, i] + sum(s[-1] for *_, s in checks)
-                n = p.serv_t[i] / 3600  # the last part of the leg is the task
-                if p.kind[i].startswith("P"):
-                    bar.plot([end / 3600 - n / 2], [k], "^", ms=4.2, color="#ffd42a", mec=INK, mew=.5, zorder=5)
-                    continue
+                end = t0 + p.legs[p.level[k]][0][at, i] + sum(x[-1] for *_, x in checks)
+                first = len(p.path(at, i, p.level[k])[0]) - len(p.serv[i][0])  # the last part of the leg is the task, with the checks in it
+                n = (p.serv_t[i] + sum(x[-1] for _, m, _, x in checks if m > first)) / 3600
                 bar.barh(k, n, left=end / 3600 - n, height=.72, color={"L": ON, "Z": ZONE}.get(p.kind[i], OFF), edgecolor="white", linewidth=.6, zorder=3)
                 if n > .13:
                     bar.text(end / 3600 - n / 2, k + .03, p.kind[i][0], fontsize=6.5, color="white", weight="bold", ha="center", va="center", zorder=4)

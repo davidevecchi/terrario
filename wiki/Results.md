@@ -3,7 +3,8 @@
 This page has the experiments that count: the ones in the course report. The older ones are in the [Results archive](Results-archive.md).
 
 > **The big tables are from an older version of the model** (Dec 25: 30 m cells, a prior after a first search of the start area, and teams that could cross steep
-> ground). The [check](#final-experiments) of Dec 28 has the present model, but only one seed on two areas. A full new run comes next.
+> ground). The [check](#final-experiments) of Dec 28 is newer, but it has only one seed on two areas, and it is also from before the present [walk model](Search-problem.md#the-speed-of-a-team)
+> and the [30 m rule for checks](Search-problem.md#the-problem) (commit 2ff39ef). A full new run comes next.
 
 **In short**
 
@@ -11,7 +12,7 @@ This page has the experiments that count: the ones in the course report. The old
 - Most of its lead over plain hill climbing comes from the greedy fill, not from the population. Hill climbing with the same fill is level with it.
 - No plan reaches more than about two thirds of the upper bound.
 
-**Setup**: 4 teams, 4 hours, each team one searcher with the sight range and the POD of its cover ([Search problem](Search-problem.md#sight-range-and-pod)). A team searches at 2 km/h off the trails, walks at
+**Setup**: 4 teams, 4 hours, each team one searcher with the sight range and the POD of its cover ([Search problem](Search-problem.md#sight-range-and-pod)). In these runs a team searches at 2 km/h off the trails, walks at
 Tobler's speed on them, and is back at the base by the end. The prior is [Koester's hiker](Lost-person-prior.md). A score is a share of the upper bound (`Problem.bound()`): no plan can reach 100 %.
 
 ## Final experiments
@@ -46,7 +47,7 @@ R1–R4 (the first four random points in Trentino-Alto Adige with a trail within
 - **With SAREnv's discount** CC is level with `climb` with the fill (−0.1 points, p = 0.465). The GA (−0.2, p = 0.018) and ACO (−1.3, p = 0.008) are worse. The fill gives 0.1 points there. After one hour
   a find is worth 47 %, after four hours 5 %. So mostly the first tasks count, and greedy already chooses them well (a probable reason, not tested).
 
-**Check on the present code** (Dec 28: 20 m cells, no hub search, no team on ground steeper than 40° off the trails). `python scripts/final.py --areas 21,Povo --seeds 1 --parts pos,check --out out/check`,
+**Check on newer code** (Dec 28, before commit 2ff39ef: 20 m cells, no hub search, no team on ground steeper than 40° off the trails). `python scripts/final.py --areas 21,Povo --seeds 1 --parts pos,check --out out/check`,
 one seed only, `pos` in % of the bound:
 
 | Area | greedy | climb | climb + fill | GA | CC | ACO |
