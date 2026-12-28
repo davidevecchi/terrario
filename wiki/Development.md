@@ -15,7 +15,7 @@
 | `sarfoot/video.py` | GIF or MP4 of the planners side by side. CLI. |
 | `scripts/make_dataset.py` | A SAREnv dataset around a point |
 | `scripts/cases.py` | The tables of the [Italian SAR cases](Italian-SAR-cases.md), from `data/italian_cases.csv` |
-| `scripts/final.py` | The [final experiments](Results.md#final-experiments): 10 areas, the planners, NSGA-II, the checks |
+| `scripts/final.py` | The [final experiments](Results.md#final-experiments): 17 areas, the planners, NSGA-II, the checks |
 | `report/report.tex` | The text of the 4-page course report (IEEE class) |
 | `scripts/report.py` | Its numbers, tables and figures from the files of `final.py`, and the PDF; `report_data.py`: statistics and figures |
 | `scripts/wiki_images.py` | The images of this wiki (`wiki/img/`) |

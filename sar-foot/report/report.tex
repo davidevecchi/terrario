@@ -22,11 +22,11 @@
 
 \begin{abstract}
 When a hiker is lost in the mountains, a few foot teams have a few hours to search a large area. We model this task as a team
-orienteering problem on real Alpine terrain, with a probability map of the lost person. We compare a genetic algorithm (GA), cooperative
+orienteering problem on real mountain terrain, with a probability map of the lost person. We compare a genetic algorithm (GA), cooperative
 co-evolution (CC) and an ant colony (ACO) with a greedy planner and with hill climbing (HC), under the same number of fitness evaluations, on
-\N{areas} areas. CC has the best mean probability of success, \N{cc-gain}\pct{} above greedy. However, most of its gain over plain HC comes from one
-operator, a greedy fill of the time left. Against HC with the same operator, CC keeps a lead of \N{cc-lead} points, which is not statistically significant, and
-the GA has no advantage. In a second experiment, NSGA-II trades the probability of success against the time that the rescuers spend off the trails. Its fronts
+\N{areas} areas. CC has the best mean probability of success, \N{cc-gain}\pct{} above greedy. It is \N{cc-plain} points better than plain HC. One simple
+operator, a greedy fill of the time left, gives \N{fill-gain} of these points. Against HC with the same operator, CC keeps a lead of \N{cc-lead} points, which is significant over the areas ($p \N{p-cc}$),
+and the GA is also better. In a second experiment, NSGA-II trades the probability of success against the time that the rescuers spend off the trails. Its fronts
 are better than those of a weighted HC on \N{hv-better} of \N{areas} areas: with a quarter of the off-trail time of the CC plans, it keeps \N{keep-quarter}\pct{} of their
 probability of success.
 \end{abstract}
@@ -149,7 +149,7 @@ plans with $0, 1, \dots, 4$ teams on the trails. The baseline, \emph{weighted HC
 
 \section{Experimental Setup}
 \textbf{Areas.} We chose the methods and their settings on four Alpine areas of SAREnv (21, 20, 16, 23). The other \N{unseen} areas are \emph{unseen}: two places
-near Trento (Chegul, Povo), and three areas of SAREnv in other mountains of Europe: the French Alps (17), the Carpathians (25) and Aspromonte (56). For NSGA-II, Chegul and Povo are not a clean test, because we evaluated its first
+near Trento (Chegul, Povo), four random points in Trentino-Alto Adige (R1--R4), and seven areas of SAREnv in other mountains of Europe: the French Alps (17), the Carpathians (25), Scotland (27), the Sierra Nevada (46), Cazorla (47), Sardinia (51) and Aspromonte (56). For NSGA-II, Chegul, Povo and R1--R4 are not a clean test, because we evaluated its first
 version on them.
 
 \textbf{Runs and tests.} Each run has \N{evals} fitness evaluations, with \N{seeds} seeds per area. Within an area, we compare the seeds of two methods with the Mann--Whitney test. Over
@@ -167,7 +167,7 @@ An independent program computes $F$ from the distances between the routes and al
 \caption{Probability of Success, in \% of the Upper Bound}
 \label{tab:pos}
 \centering\scriptsize
-\setlength{\tabcolsep}{2.2pt}
+\setlength{\tabcolsep}{1.4pt}
 \input{tab_pos}
 
 \vspace{2pt}
@@ -177,9 +177,9 @@ over the areas. Below the first line: the unseen areas.}
 
 The methods differ (Table~\ref{tab:pos}; Friedman test, $p$ \N{friedman}). CC has the highest mean on \N{cc-first} of \N{areas} areas, and its POS is \N{cc-gain}\pct{} higher than that of greedy.
 
-\textbf{The fill explains most of the gain.} CC is \N{cc-plain} points better than plain HC, but the fill alone gives \N{fill-gain} of these points ($p = \N{p-climb}$). Against HC + fill, CC keeps a lead of \N{cc-lead} points, which is
-not significant on any area nor over the areas ($p = \N{p-cc}$). The lead is \N{lead-new} points on the unseen areas and \N{lead-old} on the other four. The GA is level with HC + fill (\N{ga-diff}
-points, $p = \N{p-ga}$; significantly better on \N{ga-better} area). ACO is significantly better on \N{aco-better} areas and worse on \N{aco-worse}, and it is the slowest method: \N{s-aco}\,s per run, against \N{s-cc}\,s for CC. Fig.~\ref{fig:curves} shows that CC and HC + fill are level up to about 2000 evaluations; then HC, which holds a single plan, stagnates slightly earlier.
+\textbf{The fill and the population both help.} CC is \N{cc-plain} points better than plain HC, and the fill alone gives \N{fill-gain} of these points ($p \N{p-climb}$). Against HC + fill, CC keeps a lead of \N{cc-lead} points. It is
+significant over the areas ($p \N{p-cc}$), but on a single area only for \N{cc-sig} of \N{areas}. The lead is \N{lead-new} points on the unseen areas and \N{lead-old} on the other four. The GA is also better than HC + fill (\N{ga-diff}
+points, $p \N{p-ga}$; significantly on \N{ga-better} areas). ACO is significantly better on \N{aco-better} areas and worse on \N{aco-worse}, but not better over all areas ($p \N{p-aco}$), and it is the slowest method: \N{s-aco}\,s per run, against \N{s-cc}\,s for CC. Fig.~\ref{fig:curves} shows that CC leads HC + fill from the start, by \N{lead-1000} points after 1000 evaluations, and that the gap grows: HC, which holds a single plan, stagnates earlier.
 
 \begin{figure}[t]
 \centering
@@ -188,42 +188,42 @@ points, $p = \N{p-ga}$; significantly better on \N{ga-better} area). ACO is sign
 \label{fig:curves}
 \end{figure}
 
-\textbf{Effect of a time discount.} SAREnv discounts each detection by its time: after four hours it is worth 5\pct{} of an immediate one. With this fitness, the methods
-are level (Friedman test, $p = \N{late-friedman}$): against HC + fill, CC has \N{late-cc} points ($p = \N{late-p-cc}$), the GA \N{late-ga} ($p = \N{late-p-ga}$) and ACO \N{late-aco} ($p = \N{late-p-aco}$). A probable reason is that mostly the first tasks
+\textbf{Effect of a time discount.} SAREnv discounts each detection by its time: after four hours it is worth 5\pct{} of an immediate one. With this fitness, the differences
+are small: against HC + fill, CC has \N{late-cc} points ($p \N{late-p-cc}$), the GA \N{late-ga} ($p \N{late-p-ga}$) and ACO \N{late-aco} ($p \N{late-p-aco}$). Only plain HC is significantly worse (\N{late-climb}, $p \N{late-p-climb}$). A probable reason is that mostly the first tasks
 count, and greedy already chooses them well. We know no data that support such a strong discount, so our main fitness has none.
 
 \subsection{Two Objectives: Success and Exposure}
 \begin{table}[t]
-\caption{Hypervolume of the Fronts (Mean of \N{seeds} Seeds)}
+\caption{Hypervolume of the Fronts (Mean of the Areas and Seeds)}
 \label{tab:front}
 \centering\footnotesize
 \setlength{\tabcolsep}{4pt}
 \input{tab_front}
 
 \vspace{2pt}
-1: the upper bound with no exposure. Bold: the best.
+1: the upper bound with no exposure. Last line: the number of areas.
 \end{table}
 
-NSGA-II has a higher hypervolume than weighted HC on \N{hv-better} of \N{areas} areas (Table~\ref{tab:front}). The difference is significant on \N{hv-sig} areas and over the areas ($p = \N{hv-p}$), but small:
+NSGA-II has a higher hypervolume than weighted HC on \N{hv-better} of \N{areas} areas (Table~\ref{tab:front}). The difference is significant on \N{hv-sig} areas and over the areas ($p \N{hv-p}$), but small:
 \N{hv-diff} on average. With a quarter of the exposure of the CC plans, NSGA-II keeps \N{keep-quarter}\pct{} of their POS (\N{keep-quarter-range}\pct{}), and with half of it \N{keep-half}\pct{} (Fig.~\ref{fig:fronts}). Without a limit on the
 exposure, CC is the better choice: the best POS of NSGA-II is \N{nsga-below}\pct{} lower.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{fronts}
-\caption{Best POS within a given exposure. Left: area 21, median of the seeds; band: all seeds of NSGA-II. Right: NSGA-II on each area, relative to CC. White circles: CC restricted to the trails. Squares: CC.}
+\caption{Best POS within a given exposure. Left: area 21, median of the seeds; band: all seeds of NSGA-II. Right: NSGA-II on each area, relative to CC. White circles, drawn at zero: CC restricted to the trails. Squares: CC.}
 \label{fig:fronts}
 \end{figure}
 
-\textbf{Plans restricted to the trails.} We also ran CC with no route off the trails. These plans keep \N{trails}\pct{} of the POS of the unrestricted CC plans (\N{trails-range}\pct{}) with no exposure. At zero exposure NSGA-II keeps
-\N{keep-zero}\pct{}, against \N{zero-first}\pct{} without the levels: there, a team always takes the fastest walk between two tasks, which often leaves the trail.
+\textbf{Plans restricted to the trails.} We also ran CC with all teams on the trails: they leave them only for a check, at most \N{trails-h} team-hours on any area. On \N{trails-good} of \N{areas} areas, these plans keep \N{trails-good-range}\pct{} of the POS of the unrestricted CC plans. On the other areas (\N{trails-few}), the trails lead to little of the probability, and they keep only \N{trails-few-range}\pct{}. The mean is \N{trails}\pct{}. With the same exposure, NSGA-II keeps
+\N{keep-low}\pct{}, against \N{low-first}\pct{} without the levels: there, a team always takes the fastest walk between two tasks, which often leaves the trail.
 
 \section{Difficulties and Solutions}
 \begin{enumerate}
-\item \textbf{A weak baseline.} Our first HC did not have the fill. Against it, CC was significantly better on \N{old-better} of \N{areas} areas, and we concluded that evolution was the better method. After we gave HC the same operator, most of the gain disappeared.
-\item \textbf{A first NSGA-II below its baseline.} It was worse than weighted HC on \N{first-worse} areas (``no levels'' in Table~\ref{tab:front}), because the fill adds off-trail zones to every child. First we filled only half of the children and added start plans with a limit on the exposure. A level per team made both unnecessary. With a tenth of the exposure of the CC plans, NSGA-II now
+\item \textbf{A weak baseline.} Our first HC did not have the fill. Against it, CC was significantly better on \N{old-better} of \N{areas} areas, and we concluded that evolution was the better method. After we gave HC the same operator, the gain fell from \N{cc-plain} to \N{cc-lead} points.
+\item \textbf{A first NSGA-II below its baseline.} It was worse than weighted HC on \N{first-worse} areas (``no levels'' in Table~\ref{tab:front}), because the fill adds off-trail zones to every child. A level per team corrected this. With a tenth of the exposure of the CC plans, NSGA-II now
 keeps \N{tenth-now}\pct{} of their POS, against \N{tenth-first}\pct{} without the levels.
-\item \textbf{A fitness that hides the differences.} We started with SAREnv's discount, and all methods were level. We removed the discount for the reason in Section~\ref{sec:pos}, but after we saw this result. For this reason we report both.
+\item \textbf{A fitness that hides the differences.} We started with SAREnv's discount, and all methods were nearly level. We removed the discount for the reason in Section~\ref{sec:pos}, but after we saw this result. For this reason we report both.
 \end{enumerate}
 
 \section{Discussion}
@@ -233,12 +233,11 @@ by which the hiker can leave the area. It maximizes the total POS, but the guide
 \textbf{Limitations.} The walking speeds include no pauses, the lanes of a sweep do not overlap, and there is no walk from the road; these points make $F$ optimistic. The 5 minutes for a check are our assumption. The person does not move, and the map does not use clues such as a phone position. The map contains half of
 the cases, so the probability to find the person in one shift is \N{chance}\pct{}. We have no data of real searches to validate this value.
 
-\textbf{Lessons learned.} First, a fair baseline needs the same operators, not only the same evaluations; otherwise an operator can look like an algorithm. Second, the fitness function is a decision about the problem, and it can hide or show the value of a method. Third, an operator that helps one objective can
-harm another. Fourth, unseen areas do not reveal a weak baseline: the gain of CC was similar there.
+\textbf{Lessons learned.} First, a fair baseline needs the same operators, not only the same evaluations; otherwise an operator can look like an algorithm. Second, the fitness function is a decision about the problem, and it can hide or show the value of a method. Third, unseen areas do not reveal a weak baseline: the gain over plain HC was not smaller there.
 
 \section{Conclusions}
-For a single objective, the operators matter more than the population: CC has the best mean, but HC with the same greedy fill is only \N{cc-lead} points behind, and our tests cannot separate them. For two objectives, NSGA-II offers a set of trade-offs and is slightly better than weighted HC. A plan
-restricted to the trails is a strong alternative, with \N{trails}\pct{} of the POS of CC and no exposure. The next steps are the containment, the clues, and a second shift that starts from the result of the first one.
+For a single objective, CC is the best method. Its lead over HC with the same greedy fill is significant but small (\N{cc-lead} points), and the fill, one simple operator, gives nearly as much (\N{fill-gain} points). For two objectives, NSGA-II offers a set of trade-offs and is slightly better than weighted HC. A plan
+restricted to the trails is a strong alternative where the trails are dense: on \N{trails-good} of \N{areas} areas it keeps at least three quarters of the POS of CC, with almost no exposure. The next steps are the containment, the clues, and a second shift that starts from the result of the first one.
 
 \section*{Contributions}
 \todo{To complete: the name of each member, and what each member did.}

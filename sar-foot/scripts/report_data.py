@@ -142,7 +142,7 @@ def fig_fronts(j, area, areas, trails, cc, plan, path):
     al.legend([plt.Line2D([], [], ls="", marker="o", ms=4, color="white", mec=INK, mew=.8), plt.Line2D([], [], color=ORANGE, lw=.6, alpha=.6),
                plt.Line2D([], [], color=ORANGE, lw=1.9)], ["only trails", "one area", "mean"], fontsize=7, frameon=False, loc="lower right",
               handlelength=1.1, borderaxespad=.1, labelspacing=.25)
-    al.set(xlim=(0, 100), ylim=(20, 102), xlabel="Exposure (% of CC)")
+    al.set(xlim=(0, 100), ylim=(0, 102), xlabel="Exposure (% of CC)")
     al.set_ylabel("POS (% of CC)", labelpad=1)
     al.set_title(f"All {len(areas)} areas", fontsize=8, pad=3)
     fig.tight_layout(pad=.3, w_pad=.6)
