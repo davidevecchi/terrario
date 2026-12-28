@@ -130,7 +130,7 @@ def test_start_and_late():
 
 def test_levels():
     """A team at level 1 stays on the trails, its free colleague does not; NSGA-II mixes them, and its front reaches 0 h."""
-    from sarfoot.algos.nsga2 import nsga2, off_trail, off_trail_h
+    from sarfoot.algos.nsga2 import caps, nsga2, off_trail, off_trail_h, off_trail_s
     p = Problem(gentle(), teams=2, hours=2.5, hubs=60)
     off, q = off_trail(p), p.at_level([0, 1])
     for plan in (ALGOS["greedy"](q), ALGOS["cc"](q, np.random.default_rng(0), evals=200)):
@@ -144,6 +144,11 @@ def test_levels():
         v = p.at_level(level)
         assert np.isclose(v.fitness(plan), f) and np.isclose(off_trail_h(v, v.expand(plan)), h)
     assert min(h for _, _, h, _ in front) == 0 and len({(round(f, 12), round(h, 12)) for _, f, h, _ in front}) == len(front)
+    # caps: more hours for fewer teams. The limit holds for each plan, and here it takes plans away
+    def over(front, most):
+        return [(np.sort(off_trail_s(v, v.expand(s)))[::-1] / 3600 > caps(most, 2) + 1e-9).any() for s, _, _, lv in front for v in [p.at_level(lv)]]
+    capped = nsga2(p, np.random.default_rng(0), evals=240, most=.5)
+    assert caps(4, 4).tolist() == [4, 2, 4 / 3, 1] and any(over(front, .5)) and not any(over(capped, .5)) and max(h for _, _, h, _ in capped) > 0
     q = Problem(synthetic(n=50, seed=1), teams=2, hours=1.5, hubs=40, starts=[(10, 25), (25, 25)], base=[(25, 25)] * 2)
     assert q.can_stay.tolist() == [False, True] and nsga2(q, np.random.default_rng(0), evals=60)  # team 0 starts off the trails
     with pytest.raises(ValueError):

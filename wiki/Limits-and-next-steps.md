@@ -58,6 +58,8 @@
   - Small, fast teams with dog units come first for hikers, and a team that walks through a zone disturbs the scent for a later dog (p. 17). There are no dogs.
 - **No approach walk.** The teams start on the trail nearest to the IPP at time 0. The walk from the road is not in the budget (set `starts` and `base` to correct it).
 - **The exposure has two classes only.** A trail of any grade counts as zero, also a hard one, and a meadow counts as a steep wood.
+- **The limits of the hours per team have no field source.** `most / k` is an analogy ([Planners](Planners.md#hours-off-the-trails-per-team)). Ask the CNSAS how it divides
+  this work. A limit for one named team is not possible yet.
 - **Terrain tables.** Outside temperate mountains only the distances change; the find shares and the status stay
   temperate. Koester has no table for some categories there: the code stops with an error.
 - **US data.** Koester's statistics come from the US (ISRID). The Alps can differ. What Italy publishes, and the clue
