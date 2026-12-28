@@ -13,6 +13,7 @@ git -C "$tmp" rm -rq .
 git -C "$root" archive HEAD:wiki | tar -x -C "$tmp"
 # Wiki page links have no ".md"; links out of wiki/ must point to the code on GitHub.
 sed -E -i "s#\]\(\.\./SAREnv/#](https://github.com/davidevecchi/SAREnv/blob/terrario/#g; s#\]\(\.\./#](https://github.com/$repo/blob/$branch/#g; s@\]\(([A-Za-z0-9_-]+)\.md([)#])@](\1\2@g" "$tmp"/*.md
+sed -i '1{/^# /d}' "$tmp"/*.md  # GitHub shows the page name as the title
 git -C "$tmp" add -A
 git -C "$tmp" diff --cached --quiet && { echo "wiki is up to date"; exit 0; }
 git -C "$tmp" commit -qm "sync from $repo@$(git -C "$root" rev-parse --short HEAD)"
