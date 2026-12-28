@@ -100,4 +100,4 @@ They make each planner short:
 3. Run `python -m tests.test_sarfoot`: it checks the routes of every planner in `ALGOS`.
 4. Compare it: `python -m sarfoot.run --algos greedy,climb,my_planner --seeds 5`.
 
-Next: [Field operations](Field-operations.md).
+Next: [Results](Results.md).

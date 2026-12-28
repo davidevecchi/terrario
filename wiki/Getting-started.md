@@ -4,7 +4,13 @@ From zero to your first search plan. If a word is new, look in the [Glossary](Gl
 
 ## 1. Install
 
-Follow the [setup in the root README](../README.md#setup): one virtual environment, `pip install -r requirements.txt`.
+```bash
+git lfs install      # once, before the clone: the SAREnv datasets are LFS files (~550 MB)
+git clone --recurse-submodules https://github.com/davidevecchi/terrario.git
+cd terrario
+```
+
+Then follow the [setup in the root README](../README.md#setup): one virtual environment, `pip install -r requirements.txt`.
 To install only sar-foot: `pip install -e engine/py -r SAREnv/requirements.txt -e SAREnv -e sar-foot`.
 
 ## 2. Check that it works

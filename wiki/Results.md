@@ -104,3 +104,5 @@ python scripts/final.py && python scripts/report.py
 ```
 
 Options, time and memory: [Commands](Commands.md#scriptsfinalpy-and-scriptsreportpy-the-course-report).
+
+Next: [Limits and next steps](Limits-and-next-steps.md).

@@ -23,8 +23,8 @@ flowchart LR
     F -. "nobody found:<br/>update and plan again" .-> B
 ```
 
-1. **[Prior](Lost-person-prior.md)**: a map of the chance that the person is in each cell. It comes from statistics of real searches (Koester 2008).
-2. **[Walk model](Terrain-and-walk-model.md)**: the walking time between neighbour cells: slope, trails, forest, cliffs, rivers, bridges.
+1. **[Walk model](Terrain-and-walk-model.md)**: the walking time between neighbour cells: slope, trails, forest, cliffs, rivers, bridges.
+2. **[Prior](Lost-person-prior.md)**: a map of the chance that the person is in each cell. It comes from statistics of real searches (Koester 2008).
 3. **[Tasks](Search-problem.md)**: the area, cut into pieces that a coordinator can give to a team, as the Italian mountain rescue does.
 4. **[Planner](Planners.md)**: an evolutionary algorithm that gives the tasks to the teams.
 
