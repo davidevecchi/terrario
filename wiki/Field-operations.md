@@ -66,5 +66,5 @@ et al. 2004) and put it in as R. In Trentino, the teams are of the Soccorso Alpi
 denser than any measured site: give them a lower R and POD with `sight=`.
 
 **Who coordinates** is not in this wiki. We found no official text of the provincial plan for missing persons. The notes in
-[sar-foot/docs](../sar-foot/docs/README.md#67-trentino-command-chain-ai-text-unverified) are unverified AI text: ask the
+[sar-foot/papers](../sar-foot/papers/README.md#67-trentino-command-chain-ai-text-unverified) are unverified AI text: ask the
 provincial authorities before you use them.

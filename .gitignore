@@ -11,7 +11,7 @@ node_modules/
 .ruff_cache/
 .env
 # Copyrighted: Koester's book and slides stay local (the repo is public)
-sar-foot/docs/*Koester*.pdf
+sar-foot/papers/*Koester*.pdf
 .pdm-python
 /BioAI/Project/static/script.js
 /BioAI/Project/app.py

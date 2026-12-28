@@ -24,7 +24,7 @@ The search is then a **team orienteering problem** (TOP):
 - the time is limited;
 - a place that one team already searched is worth less to the others.
 
-SAREnv plans for drones ([summary](../sar-foot/docs/README.md)). It also discounts late finds. We can do it too (`--late 0.05`), but by default an early and a late find count the same: [why](Results.md#final-experiments).
+SAREnv plans for drones ([summary](../sar-foot/papers/README.md)). It also discounts late finds. We can do it too (`--late 0.05`), but by default an early and a late find count the same: [why](Results.md#final-experiments).
 
 Coverage patterns (spiral, lawnmower) do not apply, because they spend the time evenly over the area.
 

@@ -21,7 +21,7 @@
 | `scripts/wiki_images.py` | The images of this wiki (`wiki/img/`) |
 | `scripts/maps.py` | The map book: seven A3 sheets |
 | `tests/test_sarfoot.py` | The self-check |
-| `docs/` | The papers and our notes; [docs/README.md](../sar-foot/docs/README.md) summarises each one |
+| `papers/` | The papers and our notes; [papers/README.md](../sar-foot/papers/README.md) summarises each one |
 | `out/` | Outputs. Git ignores new files there. |
 
 ## `Problem` arguments

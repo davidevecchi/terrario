@@ -78,7 +78,7 @@ Run these suites one at a time: refer to "Memory" in [CLAUDE.md](../CLAUDE.md).
 | Italian cases | [Italian SAR cases](../wiki/Italian-SAR-cases.md) | `sar-foot/scripts/cases.py` |
 | Field use | [Field operations](../wiki/Field-operations.md) | |
 | sar-foot code layout and tests | [Development](../wiki/Development.md) | `sar-foot/` |
-| Paper summaries | [sar-foot/docs/README.md](../sar-foot/docs/README.md) | |
+| Paper summaries | [sar-foot/papers/README.md](../sar-foot/papers/README.md) | |
 | Spotlines | [CLAUDE.md](../apps/spotlines/CLAUDE.md), [README](../apps/spotlines/README.md) | `apps/spotlines/` |
 | Spotlines anchor finder | [anchor-finding.md](../apps/spotlines/docs/anchor-finding.md) | `backend/anchors.py` |
 | Sterrario | [README](../apps/sterrario/README.md) | `apps/sterrario/` |

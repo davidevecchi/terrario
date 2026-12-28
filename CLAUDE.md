@@ -48,7 +48,7 @@ DEM tiles, the SAREnv and walking overlays, `/cache/usage` and the folder's stat
 
 ## Rules
 
-- Paper summaries go in `sar-foot/docs/README.md`: a row in the table and one numbered section for each document.
+- Paper summaries go in `sar-foot/papers/README.md`: a row in the table and one numbered section for each document.
 - Fonts and icons are always local files. Do not load them from Google Fonts, a CDN or any other web service at runtime.
   Download the `.woff2` files into the repo (the engine: `engine/css/fonts/`; an app: its own `fonts/` folder) and declare them with `@font-face`.
 - The engine's icons are Material Symbols Outlined (`engine/css/fonts/`); spotlines also has Material Symbols Rounded (`apps/spotlines/frontend/fonts/`).
