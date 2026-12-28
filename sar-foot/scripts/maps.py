@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import shapely
-from mapengine import cache, dem, osm, walk, ways
+from mapengine import cache, dem, osm, sar, walk, ways
 from mapengine.sar import (
     COLORS,
     OVERLAYS,
@@ -408,6 +408,32 @@ def hatch(img, where, share=.25, dark=.45):
     img[where & stripes(where.shape, share)] = dark
 
 
+ARROW = 10  # mm between the direction arrows of sheet 4
+
+
+def arrows(ax, base):
+    """The easy directions of a person per block (sar.easiest_field): one arrow each from the block's centre, its length
+    and its opacity the walking speed that way; where there is only one, a red one. Returns their legend entries."""
+    t = base.t
+    k = max(1, round(ARROW * base.scale / 1000 / t.cell))
+    two, one = [], []
+    for (i, j), fans in sar.easiest_field(t.layers(), t.cell, k=k).items():
+        r, c = i * k + k // 2, j * k + k // 2
+        if base.inside[r, c]:
+            for a, v, p in fans:
+                q, kmh = np.average(a, weights=p - 1), 3.6 * np.average(v, weights=p - 1)
+                (one if len(fans) == 1 else two).append((base.x[c], base.y[r], kmh * np.cos(q), kmh * np.sin(q)))
+    size = k * t.cell  # m
+    for marks, c in ((two, "#14213d"), (one, RED)):
+        if not marks:  # quiver fails on empty arrays
+            continue
+        x, y, u, v = np.array(marks).T  # 5 km/h: half a block, so neighbours stay apart
+        ax.quiver(x, y, u, v, angles="xy", scale_units="xy", scale=5 / (.5 * size), units="width", width=.0018, pivot="tail",
+                  alpha=np.clip(np.hypot(u, v) / 5, .25, 1), headwidth=4, headlength=4, headaxislength=3.5, color=c, edgecolor="white", linewidth=.35, zorder=6)
+    return [Line2D([], [], marker=mk, ls="", ms=13, color=c, mew=0, label=name)
+            for mk, c, name in ((r"$\leftrightarrow$", "#14213d", "the easy ways from here\n(longer, darker: faster)"), (r"$\rightarrow$", RED, "only one easy way"))]
+
+
 def fastest(base, m):
     """The walking speed of the best step into each cell, on the full grid: the walk model of a person, without a team's pace."""
     t = base.t
@@ -423,7 +449,7 @@ def fastest(base, m):
     hatch(img, big(v == 0, base.up), .55, .2)
     steep = big(blocked & (v > 0), base.up)
     img[steep & stripes(steep.shape, .25)] *= .5  # the speed is along the slope
-    fig, _, p, _ = sheet(base, 4, "Fastest step", f"The walking speed into each {t.cell:.0f} m cell, from its best neighbour.\nDark blue is slow, pale yellow is fast.",
+    fig, ax, p, _ = sheet(base, 4, "Fastest step", f"The walking speed into each {t.cell:.0f} m cell, from its best neighbour.\nDark blue is slow. The arrows: the easy directions.",
                               img, strong=True, show={"contour"})
     y = heading(p, 244, "Fastest step into the cell (km/h)")
     y = ramp(p, y, colours, [*(f"{x:g}" for x in lim[:-1]), "more"], "From the slope, the cover and the trails (Tobler), for a hiker. It is the best\ndirection, often downhill: the opposite direction can be slower.")
@@ -439,7 +465,7 @@ def fastest(base, m):
     p.text(6, y - 3, "A team that searches off the trails is slower: the planners use 0.40 x Tobler's speed there.\nA path or a road is one cell wide, mostly a thin pale line.", fontsize=6.8, color=GREY, va="top", linespacing=1.4)
     y = heading(p, y - 14, "Base map")
     legend(p, y, [*key("rings", "ipp"), Patch(fc=".9", ec=".2", hatch="/////", hatch_linewidth=2.2, lw=0, label="no step into it"),
-                  Patch(fc=colours[5], ec="#5a6468", hatch="/////", lw=0, label="too steep to climb straight:\nthe speed along the slope")], 2)
+                  Patch(fc=colours[5], ec="#5a6468", hatch="/////", lw=0, label="too steep to climb straight:\nthe speed along the slope"), *arrows(ax, base)], 2)
     return fig
 
 

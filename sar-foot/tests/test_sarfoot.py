@@ -374,6 +374,29 @@ def test_map_edges():
     assert (tidy >= m).all() and tidy[11, 11] and tidy.sum() == m.sum() + 1
 
 
+def test_map_arrows():
+    """scripts/maps.py, sheet 4: down a gentle slope one red arrow per block, its length the speed and its opacity with it."""
+    import runpy
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import matplotlib.pyplot as plt
+    with plt.rc_context():  # maps.py sets the style at import
+        maps = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts" / "maps.py"))
+    n, cell = 72, 10
+    x = (np.arange(n) + .5) * cell
+    layers = {"elev": np.tile(.05 * x, (n, 1)), "passable": np.ones((n, n), bool), "trail": np.zeros((n, n), np.uint8)}  # 5 %, up to the east
+    base = SimpleNamespace(t=SimpleNamespace(layers=lambda: layers, cell=cell), scale=24000, inside=np.ones((n, n), bool), x=x, y=x)
+    fig, ax = plt.subplots()
+    assert len(maps["arrows"](ax, base)) == 2
+    (one,) = ax.collections  # no block with two easy ways: no dark arrows
+    assert one.get_facecolor()[0, 0] > .5  # red
+    kmh = np.hypot(one.U, one.V)
+    assert len(kmh) == 9 and np.all(one.U < 0) and np.all((kmh > 2) & (kmh < 6))
+    assert np.allclose(one.get_alpha(), np.clip(kmh / 5, .25, 1))
+    plt.close(fig)
+
+
 def test_hasty():
     """A team walks at 0.40 x Tobler's speed off the trails, at HASTY x on an easy trail, on a hard one at the speed of the ground."""
     t = synthetic(n=50, seed=1)

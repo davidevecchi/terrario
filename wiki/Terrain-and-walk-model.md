@@ -10,7 +10,8 @@
 
 ![The walking speed in Val Gardena: fast on the meadows and on the trails, slow in steep forest](img/walking-speed.png)
 
-*How fast can a hiker walk into each cell? Val Gardena, sheet 4 of the [map book](Commands.md#scriptsmapspy-the-map-book).*
+*How fast can a hiker walk into each cell? Val Gardena, sheet 4 of the [map book](Commands.md#scriptsmapspy-the-map-book).
+The arrows show the easy directions: longer and darker is faster, red is the only easy way.*
 
 The walk model is general, so it is in the engine: `engine/py/mapengine/walk.py` and `ways.py`. One function,
 `mapengine.sar.ground()`, makes the walk layers for the engine's tiles and for sar-foot. `sarfoot/terrain.py` calls it on
@@ -63,7 +64,7 @@ OSM comes from a local Geofabrik extract if the region is downloaded, else from 
 
 ![Left: the walking speed against the slope, the highest on a small descent. Right: the speed on flat ground, from an easy trail to scrub, for a person and for a search team](img/speed.png)
 
-*A slope of 20° costs more than half of the speed. A team is slower than the lost person where the walk is easy, because it looks around
+*A slope of 35 % (19°) costs more than half of the speed. A team is slower than the lost person where the walk is easy, because it looks around
 ([the speed of a team](Search-problem.md#the-speed-of-a-team)). On hard ground the two are the same: there, the ground is the limit.*
 
 ## Profiles

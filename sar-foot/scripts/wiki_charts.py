@@ -135,19 +135,19 @@ def prior_steps():
 def speed():
     """Left: the speed against the slope. Right: the speed on flat ground, per ground, of a person and of a team."""
     fig, (ax, al) = plt.subplots(1, 2, figsize=(10, 4.4), width_ratios=(1.25, 1), layout="constrained")
-    deg = np.linspace(-40, 40, 801)
-    v = 3.6 * walk.tobler(np.tan(np.radians(deg)))
+    slope = np.linspace(-80, 80, 801)  # %, rise / run: Tobler's variable
+    v = 3.6 * walk.tobler(slope / 100)
     wood = walk.TABLES["cover"]["wood"]
     for f, c, ls in ((1, BLUE, "-"), (HASTY, ORANGE, "-"), (wood, BLUE, (0, (4, 2))), (SEARCH, ORANGE, (0, (4, 2)))):
-        ax.plot(deg, f * v, color=c, ls=ls, lw=2)
-    top = np.degrees(np.arctan(-walk.TOBLER["offset"]))  # Tobler's fastest slope: a small descent
+        ax.plot(slope, f * v, color=c, ls=ls, lw=2)
+    top = -100 * walk.TOBLER["offset"]  # Tobler's fastest slope: a small descent
     ax.axvline(top, color=SOFT, lw=1.2, ls=(0, (4, 3)), zorder=1)
     ax.plot(top, walk.TOBLER["kmh"], "o", ms=8, color=BLUE, mec="white", mew=1.5, zorder=5)
-    ax.annotate(f"fastest at −{abs(top):.0f}°: a small descent", (top, walk.TOBLER["kmh"]), xytext=(10, 2), textcoords="offset points", va="center", fontsize=9.5, path_effects=HALO)
+    ax.annotate(f"fastest at −{abs(top):.0f} %: a small descent", (top, walk.TOBLER["kmh"]), xytext=(10, 2), textcoords="offset points", va="center", fontsize=9.5, path_effects=HALO)
     ax.legend([plt.Line2D([], [], color=c, lw=2, ls=ls) for c, ls in ((BLUE, "-"), (BLUE, (0, (4, 2))), (ORANGE, "-"), (ORANGE, (0, (4, 2))))],
               ["person, easy trail", "person, wood", "team, easy trail", "team, wood"], frameon=False, fontsize=9, loc="upper left", handlelength=2.2, borderaxespad=0)
-    ax.set(xlim=(-40, 40), ylim=(0, 6.4), ylabel="km/h", xlabel="downhill      ←      slope along the step      →      uphill")
-    ax.set_xticks(range(-40, 41, 20), [f"{abs(d)}°" for d in range(-40, 41, 20)])
+    ax.set(xlim=(-80, 80), ylim=(0, 6.4), ylabel="km/h", xlabel="downhill      ←      slope along the step      →      uphill")
+    ax.set_xticks(range(-80, 81, 40), [f"{abs(d)} %" for d in range(-80, 81, 40)])
     ax.tick_params(axis="x", pad=7)
     ax.set_title("The slope sets the speed")
     flat = 3.6 * walk.tobler(0)

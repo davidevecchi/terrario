@@ -71,7 +71,8 @@ The seven sheets:
 3. **Altitude from the IPP**: the height above or below the IPP, with lines every 10 m and 100 m, one colour per 100 m (200 m if the
    relief is over 1800 m), the POA per class, and the water, the OSM features and the places of sheet 1.
 4. **Fastest step**: the walking speed (km/h) into each cell from its best neighbour (the walk model of a hiker: slope, cover, trails). With the
-   ground and the POA per speed class. Stripes on a colour: too steep to climb straight, the speed is along the slope. A team is
+   ground and the POA per speed class. Arrows, every 10 mm: the easy directions (`sar.easiest_field`, as the engine's Easiest step); an
+   arrow is longer and darker where the walk that way is faster, and red where only one way is easy. Stripes on a colour: too steep to climb straight, the speed is along the slope. A team is
    slower: at most 0.68 × Tobler on the trails and 0.40 × off them. The sheet does not show that.
 5. **POA and walking time**: the prior that the planners use in % per hectare, with the isochrones of the fastest walk
    from the IPP, the POA per time band, and a hatch on the impassable ground.
