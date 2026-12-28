@@ -2,7 +2,7 @@
 
 Baseline: SAREnv's heatmap (--dataset), or the same Koester prior on the straight distance (--point).
 
-python -m sarfoot.poa                            # the default dataset: Chegul (make_dataset.py chegul 11.1861 46.0501)
+python -m sarfoot.poa                            # the default dataset: Val Gardena (SAREnv 21)
 python -m sarfoot.poa --dataset ../SAREnv/sarenv_dataset/povo
 python -m sarfoot.poa --point 11.150,46.065 --victim gatherer
 """

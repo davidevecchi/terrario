@@ -16,7 +16,7 @@ from matplotlib.colors import LinearSegmentedColormap, PowerNorm
 from matplotlib.patheffects import withStroke
 
 from . import ALGOS, Problem
-from .cli import CHEGUL, OUT, common, load
+from .cli import DEFAULT, OUT, common, load
 from .plots import hillshade
 from .terrain import PLAN_F
 
@@ -96,7 +96,7 @@ def main():
     values = [bar.text(0, q, "", color=INK, fontsize=11.5, va="center") for q in y]
     clock = fig.text(box.x0 + .04 * box.width, box.y1 - .1 * box.height, "", color=INK, fontsize=19, va="center")
     fig.text(box.x0 + .04 * box.width, box.y1 - .205 * box.height, "Chance to find the person, if in this area", color=SOFT, fontsize=11, va="center")
-    fig.text(box.x0 + .04 * box.width, box.y0 + .07 * box.height, f"{a.point or f'SAREnv {Path(a.dataset or CHEGUL).name}'}. {a.teams} teams, circle: start and base.\nLight: ground already seen. Violet: probability.",
+    fig.text(box.x0 + .04 * box.width, box.y0 + .07 * box.height, f"{a.point or f'SAREnv {Path(a.dataset or DEFAULT).name}'}. {a.teams} teams, circle: start and base.\nLight: ground already seen. Violet: probability.",
              color=SOFT, fontsize=9.5, va="center", linespacing=1.4)
 
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)

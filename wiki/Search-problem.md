@@ -1,8 +1,8 @@
 # Search problem and metrics
 
-![The zones, lines and points around Povo, coloured by priority, with a table of the first tasks](img/tasks.png)
+![The zones, lines and points in Val Gardena, coloured by priority, with a table of the first tasks](img/tasks.png)
 
-*The search tasks around Povo (sheet 6 of the [map book](Commands.md#scriptsmapspy-the-map-book)). Dark red: search here first.*
+*The search tasks in Val Gardena (sheet 6 of the [map book](Commands.md#scriptsmapspy-the-map-book)). Dark red: search here first.*
 
 Code: `sarfoot/problem.py`. One simulator scores every planner. So the comparison is fair.
 

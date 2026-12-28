@@ -1,8 +1,8 @@
 # Lost-person prior
 
-![The prior around Povo: dark red near the last known point and along the trails, with lines of equal walking time](img/prior.png)
+![The prior in Val Gardena: dark red near the last known point and along the trails, with lines of equal walking time](img/prior.png)
 
-*Where is the hiker? The prior around Povo, sheet 5 of the [map book](Commands.md#scriptsmapspy-the-map-book). Lines: the walking time from the last known point.*
+*Where is the hiker? The prior in Val Gardena, sheet 5 of the [map book](Commands.md#scriptsmapspy-the-map-book). Lines: the walking time from the last known point.*
 
 **In short**: Koester says how far from the last known point people are found, Jacobs says near what. We put the distances on the walking time, not on a straight line.
 The rest of this page has the details and the sources.
@@ -81,7 +81,15 @@ found the same density 100–400 m and more than 400 m from a road, trail or str
 
 ## The raked prior
 
-1. **One category per cell** ([map](img/features.png)), by Koester's definitions (*Lost Person Behavior*, p. 85). The cover class (SAREnv
+![The features of Val Gardena: meadows, woods, water, trails, streams, roads and buildings, with the huts, shelters and lookouts](img/features.png)
+
+*Near what are people found? The ground as Koester classes it, with the places to check (sheet 1 of the [map book](Commands.md#scriptsmapspy-the-map-book)).*
+
+![The same area from above: green meadows, dark woods on the steep slopes, a few roads](img/satellite.png)
+
+*The same ground on the satellite image (sheet 2). Image: Esri, Vantor, Earthstar Geographics, IGN, and the GIS User Community.*
+
+1. **One category per cell**, by Koester's definitions (*Lost Person Behavior*, p. 85). The cover class (SAREnv
    features, OSM, WorldCover) gives the category first:
    - woods, field (meadow, crops, vineyards, grassland), rock (rock, scree, ice), water (water, wetland);
    - shrubland (heath, scrub) is **brush**. Koester: "scrub is a term used for brush and associated with dry domain

@@ -8,7 +8,7 @@ Run all commands from `sar-foot/`.
 python -m sarfoot.run                                                       # synthetic scenario, offline
 python -m sarfoot.run --dataset ../SAREnv/sarenv_dataset/21 --size medium --teams 4 --hours 4
 python -m sarfoot.run --dataset ../SAREnv/sarenv_dataset/21 --coarse 1 --rescuer climber  # 10 m grid
-python -m sarfoot.poa                                                       # prior vs. SAREnv's heatmap (Chegul)
+python -m sarfoot.poa                                                       # prior vs. SAREnv's heatmap (Val Gardena, SAREnv 21)
 python -m sarfoot.poa --dataset ../SAREnv/sarenv_dataset/povo               # the same on another dataset
 python -m sarfoot.poa --point 11.150,46.065                                 # Koester prior, no dataset (Povo)
 python -m sarfoot.video --dataset ../SAREnv/sarenv_dataset/21 --teams 5      # GIF: greedy, climb, GA, CC and ACO side by side
@@ -46,11 +46,22 @@ the person is outside it (ROW). It writes:
 
 ## `scripts/maps.py`: the map book
 
-`python scripts/maps.py [--dataset DATASET] [--victim hiker] [--teams 4] [--hours 4]` (default: Chegul) writes `out/maps.pdf`:
-seven A3 sheets at an exact scale (Chegul: 1:24 000). The maps show the cells of the model as they are, in the exact colours
+`python scripts/maps.py [--dataset DATASET] [--victim hiker] [--teams 4] [--hours 4]` (default: Val Gardena, SAREnv 21) writes `out/maps.pdf`:
+seven A3 sheets at an exact scale (Val Gardena: 1:24 000). The maps show the cells of the model as they are, in the exact colours
 of the legend, without a hillshade. The tables count the same cells. Only the partitions and the impassable hatch are drawn with 45° edges in place of
 steps, and the hatch has its small gaps closed (a 5 × 5 closing, then a 3 × 3 opening), so it can cover a little passable ground. Each sheet draws only the OSM layers that its theme needs, and
 washes out the ground outside the search circle. Every raster has at least 300 dpi.
+
+The map books are not in git (6 MB each): make them when you need them. One book takes 1 to 3 minutes and up to 4 GB of memory, thus make them one at a time. From `sar-foot/`:
+
+```bash
+python scripts/maps.py                                             # Val Gardena: out/maps.pdf
+for a in chegul povo 16 17 21 25 27 46 47 51 56; do                # one book per area: out/maps/<area>/maps.pdf
+  python scripts/maps.py --dataset ../SAREnv/sarenv_dataset/$a --out out/maps/$a
+done
+```
+
+The seven sheets:
 
 1. **Features**: Koester's find-location category of each cell as the model has it (pale), with the exact OSM lines and buildings on top
    (solid; `mapengine.sar.OVERLAYS`), their length in the circle, the places to check, and the share of the ground and of the finds per category,
@@ -89,13 +100,13 @@ On 30 m cells it took 23 minutes with `--jobs 20`, and less than 11 GB. On the 2
 
 ## `scripts/wiki_images.py`: the images of this wiki
 
-`python scripts/maps.py --dataset ../SAREnv/sarenv_dataset/povo && python scripts/wiki_images.py` writes `wiki/img/`. It needs `pdftoppm` (poppler).
+`python scripts/maps.py && python scripts/wiki_images.py` writes `wiki/img/`. It needs `pdftoppm` (poppler).
 
 ## `sarfoot.poa`: the lost-person prior
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--dataset` or `--point` | the `chegul` dataset | A SAREnv dataset (its heatmap is the baseline), or the IPP as `lon,lat` (no dataset) |
+| `--dataset` or `--point` | the dataset `21` (Val Gardena) | A SAREnv dataset (its heatmap is the baseline), or the IPP as `lon,lat` (no dataset) |
 | `--victim` | `hiker` | Koester's category: `hiker`, `gatherer`, `hunter`, `climber`, `dementia`, `despondent`, `child1-3`, `child4-6`, `child7-9`, `child10-12`, `youth`; or a blend: `hunter:0.5,despondent:0.5` |
 | `--elapsed` | none | Hours since the person was last seen: draws the farthest that a walker can be, for the containment |
 | `--size` | `medium` | The circle. The grid is always 10 m |
@@ -135,6 +146,6 @@ On 30 m cells it took 23 minutes with `--jobs 20`, and less than 11 GB. On the 2
 ## `sarfoot.video`: the planners side by side
 
 `sarfoot.video [--algos greedy,climb,ga,cc,aco] [--teams 4] [--hours 4] [--evals 5000] [--frames 120] [--fps 12] [--width 1200] [--out out/algos.gif]`:
-a `.gif` or `.mp4`, as the name of `--out` says (it needs `ffmpeg`). The terrain and the teams have the options of `sarfoot.run` (`--dataset` or `--point`, `--size`, `--victim`, `--rescuer`; default: Chegul). The teams walk, the ground that they see lights up, and bars show the find so far.
+a `.gif` or `.mp4`, as the name of `--out` says (it needs `ffmpeg`). The terrain and the teams have the options of `sarfoot.run` (`--dataset` or `--point`, `--size`, `--victim`, `--rescuer`; default: Val Gardena). The teams walk, the ground that they see lights up, and bars show the find so far.
 
 Next: [Planners](Planners.md).

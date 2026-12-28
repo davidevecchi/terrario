@@ -1,8 +1,8 @@
 # Terrain and walk model
 
-![The walking speed around Povo: fast on the valley floor and on the trails, slow in steep forest](img/walking-speed.png)
+![The walking speed in Val Gardena: fast on the meadows and on the trails, slow in steep forest](img/walking-speed.png)
 
-*How fast can a hiker walk into each cell? Povo, sheet 4 of the [map book](Commands.md#scriptsmapspy-the-map-book).*
+*How fast can a hiker walk into each cell? Val Gardena, sheet 4 of the [map book](Commands.md#scriptsmapspy-the-map-book).*
 
 The walk model is general, so it is in the engine: `engine/py/mapengine/walk.py` and `ways.py`. One function,
 `mapengine.sar.ground()`, makes the walk layers for the engine's tiles and for sar-foot. `sarfoot/terrain.py` calls it on

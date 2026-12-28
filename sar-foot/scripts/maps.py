@@ -35,7 +35,7 @@ from scipy import ndimage
 
 from sarfoot import ALGOS, Problem, from_sarenv, prior
 from sarfoot.algos.nsga2 import nsga2, off_trail, off_trail_h
-from sarfoot.cli import CHEGUL, OUT
+from sarfoot.cli import DEFAULT, OUT
 from sarfoot.plots import outlines, patch, save, zone_labels, zone_polygons
 from sarfoot.terrain import CUTS, PLAN_F, coarsen
 
@@ -801,7 +801,7 @@ def partitions(base, pr):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset", default=str(CHEGUL))
+    ap.add_argument("--dataset", default=str(DEFAULT))
     ap.add_argument("--victim", default="hiker", type=prior.victim_arg)
     ap.add_argument("--teams", type=int, default=4)
     ap.add_argument("--hours", type=float, default=4.0)

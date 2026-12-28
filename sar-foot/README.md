@@ -15,7 +15,7 @@ python -m sarfoot.run                     # offline synthetic scenario
 python -m sarfoot.run --dataset ../SAREnv/sarenv_dataset/21 --size medium --teams 4 --hours 4   # Alto Adige
 python -m sarfoot.run --point 11.150,46.065 --victim gatherer   # any point, no dataset
 python -m sarfoot.poa --point 11.150,46.065                                                        # Koester prior, no dataset
-python -m sarfoot.poa                                                                              # prior vs. SAREnv, Chegul dataset
+python -m sarfoot.poa                                                                              # prior vs. SAREnv, Val Gardena
 python -m tests.test_sarfoot              # the self-check (or pytest)
 ```
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from . import from_point, from_sarenv, prior
 from .terrain import DATASETS, SIZES
 
-CHEGUL = DATASETS / "chegul"  # Chegul peak, 11.1861 46.0501: the default dataset
+DEFAULT = DATASETS / "21"  # Val Gardena: the default dataset of every command and of the wiki pictures
 OUT = Path(__file__).resolve().parents[1] / "out"
 
 
@@ -32,4 +32,4 @@ def load(a, victim, f):
     """The terrain of the options a: --point, or --dataset (default: Chegul). victim, f: as from_sarenv."""
     if a.point:
         return from_point(*map(float, a.point.split(",")), a.size, a.env, a.climate, a.victim, f)
-    return from_sarenv(a.dataset or CHEGUL, a.size, victim, f)
+    return from_sarenv(a.dataset or DEFAULT, a.size, victim, f)

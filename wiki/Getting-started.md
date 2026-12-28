@@ -44,7 +44,7 @@ The first run in a new area downloads the map data, so it can take some minutes.
 
 ```bash
 python -m sarfoot.poa --point 11.150,46.065                 # where is the person? out/poa.pdf
-python scripts/maps.py --dataset ../SAREnv/sarenv_dataset/21   # the map book, seven A3 sheets: out/maps.pdf
+python scripts/maps.py   # the map book, seven A3 sheets: out/maps.pdf
 ```
 
 `maps.py` needs about 3 GB of free memory.
@@ -53,7 +53,7 @@ python scripts/maps.py --dataset ../SAREnv/sarenv_dataset/21   # the map book, s
 
 - **SAREnv datasets**: `SAREnv/sarenv_dataset/<n>/` (`features.geojson`, `heatmap.npy`). The datasets that we use
   (the Alpine benchmarks 16, 20, 21, 23 and our `povo` and `chegul`) are listed in
-  [SAREnv/README.md](../SAREnv/README.md#datasets-that-we-use). `chegul` is the default of `sarfoot.poa`.
+  [SAREnv/README.md](../SAREnv/README.md#datasets-that-we-use). `21` (Val Gardena) is the default of every command.
   - A SAREnv bin is a little more than 30 m: the master box over the master shape (Chegul: 11 600 m / 386 = 30.052 m).
     SAREnv's loader crops with 30 m, but `from_sarenv` places the bins at their true size. With 30 m the map moved up
     to 20 m, and the heatmap over its log-normal pdf was wrong by up to 11 % near the IPP.
@@ -68,9 +68,9 @@ python scripts/maps.py --dataset ../SAREnv/sarenv_dataset/21   # the map book, s
 
 | Name | lon, lat | Use |
 |---|---|---|
-| Povo (University of Trento) | 11.150, 46.065 | The default test point. The agent parameters were tuned here. |
-| Chegul peak (`chegul`) | 11.1861, 46.0501 | The default dataset of `sarfoot.poa` |
-| Val Gardena (SAREnv 21) | 11.63, 46.53 | The Alto Adige benchmark |
+| Povo (University of Trento) | 11.150, 46.065 | The agent parameters were tuned here. |
+| Chegul peak (`chegul`) | 11.1861, 46.0501 | A mountain near Trento |
+| Val Gardena (SAREnv 21) | 11.63, 46.53 | The default dataset, and the Alto Adige benchmark |
 
 ## Next
 
