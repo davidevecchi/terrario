@@ -10,7 +10,7 @@ The sum of the hours does not see who takes them. most limits them per team: cap
 Returns the first front: [(plan, fitness, off-trail h, level)], by fitness; a plan is valid only on p.at_level(level)."""
 import numpy as np
 
-from . import greedy, population, splice, tournament, vary
+from . import cc, greedy, population, random_neighbour, splice, tournament, vary
 
 
 def off_trail(p):
@@ -44,6 +44,24 @@ def starts(p):
 def flip(p, rng, level):
     """Each team changes its level with the chance 1 / teams (a team that cannot stay on the trails is free)."""
     return (level ^ (rng.random(p.teams) < 1 / p.teams)) & p.can_stay
+
+
+def off_share(p):
+    """Per task: the share of its nodes (entry and sweep) that are off the trails."""
+    off = off_trail(p)
+    return np.array([off[np.r_[h, p.serv[i][0]].astype(int)].mean() for i, h in enumerate(p.hubs)])
+
+
+def risk_vary(p, rng, seqs, k, off, risk):
+    """As vary(), but the greedy fill lowers the score of the tasks off the trails, by a random weight per child."""
+    seqs = p.feasible(seqs)
+    seqs = random_neighbour(p, rng, seqs, k) or seqs
+    w = risk * rng.random()
+
+    def choose(team, cur, cand, t):
+        return cand[np.argmax(p.eta(team, cur, cand, t) * (1 - w * off[cand]))]
+
+    return p.construct(choose, seqs)
 
 
 def objectives(p, seqs, most=None):
@@ -80,7 +98,7 @@ def crowding(F, rank):
     return d
 
 
-def nsga2(p, rng, evals=1500, pop=30, levels=True, most=None):
+def nsga2(p, rng, evals=1500, pop=30, levels=True, most=None, cc_share=0.2, risk=0.0):
     """levels=False: all teams are free (the ablation of scripts/final.py). most: the hours off the trails that the most exposed team can
     have; the others get less (caps()). None: no limit."""
     free = np.zeros(p.teams, bool)
@@ -88,6 +106,13 @@ def nsga2(p, rng, evals=1500, pop=30, levels=True, most=None):
     if levels:
         first = starts(p)[:pop]
         x[:len(first)] = first
+    cc_evals = int(evals * cc_share)
+    if cc_evals:
+        # CC with free teams and CC on the trails, in place of the last random plans
+        seeds = [free, p.can_stay.copy()] if levels and p.can_stay.any() else [free]
+        x[-len(seeds):] = [(cc(p.at_level(level), rng, cc_evals), level) for level in seeds]
+        evals -= len(seeds) * cc_evals
+    off = off_share(p)
     F = np.array([objectives(p.at_level(level), s, most) for s, level in x])
     for _ in range(max(1, evals // pop - 1)):
         rank = ranks(F)
@@ -97,7 +122,8 @@ def nsga2(p, rng, evals=1500, pop=30, levels=True, most=None):
             (a, la), (b, lb) = tournament(rng, x, -better, 2), tournament(rng, x, -better, 2)
             level = flip(p, rng, np.where(rng.random(p.teams) < .5, la, lb)) if levels else free
             route = [splice(rng, r, s) for r, s in zip(a, b)]
-            kids.append((vary(p.at_level(level), rng, route, int(rng.integers(p.teams))), level))
+            q, k = p.at_level(level), int(rng.integers(p.teams))
+            kids.append((risk_vary(q, rng, route, k, off, risk) if risk else vary(q, rng, route, k), level))
         x, F = x + kids, np.vstack([F, [objectives(p.at_level(level), s, most) for s, level in kids]])
         _, u = np.unique(F.round(12), axis=0, return_index=True)  # a clone takes a place and adds no plan
         x, F = [x[i] for i in u], F[u]
